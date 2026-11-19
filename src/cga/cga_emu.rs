@@ -1,0 +1,522 @@
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use bytemuck::{cast_slice, cast_slice_mut};
+use font8x8::legacy::BASIC_LEGACY as FONT8x8;
+use pixels::Pixels;
+
+use log::debug;
+
+use crate::screen_metrics::SCREEN;
+
+// --- Geometry & CGA layout ---
+pub const WIDTH: usize = SCREEN.width;
+pub const HEIGHT: usize = SCREEN.height;
+
+pub const CENTER_X: usize = SCREEN.center_x;
+pub const PLANE_OFFSET: usize = SCREEN.plane_offset;
+pub const PLANE_OFFSET_W: usize = SCREEN.plane_offset_words;
+pub const MID_PLANE_0: usize = SCREEN.mid_plane_0;
+pub const MID_PLANE_1: usize = SCREEN.mid_plane_1;
+pub const BYTES_PER_LINE: usize = SCREEN.bytes_per_line;
+pub const WORDS_PER_LINE: usize = SCREEN.words_per_line;
+
+pub const TEXT_WIDTH: usize = SCREEN.text_width;
+pub const TEXT_HEIGHT: usize = SCREEN.text_height;
+pub const BYTES_PER_PIXEL: usize = SCREEN.bytes_per_pixel;
+
+pub const PLANE_SIZE: usize = SCREEN.plane_size;
+pub const FRAMEBUFFER_SIZE: usize = SCREEN.framebuffer_size;
+
+const CGA_PALETTE: [[[u8; 3]; 4]; 2] = [
+    [
+        [0x00, 0x00, 0x00], // Black
+        [0x00, 0xAA, 0xAA], // Cyan
+        [0xAA, 0x00, 0xAA], // Magenta
+        [0xAA, 0xAA, 0xAA], // White
+    ],
+    [
+        [0x00, 0x00, 0x00], // Black
+        [0xAA, 0x00, 0x00], // Red
+        [0x00, 0xAA, 0x00], // Green
+        [0xAA, 0x55, 0x00], // Brown
+    ],
+];
+
+/// 2-byte aligned byte array so &mut [u8] ⟶ &mut [u16] is always properly aligned.
+#[repr(align(2))]
+pub struct AlignedU8<const N: usize>(pub [u8; N]);
+
+impl<const N: usize> Deref for AlignedU8<N> {
+    type Target = [u8; N];
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl<const N: usize> DerefMut for AlignedU8<N> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+impl<const N: usize> AsRef<[u8]> for AlignedU8<N> {
+    #[inline]
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+impl<const N: usize> AsMut<[u8]> for AlignedU8<N> {
+    #[inline]
+    fn as_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+}
+
+// ---- Writer guards over aligned storage ----
+pub struct FrameWriterU8<'a>(MutexGuard<'a, Box<AlignedU8<FRAMEBUFFER_SIZE>>>);
+impl<'a> Deref for FrameWriterU8<'a> {
+    type Target = [u8];
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        self.0.as_ref().as_ref()
+    }
+}
+impl<'a> DerefMut for FrameWriterU8<'a> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0.as_mut().as_mut()
+    }
+}
+
+pub struct FrameWriterU16<'a>(MutexGuard<'a, Box<AlignedU8<FRAMEBUFFER_SIZE>>>);
+impl<'a> Deref for FrameWriterU16<'a> {
+    type Target = [u16];
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        cast_slice::<u8, u16>(self.0.as_ref().as_ref())
+    }
+}
+impl<'a> DerefMut for FrameWriterU16<'a> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        cast_slice_mut::<u8, u16>(self.0.as_mut().as_mut())
+    }
+}
+
+pub struct Framebuffer {
+    buf: Mutex<Box<AlignedU8<FRAMEBUFFER_SIZE>>>,
+    needs_redraw: AtomicBool,
+    current_palette: AtomicU8,
+}
+
+impl Framebuffer {
+    pub fn new() -> Self {
+        Self {
+            buf: Mutex::new(Box::new(AlignedU8([0u8; FRAMEBUFFER_SIZE]))),
+            needs_redraw: AtomicBool::new(false),
+            current_palette: AtomicU8::new(0),
+        }
+    }
+
+    #[inline]
+    pub fn get_framebuffer(&self) -> Vec<u8> {
+        let g = self.buf.lock().expect("framebuffer mutex poisoned");
+        g.as_ref().to_vec()
+    }
+    #[inline]
+    pub fn get_framebuffer_u16(&self) -> Vec<u16> {
+        let g = self.buf.lock().expect("framebuffer mutex poisoned");
+        cast_slice::<u8, u16>(g.as_ref().as_ref()).to_vec()
+    }
+
+    #[inline]
+    pub fn get_framebuffer_mut(&self) -> FrameWriterU8<'_> {
+        FrameWriterU8(self.buf.lock().expect("framebuffer mutex poisoned"))
+    }
+    #[inline]
+    pub fn get_framebuffer_u16_mut(&self) -> FrameWriterU16<'_> {
+        FrameWriterU16(self.buf.lock().expect("framebuffer mutex poisoned"))
+    }
+
+    #[inline]
+    pub fn set_needs_redraw(&self) {
+        self.needs_redraw.store(true, Ordering::Release);
+    }
+    #[inline]
+    pub fn needs_redraw(&self) -> bool {
+        self.needs_redraw.load(Ordering::Acquire)
+    }
+    #[inline]
+    pub fn clear_needs_redraw(&self) {
+        self.needs_redraw.store(false, Ordering::Release);
+    }
+
+    pub fn clear_screen(&self) {
+        let mut w = self.get_framebuffer_mut();
+        w.fill(0);
+        self.set_needs_redraw();
+    }
+
+    pub fn poke_byte(&self, offset: usize, value: u8) {
+        let mut w = self.get_framebuffer_mut();
+        if offset < w.len() {
+            w[offset] = value;
+        }
+    }
+    pub fn poke_word(&self, offset: usize, value: u16) {
+        let mut w = self.get_framebuffer_mut();
+        if offset + 1 < w.len() {
+            w[offset] = (value & 0xFF) as u8;
+            w[offset + 1] = (value >> 8) as u8;
+        }
+    }
+    pub fn set_word(&self, offset: usize, value: u16) {
+        let mut w = self.get_framebuffer_mut();
+        if offset + 1 < w.len() {
+            w[offset] = (value & 0xFF) as u8;
+            w[offset + 1] = (value >> 8) as u8;
+        }
+        self.set_needs_redraw();
+    }
+    pub fn fill_linear_w(&self, offset: usize, word_len: usize, value: u16) {
+        let mut w = self.get_framebuffer_mut();
+        let byte_len = word_len.checked_mul(2).expect("overflow word_len*2");
+        assert!(offset + byte_len <= w.len(), "fill_linear_w OOB");
+        let lo = (value & 0xFF) as u8;
+        let hi = (value >> 8) as u8;
+        let mut idx = offset;
+        for _ in 0..word_len {
+            w[idx] = lo;
+            w[idx + 1] = hi;
+            idx += 2;
+        }
+        self.set_needs_redraw();
+    }
+    pub fn plot_sprite(&self, offset: usize, data: &[u8], height: usize, line_stride: usize) {
+        let mut w = self.get_framebuffer_mut();
+        for i in 0..height {
+            let src = i * line_stride;
+            let dst = offset + i * line_stride;
+            if src + line_stride <= data.len() && dst + line_stride <= w.len() {
+                w[dst..dst + line_stride].copy_from_slice(&data[src..src + line_stride]);
+            }
+        }
+    }
+
+    /// Snapshot CGA under the lock, then convert & render without holding the lock.
+    pub fn redraw(&self, pixels: &mut Pixels) {
+        let mut snapshot = [0u8; FRAMEBUFFER_SIZE];
+        {
+            let g = self.buf.lock().expect("framebuffer mutex poisoned");
+            snapshot.copy_from_slice(g.as_ref().as_ref());
+        }
+        {
+            let frame = pixels.frame_mut(); // &mut [u8] (pixels 0.15)
+            let palette_idx = self.current_palette.load(Ordering::Acquire);
+
+            convert_cga_to_rgba(&snapshot, frame, palette_idx);
+        }
+        let _ = pixels.render();
+    }
+}
+
+pub struct CGAEmulator {
+    fb: Arc<Framebuffer>, // shareable VRAM + flag
+
+    // game-only / UI-only mutable fields (NOT shared)
+    cursor_x: u32,   // pixel x
+    cursor_y: u32,   // pixel y
+    cursor_col: u32, // 0..TEXT_WIDTH-1
+    cursor_row: u32, // 0..TEXT_HEIGHT-1
+
+    fg_color: u32,
+    bg_color: u32,
+}
+
+impl CGAEmulator {
+    pub fn new() -> Self {
+        Self {
+            fb: Arc::new(Framebuffer::new()),
+            cursor_x: 0,
+            cursor_y: 0,
+            cursor_col: 0,
+            cursor_row: 0,
+            fg_color: 3,
+            bg_color: 0,
+        }
+    }
+
+    #[inline]
+    pub fn framebuffer(&self) -> Arc<Framebuffer> {
+        Arc::clone(&self.fb)
+    }
+
+    // --- geometry/cursor ---
+    #[inline]
+    pub fn width(&self) -> usize {
+        WIDTH
+    }
+
+    #[inline]
+    pub fn height(&self) -> usize {
+        HEIGHT
+    }
+
+    #[inline]
+    pub fn cursor(&self) -> (u32, u32) {
+        (self.cursor_x, self.cursor_y)
+    }
+
+    #[inline]
+    pub fn set_palette(&mut self, palette_idx: u8) {
+        self.fb
+            .current_palette
+            .store(palette_idx & 0x01, Ordering::Release);
+    }
+
+    /// Set text cursor (character cells).
+    #[inline]
+    pub fn set_cursor(&mut self, row: u32, col: u32) {
+        self.cursor_col = col.min((TEXT_WIDTH - 1) as u32);
+        self.cursor_row = row.min((TEXT_HEIGHT - 1) as u32);
+        self.cursor_x = self.cursor_col * 8;
+        self.cursor_y = self.cursor_row * 8;
+    }
+
+    #[inline]
+    pub fn set_color(&mut self, fg: u32, bg: u32) {
+        self.fg_color = fg & 0x03;
+        self.bg_color = bg & 0x03;
+    }
+
+    // --- delegate all framebuffer APIs (keep your names exactly) ---
+    #[inline]
+    pub fn get_framebuffer(&self) -> Vec<u8> {
+        self.fb.get_framebuffer()
+    }
+    #[inline]
+    pub fn get_framebuffer_u16(&self) -> Vec<u16> {
+        self.fb.get_framebuffer_u16()
+    }
+    #[inline]
+    pub fn get_framebuffer_mut(&self) -> FrameWriterU8<'_> {
+        self.fb.get_framebuffer_mut()
+    }
+    #[inline]
+    pub fn get_framebuffer_u16_mut(&self) -> FrameWriterU16<'_> {
+        self.fb.get_framebuffer_u16_mut()
+    }
+    #[inline]
+    pub fn clear_screen(&self) {
+        self.fb.clear_screen()
+    }
+    #[inline]
+    pub fn set_needs_redraw(&self) {
+        self.fb.set_needs_redraw()
+    }
+    #[inline]
+    pub fn needs_redraw(&self) -> bool {
+        self.fb.needs_redraw()
+    }
+    #[inline]
+    pub fn clear_needs_redraw(&self) {
+        self.fb.clear_needs_redraw()
+    }
+
+    #[inline]
+    pub fn poke_byte(&self, offset: usize, value: u8) {
+        self.fb.poke_byte(offset, value)
+    }
+    #[inline]
+    pub fn poke_word(&self, offset: usize, value: u16) {
+        self.fb.poke_word(offset, value)
+    }
+    #[inline]
+    pub fn set_word(&self, offset: usize, value: u16) {
+        self.fb.set_word(offset, value)
+    }
+    #[inline]
+    pub fn fill_linear_w(&self, offset: usize, word_len: usize, value: u16) {
+        self.fb.fill_linear_w(offset, word_len, value)
+    }
+    #[inline]
+    pub fn plot_sprite(&self, offset: usize, data: &[u8], height: usize, line_stride: usize) {
+        self.fb.plot_sprite(offset, data, height, line_stride)
+    }
+    #[inline]
+    pub fn redraw(&self, pixels: &mut Pixels) {
+        self.fb.redraw(pixels)
+    }
+
+    /// Plot single CGA pixel (2bpp color 0..=3).
+    pub fn set_pixel(&self, x: usize, y: usize, color: u8) {
+        if x >= WIDTH || y >= HEIGHT {
+            return;
+        }
+        let mut w = self.fb.get_framebuffer_mut();
+        let plane_base = if (y & 1) == 0 { 0 } else { PLANE_SIZE };
+        let line_in_plane = y >> 1;
+        let byte_index = plane_base + line_in_plane * BYTES_PER_LINE + (x >> 2);
+        let shift = ((3 - (x & 3)) << 1) as u8;
+        let mask = !(0b11 << shift);
+        let val = (color & 0b11) << shift;
+        w[byte_index] = (w[byte_index] & mask) | val;
+    }
+
+    /// Draw one 8x8 glyph at current text cursor.
+    pub fn blit_glyph_8x8(&self, glyph: u8) {
+        if self.cursor_col as usize >= TEXT_WIDTH || self.cursor_row as usize >= TEXT_HEIGHT {
+            return;
+        }
+        let x = (self.cursor_col as usize) * 8;
+        let y = (self.cursor_row as usize) * 8;
+        if y + 7 >= HEIGHT {
+            return;
+        }
+        let fg = (self.fg_color as u8) & 0x03;
+        let bg = (self.bg_color as u8) & 0x03;
+        let rows = &FONT8x8[glyph as usize];
+        for row in 0..8 {
+            let sy = y + row;
+            let bits = rows[row];
+            for col in 0..8 {
+                let sx = x + col;
+                if sx >= WIDTH {
+                    break;
+                }
+                let on = (bits & (1 << col)) != 0;
+                self.set_pixel(sx, sy, if on { fg } else { bg });
+            }
+        }
+    }
+
+    /// Text-mode: next line (row+1, col=0).
+    #[inline]
+    pub fn newline(&mut self) {
+        self.cursor_col = 0;
+        if self.cursor_row + 1 >= TEXT_HEIGHT as u32 {
+            self.cursor_row = (TEXT_HEIGHT - 1) as u32;
+        } else {
+            self.cursor_row += 1;
+        }
+        self.cursor_x = self.cursor_col * 8;
+        self.cursor_y = self.cursor_row * 8;
+    }
+
+    /// Text-mode: advance one glyph (wrap to newline).
+    #[inline]
+    pub fn advance_glyph(&mut self) {
+        if self.cursor_col + 1 >= TEXT_WIDTH as u32 {
+            self.newline();
+        } else {
+            self.cursor_col += 1;
+            self.cursor_x = self.cursor_col * 8;
+        }
+    }
+
+    /// Text-mode: tab to next 8-col stop.
+    #[inline]
+    pub fn tab(&mut self) {
+        let next = ((self.cursor_col / 8) + 1) * 8;
+        if next >= TEXT_WIDTH as u32 {
+            self.newline();
+        } else {
+            self.cursor_col = next;
+            self.cursor_x = self.cursor_col * 8;
+        }
+    }
+
+    /// Print a UTF-8 string using 8x8 glyphs at the text cursor.
+    pub fn print_string(&mut self, s: &str) {
+        for b in s.bytes() {
+            match b {
+                b'\n' => self.newline(),
+                b'\r' => {
+                    self.cursor_col = 0;
+                    self.cursor_x = 0;
+                }
+                b'\t' => self.tab(),
+                _ => {
+                    if self.cursor_row as usize >= TEXT_HEIGHT {
+                        break;
+                    }
+                    self.blit_glyph_8x8(b);
+                    self.advance_glyph();
+                }
+            }
+        }
+        self.set_needs_redraw();
+    }
+
+    // --- simple test patterns ---
+    pub fn draw_test_pattern_border_cross(&self) {
+        self.clear_screen();
+        for x in 0..WIDTH {
+            self.set_pixel(x, 0, 3);
+            self.set_pixel(x, HEIGHT - 1, 3);
+        }
+        for y in 0..HEIGHT {
+            self.set_pixel(0, y, 3);
+            self.set_pixel(WIDTH - 1, y, 3);
+        }
+        let midx = WIDTH / 2;
+        let midy = HEIGHT / 2;
+        for x in 0..WIDTH {
+            self.set_pixel(x, midy, 2);
+        }
+        for y in 0..HEIGHT {
+            self.set_pixel(midx, y, 2);
+        }
+        self.set_needs_redraw();
+    }
+
+    pub fn draw_test_pattern(&self) {
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let color = ((x / (SCREEN.width / 8)) % 4) as u8;
+                self.set_pixel(x, y, color);
+            }
+        }
+        self.set_needs_redraw();
+    }
+
+    pub fn draw_test_horiz_stripes(&self) {
+        let stripe_h = 8usize;
+        for y in 0..HEIGHT {
+            let band = (y / stripe_h) % 4;
+            let color = band as u8;
+            for x in 0..WIDTH {
+                self.set_pixel(x, y, color);
+            }
+        }
+        self.set_needs_redraw();
+    }
+}
+
+fn convert_cga_to_rgba(src_cga: &[u8], out_rgba: &mut [u8], palette_idx: u8) {
+    debug_assert_eq!(src_cga.len(), FRAMEBUFFER_SIZE);
+    debug_assert!(out_rgba.len() >= WIDTH * HEIGHT * 4);
+
+    debug!(
+        "Converting CGA framebuffer to RGBA with palette {}",
+        palette_idx
+    );
+    for y in 0..HEIGHT {
+        let plane_base = if (y & 1) == 0 { 0 } else { PLANE_SIZE };
+        let line_in_plane = y >> 1;
+        let row_base = plane_base + line_in_plane * BYTES_PER_LINE;
+
+        for x in 0..WIDTH {
+            let byte = src_cga[row_base + (x >> 2)];
+            let shift = ((3 - (x & 3)) << 1) as u8;
+            let idx = (byte >> shift) & 0b11;
+
+            let (r, g, b) = CGA_PALETTE[palette_idx as usize % 2][idx as usize].into();
+
+            let o = (y * WIDTH + x) * BYTES_PER_PIXEL;
+            out_rgba[o..o + 4].copy_from_slice(&[r, g, b, 0xFF]);
+        }
+    }
+}
