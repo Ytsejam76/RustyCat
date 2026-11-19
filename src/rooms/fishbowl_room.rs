@@ -1,70 +1,40 @@
-use crate::blitting::bitblt_blocks;
+//! Scene 1: the room with the fishbowl on the table. Jumping into the bowl
+//! takes the cat underwater (scene 2, the fishbowl pool).
+
+use crate::blitting::{bitblt_blocks, bitblt_indirect};
 use crate::cat_state::Cat;
 use crate::cga::cga_emu::CGAEmulator;
+use crate::clock_tick::ClockTick;
+use crate::collidable::{Bounds, Collidable, Point};
+use crate::game_data::WordTable;
 use crate::room::RoomId;
 use crate::rooms::room::Room;
-use crate::types::{BlockDesc, HorizDirection, MemoryReference};
+use crate::rooms::room_draw::{
+    draw_room_shell, plot_sprites_a, plot_sprites_b, plot_sprites_c, plot_table,
+};
+use crate::types::{BlockDesc, MemoryReference};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// DS:35D0 — fishbowl animation frames (4 sprite pointers).
+const BOWL_FRAMES: WordTable = WordTable(0x35D0);
+const BOWL_DESC: BlockDesc = BlockDesc::new(10, 2);
+const BOWL_OFFSET: usize = 0x15C9;
+
+/// Bowl position used for the cat collision.
+const BOWL: Point = Point { x: 0xE4, y: 0x8A };
+const BOWL_BOUNDS: Bounds = Bounds {
+    right: 0x10,
+    left: 0x18,
+    up: 0x0A,
+    down: 0x0E,
+};
+
+/// Ticks between bowl animation frames.
+const BOWL_FRAME_TICKS: u16 = 6;
+
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FishbowlRoom {
-    event_active: bool,               // u8, DS:0552
-    last_sidewalk_zone_idx: u32,      // u16, DS:32B6 — last zone visited (word)
-    sidewalk_zone_counters: [u8; 40], // DS:328E..32B5 — per-zone counters (0..4)
-}
-
-impl FishbowlRoom {
-    /// CS:1723:3445 — increment per-zone counters while the cat walks near the sidewalk.
-    pub(crate) fn update_sidewalk_zone_interest(&mut self, gc: &mut CGAEmulator, cat: &Cat) {
-        if cat.y < 180 {
-            return;
-        }
-
-        if cat.horiz_dir == HorizDirection::Still {
-            return;
-        }
-
-        // zone = ((x + 12) >> 3), max 0x27
-        let zone = ((cat.x + 12) >> 3) as usize;
-        if zone > 0x27 {
-            return;
-        }
-
-        // skip if unchanged
-        if self.last_sidewalk_zone_idx == zone as u32 {
-            return;
-        }
-        self.last_sidewalk_zone_idx = zone as u32;
-
-        // increment counter up to 4, and notify
-        let cnt = &mut self.sidewalk_zone_counters[zone]; // DS:328E + zone
-        if *cnt < 4 {
-            *cnt += 1;
-            self.on_sidewalk_zone_increment(gc, zone);
-        }
-    }
-
-    /// CS:1723:347F — draw/update the small vertical marker for a sidewalk zone.
-    fn on_sidewalk_zone_increment(&mut self, gc: &mut CGAEmulator, zone_idx: usize) {
-        let level = self.sidewalk_zone_counters[zone_idx].min(4).max(1);
-        let src_offset = 0x32B8usize + (level as usize) * 10;
-        let dest_offset = 0x1E00usize + (zone_idx << 1);
-
-        bitblt_blocks(
-            gc,
-            dest_offset,
-            &MemoryReference::from_addr(src_offset as u16, BlockDesc::new(5, 1)),
-        );
-    }
-}
-
-impl Default for FishbowlRoom {
-    fn default() -> Self {
-        Self {
-            event_active: false,
-            last_sidewalk_zone_idx: 0,
-            sidewalk_zone_counters: [0; 40],
-        }
-    }
+    frame: u16,     // DS:35D8
+    last_tick: u16, // DS:35DA
 }
 
 impl Room for FishbowlRoom {
@@ -72,21 +42,43 @@ impl Room for FishbowlRoom {
         RoomId::FishbowlRoom
     }
 
-    fn init(&mut self, _gc: &mut CGAEmulator) {
-        self.event_active = false;
-        self.last_sidewalk_zone_idx = 0;
-        self.sidewalk_zone_counters.fill(0);
+    fn init(&mut self, _gc: &mut CGAEmulator) {}
+
+    fn implemented(&self) -> bool {
+        true
     }
 
-    fn fishbowl_event_active(&self) -> bool {
-        self.event_active
+    /// CS:2909 — the default branch of CS:2790.
+    fn draw(&mut self, gc: &mut CGAEmulator) {
+        draw_room_shell(gc, 0x0640);
+        bitblt_indirect(gc, 0x0CA0, 0x2570);
+        plot_sprites_a(gc, 0x1406);
+        bitblt_indirect(gc, 0x11C4, 0x2344);
+        plot_sprites_b(gc, 0x1422);
+        plot_sprites_c(gc, 0x1690);
+        plot_table(gc, 0x16B6);
     }
 
-    fn set_fishbowl_event_active(&mut self, active: bool) {
-        self.event_active = active;
+    fn swat_anchor(&self) -> (u32, u32) {
+        (0xA0, 0x60)
     }
 
-    fn clear_fishbowl_event_active(&mut self) {
-        self.event_active = false;
+    /// CS:3850 — animate the fish and check whether the cat jumped in.
+    fn tick(&mut self, gc: &mut CGAEmulator, cat: &Cat) -> bool {
+        let now: u16 = ClockTick::now().into();
+        if now.wrapping_sub(self.last_tick) < BOWL_FRAME_TICKS {
+            return false;
+        }
+        self.last_tick = now;
+        self.frame = self.frame.wrapping_add(2);
+
+        let sprite = BOWL_FRAMES.get(usize::from((self.frame & 6) / 2));
+        bitblt_blocks(
+            gc,
+            BOWL_OFFSET,
+            &MemoryReference::from_addr(sprite, BOWL_DESC),
+        );
+
+        BOWL.collision_with_bounds(cat, BOWL_BOUNDS)
     }
 }

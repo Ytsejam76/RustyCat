@@ -106,7 +106,7 @@ pub fn save(cfg: &Config) -> io::Result<()> {
         fs::create_dir_all(parent)?;
     }
 
-    let toml = toml::to_string_pretty(cfg).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+    let toml = toml::to_string_pretty(cfg).map_err(io::Error::other)?;
 
     fs::write(path, toml)
 }

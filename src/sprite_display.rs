@@ -128,13 +128,11 @@ fn render_pages() -> Vec<SpritePage> {
 }
 
 fn known_sprites() -> Vec<SpriteEntry> {
-    let mut sprites = Vec::new();
-
     // Title/copyright screen assets.
-    sprites.push(SpriteEntry {
+    let mut sprites = vec![SpriteEntry {
         references: vec![SpriteRef::Direct(SE_TITLE_IBM_PRESENTS.source)],
         vertical_stack: false,
-    });
+    }];
 
     sprites.push(SpriteEntry {
         references: vec![SpriteRef::Direct(SE_TM_LABEL.source)],
@@ -472,11 +470,7 @@ fn ref_dimensions(reference: &SpriteRef) -> (usize, usize) {
 }
 
 fn mapping_entries() -> Vec<SpriteEntry> {
-    const OFFSETS: [usize; 3] = [
-        FENCE_GRAFFITTI as usize,
-        SPRITE_TABLE_TOP,
-        SPRITE_TABLE_BOTTOM,
-    ];
+    const OFFSETS: [usize; 3] = [FENCE_GRAFFITTI, SPRITE_TABLE_TOP, SPRITE_TABLE_BOTTOM];
 
     let mut entries = Vec::new();
     for offset in OFFSETS {

@@ -22,7 +22,7 @@ static MIDNIGHT: LazyLock<Instant> = LazyLock::new(|| {
         .expect("Midnight")
 });
 
-pub(crate) const TICK_LENGTH: LazyLock<Duration> =
+pub(crate) static TICK_LENGTH: LazyLock<Duration> =
     LazyLock::new(|| Duration::new(SECONDS_PER_DAY, 0).div_f64(TICKS_PER_DAY));
 
 pub(crate) const CPU_4_77: f32 = 4_770_000_f32;

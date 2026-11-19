@@ -1,3 +1,4 @@
+#[allow(clippy::module_inception)]
 mod config;
 pub(crate) mod logging;
 pub(crate) mod music;

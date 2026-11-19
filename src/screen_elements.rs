@@ -231,9 +231,6 @@ pub(crate) const LETTER_SPRITES: [MemoryReference; 23] =
 pub(crate) const CLOSED_WINDOW: MemoryReference =
     MemoryReference::from_addr(0x2680, BlockDesc::new(16, 5));
 
-/// Rows of the closed window tile (DS:2680 + n*10).
-pub(crate) const CLOSED_WINDOWS: [MemoryReference; 16] = sprite_run(0x2680, BlockDesc::new(1, 5));
-
 /// Odd-address view of the window rows (DS:2681 + n*10), used by CS:1AD7 with CX=4.
 pub(crate) const CLOSED_WINDOWS_ODD: [MemoryReference; 16] = {
     let mut out = [MemoryReference::from_addr(0x2681, BlockDesc::new(1, 4)); 16];

@@ -47,4 +47,25 @@ pub(crate) trait Collidable {
     }
 }
 
+/// A bare position, for collision checks against a point (e.g. the dog anchor).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Point {
+    pub x: u32,
+    pub y: u32,
+}
+
+impl Collidable for Point {
+    fn x(&self) -> u32 {
+        self.x
+    }
+
+    fn y(&self) -> u32 {
+        self.y
+    }
+
+    fn bounds(&self) -> Bounds {
+        Bounds::default()
+    }
+}
+
 // ex:set ts=4 sw=4 et:

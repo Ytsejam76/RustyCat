@@ -164,11 +164,11 @@ fn readonly(bank: &BackBufferSlots, reference: MemoryReference, expected_len: us
     }
 }
 
-fn writable<'a>(
-    bank: &'a mut BackBufferSlots,
+fn writable(
+    bank: &mut BackBufferSlots,
     reference: MemoryReference,
     expected_len: usize,
-) -> &'a mut [u16] {
+) -> &mut [u16] {
     let slice = match reference {
         MemoryReference::Slot { slot, .. } => {
             let idx = slot.as_usize();
@@ -223,7 +223,7 @@ pub(crate) fn plot_cat_and_bg(
     trace!("Sprite: {sprite:?}");
     let bank = slots_mut();
     let mut _sprite_buf: Option<Vec<u16>> = None;
-    let sprite: &[u16] = match readonly(&bank, sprite, sprite_words) {
+    let sprite: &[u16] = match readonly(bank, sprite, sprite_words) {
         ReadSlice::Static(s) => s,
         ReadSlice::Owned(v) => {
             _sprite_buf = Some(v);
@@ -599,18 +599,41 @@ pub(crate) fn bitblt_blocks(
     result
 }
 
+/// CS:2B24 — plot every sprite of a sprite list at `dest_offset`.
+///
+/// A list is `width_bytes, height` followed by `(source, dest)` word pairs up to
+/// 0xFFFF. Rows are `width_bytes` long in both the source and VRAM; widths can be
+/// odd, so this copies bytes (MOVSB) rather than words.
 pub fn bitblt_indirect(gc: &mut CGAEmulator, dest_offset: usize, src_words_offset: usize) {
     let reference = MemoryReference::MemoryDump(MemoryBlock::new(
         src_words_offset as u16,
         BlockDesc::default(),
     ));
-    let sprite = SpriteMappingIter::from_reference(reference)
+    let sprites = SpriteMappingIter::from_reference(reference)
         .expect("Failed to create sprite: invalid offset: {offset}");
+    let data = ds();
 
-    sprite.for_each(|SpriteMapping { source, dest, .. }| {
-        let dest_base = dest_offset + dest;
-        memcpy_to_vmem_ref(gc, dest_base, source);
-    });
+    {
+        let mut framebuffer = gc.get_framebuffer_mut();
+        for SpriteMapping {
+            source,
+            dest,
+            width_bytes,
+            height,
+        } in sprites
+        {
+            let mut src = source.addr();
+            let mut dst = dest_offset + dest;
+            for _ in 0..height {
+                framebuffer[dst..dst + width_bytes].copy_from_slice(&data[src..src + width_bytes]);
+                src += width_bytes;
+                dst ^= PLANE_OFFSET;
+                if dst & PLANE_OFFSET == 0 {
+                    dst += BYTES_PER_LINE;
+                }
+            }
+        }
+    }
     gc.set_needs_redraw();
 }
 
@@ -642,7 +665,7 @@ pub(crate) fn blit_masked_blend(
         let bank = slots_mut();
         let mut word_index = 0usize;
         let mut _pattern_buf: Option<Vec<u16>>;
-        let pattern_slice: &[u16] = match readonly(&bank, pattern, total_words) {
+        let pattern_slice: &[u16] = match readonly(bank, pattern, total_words) {
             ReadSlice::Static(s) => {
                 _pattern_buf = None;
                 s
@@ -730,8 +753,7 @@ pub(crate) fn blit_screen_element(gc: &mut CGAEmulator, elem: &ScreenElement) {
 pub fn memcpy_sprite_to_vmem(gc: &mut CGAEmulator, dest: usize, src_words: usize, byte_len: usize) {
     let framebuffer = &mut gc.get_framebuffer_mut();
 
-    framebuffer[dest..dest + byte_len]
-        .copy_from_slice(&ds()[src_words..src_words + byte_len]);
+    framebuffer[dest..dest + byte_len].copy_from_slice(&ds()[src_words..src_words + byte_len]);
 }
 
 #[inline]

@@ -6,9 +6,9 @@ use crate::cga::cga_emu::CGAEmulator;
 use crate::clock_tick::{ClockTick, TICK_LENGTH};
 use crate::collidable::{Bounds, Collidable};
 use crate::constants::{CLOTHESLINE_VIS_BASE, SCORES};
+use crate::game_data::{ByteTable, ds};
 use crate::gameplay_metrics::CLOTHESLINE;
 use crate::item::ThrownItem;
-use crate::game_data::{ByteTable, ds};
 use crate::random::{random, random_masked, random8};
 use crate::screen_elements::{
     BLURRY_CAT, BLURRY_CAT_DESC, CLOTHES_PATTERN_NARROW, CLOTHES_PATTERN_WIDE,
@@ -162,7 +162,7 @@ impl Default for Clotheslines {
             idx: 0,
             mask: 0,
             anim: 0,
-            lines: std::array::from_fn(|i| Clothesline::new(i)),
+            lines: std::array::from_fn(Clothesline::new),
             active: 1,
             pending_score: None,
             visibility_flags: [0; 18],
@@ -234,8 +234,8 @@ impl Clotheslines {
         cat: &mut Cat,
         sound_service: &mut SoundService,
     ) -> bool {
-        for idx in 0..self.lines.len() {
-            let hook_result = self.lines[idx].try_hook_cat(gc, cat, sound_service);
+        for (idx, line) in self.lines.iter_mut().enumerate() {
+            let hook_result = line.try_hook_cat(gc, cat, sound_service);
             if hook_result != HookCatResult::None {
                 if hook_result == HookCatResult::Scored {
                     self.pending_score = Some(SCORES[idx]);
@@ -692,7 +692,7 @@ impl Clotheslines {
         let phase = self.anim as usize;
 
         let words = slot_words(self.masks_buffer, CLOTHES_MASK_WORDS);
-        let bytes = cast_slice(&*words);
+        let bytes = cast_slice(words);
         for i in 0..16 {
             let table_idx = phase + i * 4;
             let value = bytes[table_idx];
@@ -816,22 +816,22 @@ impl Clotheslines {
 
         if rnd < CLOTHESLINE.rnd_first_threshold {
             let mut buffer = slot_words_mut(self.masks_buffer, CLOTHES_MASK_WORDS);
-            Self::fill_mask_segment(&mut buffer, 0, CLOTHES_PATTERN_WIDE);
+            Self::fill_mask_segment(buffer, 0, CLOTHES_PATTERN_WIDE);
             self.mask = 3;
         } else if rnd < CLOTHESLINE.rnd_second_threshold {
             let mut buffer = slot_words_mut(self.masks_buffer, CLOTHES_MASK_WORDS);
-            Self::fill_mask_segment(&mut buffer, 0, CLOTHES_PATTERN_NARROW);
+            Self::fill_mask_segment(buffer, 0, CLOTHES_PATTERN_NARROW);
             self.mask = 3;
         } else {
             let cloth_mask = {
                 let mut buffer = slot_words_mut(self.masks_buffer, CLOTHES_MASK_WORDS);
-                Self::plot_random_cloth_inner(&mut buffer, 0)
+                Self::plot_random_cloth_inner(buffer, 0)
             };
             self.mask = cloth_mask << 1;
 
             let cloth_mask = {
                 let mut buffer = slot_words_mut(self.masks_buffer, CLOTHES_MASK_WORDS);
-                Self::plot_random_cloth_inner(&mut buffer, 2)
+                Self::plot_random_cloth_inner(buffer, 2)
             };
             self.mask |= cloth_mask;
         }

@@ -302,7 +302,7 @@ impl SoundService {
 
         let seq_ptr_next = self.sfx.seq_ptr.wrapping_add(2);
         let seq_div = {
-            let idx = ((seq_ptr_next & 0x000E) >> 1) as usize;
+            let idx = (seq_ptr_next & 0x000E) >> 1;
             u32::from(SEQ_DIVISOR_TABLE.get(idx))
         };
 
@@ -316,14 +316,14 @@ impl SoundService {
 
             if mode_idx == 2 {
                 if let Some(item) = thrown_item {
-                    let div: u32 = (item.y() << 4).into();
+                    let div: u32 = item.y() << 4;
                     beeper.frequency_divisor = Divisor(div + 512);
                     beeper.duration_ticks = 0x1800;
                     play_freq = Some(beeper.frequency_divisor);
                     should_return = true;
                 }
             } else {
-                let mode = mode_idx as usize;
+                let mode = mode_idx;
                 beeper.duration_ticks = PRIMARY_DURATION.get(mode).into();
 
                 if (beeper.bit_cursor & 0x01) != 0 {
@@ -395,9 +395,7 @@ impl SoundService {
         if let Some(freq) = play_freq {
             let duration = self.sfx.beeper().duration_ticks;
             self.play_beep_from_divisor(freq, duration);
-            if should_return {
-                return;
-            }
+            if should_return {}
         }
     }
 }

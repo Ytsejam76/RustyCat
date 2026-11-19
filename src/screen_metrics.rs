@@ -14,11 +14,11 @@ pub(crate) struct ScreenMetrics {
     pub(crate) bytes_per_pixel: usize,
     pub(crate) mid_plane_0: usize,
     pub(crate) mid_plane_1: usize,
-    pub(crate) visible_plane_bytes: usize,
     pub(crate) visible_plane_words: usize,
 }
 
 impl ScreenMetrics {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) const fn new(
         width: usize,
         height: usize,
@@ -53,7 +53,6 @@ impl ScreenMetrics {
             bytes_per_pixel,
             mid_plane_0,
             mid_plane_1,
-            visible_plane_bytes,
             visible_plane_words,
         }
     }

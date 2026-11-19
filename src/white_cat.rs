@@ -1,7 +1,7 @@
 use crate::blitting::{allocate_slot, bitblt_blocks, blit_masked_blend, compute_offset};
 use crate::cat_state::Cat;
 use crate::cga::cga_emu::CGAEmulator;
-use crate::clock_tick::{is_in_vertical_retrace, ClockTick};
+use crate::clock_tick::{ClockTick, is_in_vertical_retrace};
 use crate::collidable::{Bounds, Collidable};
 use crate::constants::{BIN_HEIGHT, BIN_LANDING_TRIGGER, BIN_LVL_IDX, BIN_LVL_THRES};
 use crate::random::{random_masked, random8};
@@ -83,7 +83,7 @@ impl WhiteCat {
 
             let r = random_masked(0x07) as u32;
             cx = cx.wrapping_add(r).wrapping_add(0x0006);
-            self.x = cx.into();
+            self.x = cx;
 
             self.counter = INIT_COUNTER_VALUE;
         }

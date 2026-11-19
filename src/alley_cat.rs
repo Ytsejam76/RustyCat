@@ -13,21 +13,22 @@ use rodio::source;
 use winit::keyboard::{Key, KeyCode};
 
 use crate::blitting::*;
+use crate::broom::Broom;
 use crate::cat_state::*;
 use crate::cga::cga_emu::{self, CGAEmulator, PLANE_OFFSET_W};
 use crate::clock_tick::{CPU_4_77, ClockTick};
 use crate::clotheslines::{ANIM_DELAY_TABLE, Clotheslines};
-use crate::collidable::{Bounds, Collidable};
+use crate::collidable::{Bounds, Collidable, Point};
 use crate::config::Config;
 use crate::constants::*;
 use crate::dog::{DogState, intro_reset};
 use crate::entry_effect::EntryEffect;
+use crate::game_data::ds;
 use crate::gameplay_metrics::GAMEPLAY;
 use crate::hotspots::{HOTSPOT_COUNT, Hotspots};
 use crate::item::*;
 use crate::keyboard::KeyIdx;
 use crate::keyboard::KeyboardHandler;
-use crate::game_data::ds;
 use crate::music::main_melody;
 use crate::random::*;
 use crate::room::RoomId;
@@ -241,8 +242,12 @@ pub struct AlleyCat {
     throw_controller: ThrowItemController,
     white_cat: WhiteCat,
 
-    pool_cupid_gate_param: u32, // u16, DS:0554 — pool/cupid countdown (to-verify)
+    fishbowl_active_flag: bool, // u8,  DS:0552 — leave the room without the landing sequence
     pool_cupid_gate_flag: bool, // u8,  DS:0553 — pool/cupid gating flag (to-verify)
+    fishbowl_dive_flag: bool,   // u8,  DS:0554 — cat jumped into the fishbowl (scene 1 → 2)
+
+    room_entry_tick: ClockTick, // u16, DS:0410 — BIOS tick when the cat left the alley
+    broom: Broom,               // DS:327A..32F1 — room broom and footprints
 
     high_score: Vec<u8>, // [u8; 7] DS:1F82..1F89 — high score display buffer (7 bytes)
     player_score: Vec<u8>, // [u8; 7] DS:1F89..1F90 — high score display buffer (7 bytes)
@@ -365,8 +370,12 @@ impl AlleyCat {
             cutscene_anchor_y: 0, // u8,  DS:1CC8    — anchor Y (init_byte_0_1cc8)
             cut_wait_tick: 0,     // u16, DS:1CBB    — cutscene wait/hold tick
 
+            fishbowl_active_flag: false, // u8,  DS:0552
             pool_cupid_gate_flag: false, // u8,  DS:0553 — pool/cupid gating flag (to-verify)
-            pool_cupid_gate_param: 0,    // u16, DS:0554 — pool/cupid countdown (to-verify)
+            fishbowl_dive_flag: false,   // u8,  DS:0554
+
+            room_entry_tick: now, // u16, DS:0410
+            broom: Broom::default(),
 
             // ——— Hotspot / post-blit state ———
             hotspots: Hotspots::default(),
@@ -405,15 +414,15 @@ impl AlleyCat {
     #[inline]
     fn make_room(room: RoomId) -> Box<dyn RoomTrait> {
         match room {
-            RoomId::MainOutside => Box::new(MainOutsideRoom::default()),
+            RoomId::MainOutside => Box::new(MainOutsideRoom),
             RoomId::FishbowlRoom => Box::new(FishbowlRoom::default()),
-            RoomId::FishbowlPool => Box::new(FishbowlPool::default()),
+            RoomId::FishbowlPool => Box::new(FishbowlPool),
             RoomId::SpiderLibraryRoom => Box::new(SpiderLibrary::default()),
             RoomId::SwissCheeseRoom => Box::new(SwissCheese::default()),
             RoomId::BirdCageRoom => Box::new(BirdCage::default()),
             RoomId::SleepingDogsRoom => Box::new(SleepingDogs::default()),
             RoomId::CupidLoveRoom => Box::new(CupidLove::default()),
-            RoomId::Invalid => Box::new(MainOutsideRoom::default()),
+            RoomId::Invalid => Box::new(MainOutsideRoom),
         }
     }
 
@@ -421,17 +430,18 @@ impl AlleyCat {
     fn set_room(&mut self, room: RoomId) {
         self.room = room;
         self.active_room = Self::make_room(room);
+        debug_assert!(room == RoomId::Invalid || self.active_room.room() == room);
     }
 
     #[inline]
     fn room_finished(&self) -> bool {
-        // CS:0296 / CS:02E6
-        if self.room == RoomId::FishbowlPool {
-            self.cupid_event_trigger
-                || self.pool_cupid_gate_flag
-                || self.active_room.fishbowl_event_active()
-        } else {
-            self.cupid_event_trigger || self.pool_cupid_gate_flag
+        // Exit tests of the per-scene loops (CS:0296, 02E6, 0331, 037C, 03CA, 0416, 048A);
+        // DS:041B/041C are checked separately by the caller.
+        match self.room {
+            RoomId::CupidLoveRoom => self.cupid_event_trigger || self.pool_cupid_gate_flag,
+            RoomId::FishbowlRoom => self.fishbowl_active_flag || self.cupid_event_trigger,
+            RoomId::FishbowlPool => self.fishbowl_active_flag || self.pool_cupid_gate_flag,
+            _ => self.fishbowl_active_flag || self.pool_cupid_gate_flag || self.cupid_event_trigger,
         }
     }
 
@@ -576,6 +586,10 @@ impl AlleyCat {
                         continue;
                     }
 
+                    if self.handle_room_request(kb) {
+                        continue;
+                    }
+
                     if self.handle_keys(gc, kb) {
                         info!("Exit requested, quitting main loop");
                         return;
@@ -660,9 +674,7 @@ impl AlleyCat {
                     }
 
                     // 01b7..01cb: snapshot before leaving yard
-                    /*
-                    self.time_of_day_low16bit = ClockTick::now().low16(); // INT 1Ah → DX
-                    */
+                    self.room_entry_tick = ClockTick::now(); // DS:0410
 
                     self.main_screen_initial_x = self.cat.x;
                     self.main_screen_initial_y = self.cat.y;
@@ -689,17 +701,33 @@ impl AlleyCat {
                 }
 
                 Phase::RoomInit => {
-                    // CS:027B/02C2/0316/0361/03AF/03F7/0475 — some_sound_related_init.
-                    self.some_sound_related_init();
-                    // Per-room init (maps the 0260/02aa/0349/03e2 init blocks)
+                    if !self.active_room.implemented() {
+                        warn!("{:?} is not implemented yet, back to the alley", self.room);
+                        self.phase = Phase::AfterRoomCleanup;
+                        continue;
+                    }
                     self.room_init(gc);
                     self.phase = Phase::RoomTick;
                     continue;
                 }
 
                 Phase::RoomTick => {
+                    if self.handle_room_request(kb) {
+                        continue;
+                    }
+
                     // One room tick; exits are gates OR-ed like 0296..02a5 etc.
-                    self.room_tick(gc, kb);
+                    if self.room_tick(gc, kb) {
+                        info!("Exit requested, quitting main loop");
+                        return;
+                    }
+
+                    // CS:040F..0414 → 0459: the cat dove into the fishbowl.
+                    if self.room == RoomId::FishbowlRoom && self.fishbowl_dive_flag {
+                        self.set_room(RoomId::FishbowlPool);
+                        self.phase = Phase::RoomInit;
+                        continue;
+                    }
 
                     if self.flags.room_exit_immediate {
                         self.phase = Phase::Restart; // 042e
@@ -717,27 +745,20 @@ impl AlleyCat {
                         continue;
                     }
 
-                    break; // stop after one room tick
+                    continue; // next room tick
                 }
 
                 Phase::AfterRoomCleanup => {
                     // 043b..0456 back-to-yard tail
-                    if self.active_room.fishbowl_event_active() {
+                    if self.fishbowl_active_flag {
                         self.flags.yard_reentry_landing_mode = false; // 0442
                     }
 
                     self.cached_room = self.room; // 0447..044a
                     self.set_room(RoomId::MainOutside); // 044d
-                    self.initialize_state(gc);
+                    self.scene_entry_transition(gc); // 0453
 
-                    intro_reset(
-                        &mut self.startup_hold_flag,
-                        &mut self.cutscene_anchor_y,
-                        &mut self.dog,
-                    );
-                    self.sound_service.sfx_mut().reset();
-
-                    self.phase = Phase::YardInit;
+                    self.phase = Phase::YardInit; // 0456 → 00f3
                     continue;
                 }
             }
@@ -746,6 +767,12 @@ impl AlleyCat {
 
     // CS:01e5 - part of main loop, but I prefer to single this out for readability
     fn choose_next_random_room(&mut self) -> RoomId {
+        // Only the fishbowl room is ported so far: every window leads there.
+        // TODO: restore the random pick below as the other rooms get ported.
+        if true {
+            return RoomId::FishbowlRoom;
+        }
+
         let level = self.cur_difficulty_level & 3;
 
         loop {
@@ -852,23 +879,173 @@ impl AlleyCat {
         }
     }
 
-    fn room_tick(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) {}
-    fn room_init(&mut self, gc: &mut CGAEmulator) {
-        self.active_room.init(gc);
+    /// Debug: F1..F7 jump straight to scene 1..7, F8 back to the alley.
+    /// Returns true when the phase changed.
+    fn handle_room_request(&mut self, kb: &KeyboardHandler) -> bool {
+        let Some(scene) = kb.take_room_request() else {
+            return false;
+        };
+        let target = RoomId::from(usize::from(scene));
+        let in_yard = self.room == RoomId::MainOutside;
 
-        /*
-        match self.room {
-            RoomId::SwissCheeseRoom => {
-                self.init_swiss_cheese_room(gc);
-            }
-            RoomId::FishbowlRoom => {
-                self.init_fishbowl_room(gc);
+        match target {
+            RoomId::Invalid => false,
+            RoomId::MainOutside if in_yard => false,
+            RoomId::MainOutside => {
+                info!("Jumping back to the alley");
+                self.phase = Phase::AfterRoomCleanup;
+                true
             }
             _ => {
-                debug!("Invalid room init: {:?}", self.room);
+                if in_yard {
+                    // As when entering through a window (CS:01B7..01CB).
+                    self.room_entry_tick = ClockTick::now();
+                    self.main_screen_initial_x = self.cat.x;
+                    self.main_screen_initial_y = self.cat.y;
+                    self.flags.yard_reentry_landing_mode = true;
+                }
+                info!("Jumping to {target:?}");
+                self.set_room(target);
+                self.cached_room = RoomId::MainOutside;
+                self.phase = Phase::RoomInit;
+                true
             }
         }
-        */
+    }
+
+    /// Room entry (CS:03E2.. for scene 1): wipe, draw, place the cat, reset
+    /// the broom and the dog.
+    fn room_init(&mut self, gc: &mut CGAEmulator) {
+        self.scene_entry_transition(gc); // CS:1BF0
+        self.active_room.init(gc);
+        self.active_room.draw(gc); // CS:2790
+        self.initialize_state(gc);
+        self.broom.reset(); // CS:3405
+        intro_reset(
+            &mut self.startup_hold_flag,
+            &mut self.cutscene_anchor_y,
+            &mut self.dog,
+        );
+        self.some_sound_related_init();
+    }
+
+    /// One iteration of a room loop (CS:03FA for scene 1). Returns true on quit.
+    fn room_tick(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) -> bool {
+        if self.handle_keys(gc, kb) {
+            return true;
+        }
+        self.sync_and_poll_inputs(kb);
+        self.sound_service.tick(
+            self.room,
+            self.dog.flag_dir,
+            &mut self.dog.sound_params,
+            self.throw_controller.item(),
+            self.startup_hold_flag,
+            self.animation_state_flag,
+        );
+        self.execute_animation_step(gc);
+
+        if self.room == RoomId::FishbowlRoom {
+            self.broom_tick(gc); // CS:3150
+            self.dog_intro_update_tick(gc);
+            if self.active_room.tick(gc, &self.cat) {
+                self.fishbowl_dive_flag = true; // CS:389E
+            }
+        }
+        false
+    }
+
+    /// CS:3150 — move the broom one step and redraw it.
+    fn broom_tick(&mut self, gc: &mut CGAEmulator) {
+        let now: u16 = ClockTick::now().into();
+        if !self.broom.ready(now, self.room.into()) || self.broom_blocked() {
+            return;
+        }
+
+        self.broom
+            .steer(gc, self.cat.x, self.cat.y, now, self.room_entry_tick.into());
+        self.broom.step();
+
+        if self.broom_blocked() {
+            self.broom.revert(); // CS:330D
+            return;
+        }
+        self.broom.redraw(gc);
+    }
+
+    /// CS:33BA + CS:21E0 — is the broom touching the cat (which gets swatted)
+    /// or the dog?
+    fn broom_blocked(&mut self) -> bool {
+        // CS:33BA
+        if self.dog.flag_dir == Direction::Still {
+            // CS:33C1: in scene 6 with DS:44BD set, FUN_47B0 runs instead (not ported yet).
+            if self.room == RoomId::SleepingDogsRoom && self.dogs_event_active_flag {
+                return false;
+            }
+            if self.broom.collision(&self.cat) {
+                if !(self.room == RoomId::SwissCheeseRoom && self.swiss_event_timer != 0) {
+                    self.swat_cat_toward_anchor();
+                }
+                return true;
+            }
+        }
+
+        // CS:21E0
+        if self.startup_hold_flag || self.dog.enter_countdown > 0 || self.dog.overlay_countdown > 0
+        {
+            let dog = Point {
+                x: self.cutscene_anchor_x,
+                y: self.cutscene_anchor_y,
+            };
+            let bounds = Bounds {
+                right: 0x10,
+                left: 0x20,
+                up: 0x1E,
+                down: 0x0F,
+            };
+            return self.broom.collision_with_bounds(&dog, bounds);
+        }
+        false
+    }
+
+    /// CS:0876 — the broom swats the cat, sending it flying toward the room's
+    /// anchor point (DS:2650/2652).
+    fn swat_cat_toward_anchor(&mut self) {
+        self.sound_service.sfx_mut().beeper_mut().frequency_divisor = Divisor(0x0400); // DS:592A
+        if self.animation_state_flag {
+            return;
+        }
+
+        let (anchor_x, anchor_y) = self.active_room.swat_anchor();
+        self.animation_control_flag = 8; // DS:0576
+
+        self.cat.vert_dir = if (self.cat.y as u8) < anchor_y as u8 {
+            VertDirection::Downward
+        } else {
+            VertDirection::Upward
+        };
+
+        let cat_x = self.cat.x as u16;
+        let diff = cat_x.wrapping_sub(anchor_x as u16);
+        let (dist, dir) = if cat_x > anchor_x as u16 {
+            (diff, HorizDirection::Leftward)
+        } else {
+            (!diff, HorizDirection::Rightward)
+        };
+        self.cat.horiz_dir = dir;
+
+        // The closer the cat, the stronger the swat.
+        let dist = dist.min(0xFF) as u8;
+        let mut strength = (!dist).max(0x30);
+        strength -= strength >> 2;
+        self.cat.vert_step = strength; // DS:0578
+        self.cat.set_speed(u32::from(strength >> 5)); // DS:0572
+
+        self.cat.dangling = DanglingState::Normal;
+        self.swiss_event_index = 0; // DS:39E0
+        self.cat.vert_accum = 1; // DS:0577
+        self.cat.set_control_state(0x10); // DS:055B
+        self.animation_state_flag = true; // DS:0584
     }
 
     pub fn plot_tile(
@@ -1048,7 +1225,7 @@ impl AlleyCat {
     fn room_exit_requested(&self) -> bool {
         self.room_exit_immediate
             || self.return_to_title
-            || self.active_room.fishbowl_event_active()
+            || self.fishbowl_active_flag
             || self.pool_cupid_gate_flag
             || self.cupid_event_trigger
     }
@@ -1188,8 +1365,8 @@ impl AlleyCat {
         self.desired_horiz_dir = HorizDirection::Still;
         self.desired_vert_dir = VertDirection::Still;
         self.animation_state_flag = false;
-        self.active_room.clear_fishbowl_event_active();
-        self.pool_cupid_gate_param = 0;
+        self.fishbowl_active_flag = false;
+        self.fishbowl_dive_flag = false;
         self.pool_cupid_gate_flag = false;
         self.sound_service.set_enabled(false); // u8, DS:127c
 
@@ -1423,7 +1600,7 @@ impl AlleyCat {
 
         if delta >= ClockTick::from(thr1) {
             if delta >= ClockTick::from(thr2) {
-                self.active_room.set_fishbowl_event_active(true); // CS:096C
+                self.fishbowl_active_flag = true; // CS:096C
             }
 
             // periodic sound / stepper (0971..098F)
@@ -2028,11 +2205,26 @@ impl AlleyCat {
         self.cat.horiz_dir = self.desired_horiz_dir;
         self.cat.vert_dir = self.desired_vert_dir;
 
-        if self.desired_vert_dir.is_still() {
-            // Optional room effect
+        // CS:0E91..0EAE: pressing down while already on the floor just walks.
+        let mut walking = self.desired_vert_dir.is_still();
+        if self.desired_vert_dir == VertDirection::Downward
+            && self.cat.y > GAMEPLAY.fishbowl_sink_trigger_y
+        {
+            self.cat.vert_dir = VertDirection::Still;
+            self.animation_state_flag = false;
+            self.desired_vert_dir = VertDirection::Still;
+            walking = true;
+        }
+
+        if walking {
+            // CS:0F34: footprints on the room floor
             if self.room != RoomId::MainOutside && self.room != RoomId::CupidLoveRoom {
-                todo!();
-                //self.fun_3445();
+                self.broom.update_footprints(
+                    gc,
+                    self.cat.x,
+                    self.cat.y,
+                    !self.cat.horiz_dir.is_still(),
+                );
             }
 
             self.cat.update_position(self.room);
@@ -2078,19 +2270,12 @@ impl AlleyCat {
 
         // Start jump / vertical move init
         if self.desired_vert_dir == VertDirection::Downward {
-            if self.cat.y > GAMEPLAY.fishbowl_sink_trigger_y {
-                self.animation_state_flag = false;
-                self.desired_vert_dir = VertDirection::Still;
-
-                // fallthrough to Still path next frame
-                // (original jumps to LAB_0f34)
-            } else {
-                self.cat.set_control_state(8);
-                self.cat.vert_step = 0x20;
-                self.animation_control_flag = 1;
-                if self.landing_phase_mode == 1 {
-                    self.landing_phase_mode = 0;
-                }
+            // CS:0EB1
+            self.cat.set_control_state(8);
+            self.cat.vert_step = 0x20;
+            self.animation_control_flag = 1;
+            if self.landing_phase_mode == 1 {
+                self.landing_phase_mode = 0;
             }
         } else {
             self.cat.set_control_state(0);
@@ -2099,7 +2284,7 @@ impl AlleyCat {
                 self.cat.set_speed(sp - 2);
             }
 
-            self.cat.vert_step = (((sp as u8) ^ 0x0F) << 4).into();
+            self.cat.vert_step = (((sp as u8) ^ 0x0F) << 4);
 
             self.animation_control_flag = 8;
             if self.landing_phase_mode == 1 {
@@ -2167,7 +2352,6 @@ impl AlleyCat {
             self.cat.restore_background(gc);
             item.plot(gc);
             self.finish_throw_redraw(gc);
-            return;
         }
     }
 
@@ -2715,7 +2899,7 @@ impl AlleyCat {
             let r: usize = self.room.into();
 
             (
-                ds().peek_16(ROOM_INITIAL_X + r) as u32,
+                ds().peek_16(ROOM_INITIAL_X + 2 * r) as u32,
                 ds()[ROOM_INITIAL_Y + r] as u32,
             )
         };
@@ -2757,8 +2941,9 @@ impl AlleyCat {
         self.desired_vert_dir = VertDirection::Still;
         self.cupid_event_trigger = false;
         self.animation_state_flag = false;
-        self.active_room.clear_fishbowl_event_active();
-        self.pool_cupid_gate_flag = false; // pool/cupid gate flag
+        self.fishbowl_active_flag = false; // DS:0552
+        self.fishbowl_dive_flag = false; // DS:0554
+        self.pool_cupid_gate_flag = false; // DS:0553
         self.sound_service.set_enabled(false); // u8, DS:127c
 
         self.reset_timers();

@@ -45,6 +45,12 @@ pub struct PcSpeaker {
     lpf_b: f64,
 }
 
+impl Default for PcSpeaker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PcSpeaker {
     /// Default: 44_100 Hz, PIT initialized to N=2, output disabled.
     pub fn new() -> Self {

@@ -1,7 +1,7 @@
 use log::{info, trace};
 use pixels::{Pixels, SurfaceTexture};
-use rusty_cat::{config, game_data};
 use rusty_cat::sprite_display::{SpriteDisplay, redraw_with_custom_bg};
+use rusty_cat::{config, game_data};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -247,6 +247,25 @@ impl ApplicationHandler for App {
                             return;
                         }
                         _ => {}
+                    }
+                }
+
+                if state == ElementState::Pressed {
+                    use winit::keyboard::KeyCode as K;
+                    let scene = match key_code {
+                        K::F1 => Some(1),
+                        K::F2 => Some(2),
+                        K::F3 => Some(3),
+                        K::F4 => Some(4),
+                        K::F5 => Some(5),
+                        K::F6 => Some(6),
+                        K::F7 => Some(7),
+                        K::F8 => Some(0),
+                        _ => None,
+                    };
+                    if let Some(scene) = scene {
+                        self.keyboard_handler.request_room(scene);
+                        return;
                     }
                 }
 

@@ -23,6 +23,7 @@ struct KeyboardHandlerInner {
     keypress_snapshot: u32,
     keypress_counter_deadline: u32, // DS:6E00 (timeout/debounce in original code)
     saved_keypress_counter: u32,    // DS:6150 (used in original for some reason)
+    room_request: Option<u8>,       // debug: jump to this scene (0 = alley)
 }
 
 /// Logical keys we track in the 22-byte table.
@@ -203,6 +204,7 @@ impl KeyboardHandler {
                     keypress_counter: 0,          // u16, DS:0693
                     keypress_counter_deadline: 0, // DS:6E00 (timeout/debounce in original code)
                     saved_keypress_counter: 0,    // DS:6150 (used in original for some reason)
+                    room_request: None,
                 }),
                 Condvar::new(),
             )),
@@ -229,6 +231,21 @@ impl KeyboardHandler {
         let (lock, _) = &*self.inner;
         let kb = lock.lock().expect("keypress_counter lock");
         kb.keypress_counter
+    }
+
+    /// Debug: ask the game to jump to `scene` (0 = alley, 1..=7 = rooms).
+    pub fn request_room(&self, scene: u8) {
+        let (lock, _) = &*self.inner;
+        lock.lock().expect("request_room lock").room_request = Some(scene);
+    }
+
+    /// Take the pending room jump, if any.
+    pub fn take_room_request(&self) -> Option<u8> {
+        let (lock, _) = &*self.inner;
+        lock.lock()
+            .expect("take_room_request lock")
+            .room_request
+            .take()
     }
 
     /// Call this from the winit event loop for every key press/release.

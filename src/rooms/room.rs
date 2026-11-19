@@ -1,16 +1,28 @@
-use crate::{cga::cga_emu::CGAEmulator, room::RoomId};
+use crate::{cat_state::Cat, cga::cga_emu::CGAEmulator, room::RoomId};
 
 pub(crate) trait Room {
     fn init(&mut self, gc: &mut CGAEmulator);
     fn room(&self) -> RoomId;
 
-    fn fishbowl_event_active(&self) -> bool {
+    /// Whether this room has been ported. Unported rooms send the cat straight
+    /// back to the alley.
+    fn implemented(&self) -> bool {
         false
     }
 
-    fn set_fishbowl_event_active(&mut self, _active: bool) {}
+    /// CS:2790 — draw the room.
+    fn draw(&mut self, _gc: &mut CGAEmulator) {}
 
-    fn clear_fishbowl_event_active(&mut self) {}
+    /// DS:2650/2652 — point the cat is swatted toward when the broom hits it.
+    fn swat_anchor(&self) -> (u32, u32) {
+        (0, 0)
+    }
+
+    /// Room-specific per-frame logic. Returns true when the cat reached the
+    /// room's exit to the next scene (fishbowl room: dove into the bowl, DS:0554).
+    fn tick(&mut self, _gc: &mut CGAEmulator, _cat: &Cat) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -21,5 +33,9 @@ impl Room for MainOutsideRoom {
 
     fn room(&self) -> RoomId {
         RoomId::MainOutside
+    }
+
+    fn implemented(&self) -> bool {
+        true
     }
 }

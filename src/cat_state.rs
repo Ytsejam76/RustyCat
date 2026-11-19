@@ -169,7 +169,7 @@ impl Cat {
         debug!("update_cat_sprite: Stride: {clip}");
         // Blit a 3-word wide strip from the current frame to a fixed destination offset (0x000E),
         // then restore the frame pointer to 0x000E (as the original does).
-        let strip_desc = BlockDesc::new(11, clip as u8).with_stride(3);
+        let strip_desc = BlockDesc::new(11, clip).with_stride(3);
         blit_cat_slot(
             global_back_buffer(strip_desc),
             self.sprite.into(),

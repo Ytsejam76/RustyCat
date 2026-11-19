@@ -53,7 +53,7 @@ impl MidiSpeaker {
         port_index: Option<usize>,
         shared_conn: Option<Arc<Mutex<MidiOutputConnection>>>,
     ) -> Self {
-        let mut s = Self {
+        Self {
             sample_rate: 44_100,
             fin: 1_193_182.0,
             n: 2,
@@ -70,8 +70,7 @@ impl MidiSpeaker {
             envelope: Envelope::default(),
             envelope_level: 0,
             program: 11,
-        };
-        s
+        }
     }
 
     /// Initialize with frequency (Hz), enabled.
@@ -185,32 +184,32 @@ impl MidiSpeaker {
     }
 
     fn send_note_on(&mut self, note: u8, vel: u8) -> Result<(), midir::SendError> {
-        if let Some(conn) = self.conn.as_ref() {
-            if let Ok(mut conn) = conn.lock() {
-                let status = 0x90 | (self.channel & 0x0F);
-                Self::apply_attack_conn(&mut conn, self.channel, vel, self.envelope.attack_ms);
-                conn.send(&[status, note, vel])?;
-                self.active_note = Some(note);
-                self.envelope_level = vel;
-            }
+        if let Some(conn) = self.conn.as_ref()
+            && let Ok(mut conn) = conn.lock()
+        {
+            let status = 0x90 | (self.channel & 0x0F);
+            Self::apply_attack_conn(&mut conn, self.channel, vel, self.envelope.attack_ms);
+            conn.send(&[status, note, vel])?;
+            self.active_note = Some(note);
+            self.envelope_level = vel;
         }
         Ok(())
     }
 
     fn send_note_off_active(&mut self, decay: bool) -> Result<(), midir::SendError> {
-        if let (Some(conn), Some(nn)) = (self.conn.as_ref(), self.active_note.take()) {
-            if let Ok(mut conn) = conn.lock() {
-                if decay {
-                    Self::apply_decay_conn(
-                        &mut conn,
-                        self.channel,
-                        self.envelope_level,
-                        self.envelope.decay_ms,
-                    );
-                }
-                let status = 0x80 | (self.channel & 0x0F);
-                conn.send(&[status, nn, 0])?;
+        if let (Some(conn), Some(nn)) = (self.conn.as_ref(), self.active_note.take())
+            && let Ok(mut conn) = conn.lock()
+        {
+            if decay {
+                Self::apply_decay_conn(
+                    &mut conn,
+                    self.channel,
+                    self.envelope_level,
+                    self.envelope.decay_ms,
+                );
             }
+            let status = 0x80 | (self.channel & 0x0F);
+            conn.send(&[status, nn, 0])?;
         }
         Ok(())
     }
@@ -221,28 +220,28 @@ impl MidiSpeaker {
 
     /// Select instrument (GM program 0..127) on current channel.
     pub fn program_change(&mut self, program0_127: u8) -> Result<(), String> {
-        if let Some(conn) = self.conn.as_ref() {
-            if let Ok(mut conn) = conn.lock() {
-                let status = 0xC0 | (self.channel & 0x0F);
-                conn.send(&[status, program0_127])
-                    .map_err(|e| format!("program change: {e}"))?;
-                // track as "active_note" is separate; this just changes timbre
-            }
+        if let Some(conn) = self.conn.as_ref()
+            && let Ok(mut conn) = conn.lock()
+        {
+            let status = 0xC0 | (self.channel & 0x0F);
+            conn.send(&[status, program0_127])
+                .map_err(|e| format!("program change: {e}"))?;
+            // track as "active_note" is separate; this just changes timbre
         }
         Ok(())
     }
 
     /// Select bank (send CC0/CC32). Many synths require a Program Change after this.
     pub fn bank_select(&mut self, msb: u8, lsb: Option<u8>) -> Result<(), String> {
-        if let Some(conn) = self.conn.as_ref() {
-            if let Ok(mut conn) = conn.lock() {
-                let st = 0xB0 | (self.channel & 0x0F);
-                conn.send(&[st, 0, msb])
-                    .map_err(|e| format!("bank MSB: {e}"))?; // CC0
-                if let Some(lsb) = lsb {
-                    conn.send(&[st, 32, lsb])
-                        .map_err(|e| format!("bank LSB: {e}"))?; // CC32
-                }
+        if let Some(conn) = self.conn.as_ref()
+            && let Ok(mut conn) = conn.lock()
+        {
+            let st = 0xB0 | (self.channel & 0x0F);
+            conn.send(&[st, 0, msb])
+                .map_err(|e| format!("bank MSB: {e}"))?; // CC0
+            if let Some(lsb) = lsb {
+                conn.send(&[st, 32, lsb])
+                    .map_err(|e| format!("bank LSB: {e}"))?; // CC32
             }
         }
         Ok(())

@@ -111,6 +111,12 @@ pub struct Framebuffer {
     current_palette: AtomicU8,
 }
 
+impl Default for Framebuffer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Framebuffer {
     pub fn new() -> Self {
         Self {
@@ -233,6 +239,12 @@ pub struct CGAEmulator {
 
     fg_color: u32,
     bg_color: u32,
+}
+
+impl Default for CGAEmulator {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl CGAEmulator {
@@ -378,9 +390,8 @@ impl CGAEmulator {
         let fg = (self.fg_color as u8) & 0x03;
         let bg = (self.bg_color as u8) & 0x03;
         let rows = &FONT8x8[glyph as usize];
-        for row in 0..8 {
+        for (row, &bits) in rows.iter().enumerate() {
             let sy = y + row;
-            let bits = rows[row];
             for col in 0..8 {
                 let sx = x + col;
                 if sx >= WIDTH {

@@ -34,7 +34,7 @@ impl<'a> Iterator for SpriteMappingIter<'a> {
         let dest = u16::from_le_bytes([self.data[self.offset + 2], self.data[self.offset + 3]]);
         self.offset += 4;
 
-        let width_words = (self.width as usize + 1) / 2; // round up to words
+        let width_words = (self.width as usize).div_ceil(2); // round up to words
         let desc = BlockDesc::new(self.height, width_words as u8);
         let source_ref = MemoryReference::MemoryDump(MemoryBlock::new(source, desc));
 

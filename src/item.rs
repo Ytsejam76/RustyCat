@@ -9,7 +9,7 @@ use crate::collidable::{Bounds, Collidable};
 use crate::constants::*;
 use crate::game_data::{ByteTable, WordTable, ds};
 use crate::random::random_masked;
-use crate::screen_elements::{CLOSED_WINDOWS, CLOSED_WINDOWS_ODD, THROWN_ITEM_SPRITES};
+use crate::screen_elements::{CLOSED_WINDOWS_ODD, THROWN_ITEM_SPRITES};
 use crate::types::{BlockDesc, HorizDirection, MemoryReference, VertDirection};
 
 // DS:1658 (words)
@@ -37,7 +37,6 @@ const THROW_GRACE_TICKS_TABLE: [ClockTick; 8] = [
 const THROW_DROP_BIAS_TABLE: ByteTable = ByteTable(0x17D9);
 
 const THROW_PREVIEW_TOP: usize = 0x15e0;
-const CLOTHESLINE_SPEED_TABLE: usize = 0x1f30;
 const THROW_ALLOWANCE_TABLE: usize = 0x17d1; // u16[4], DS:17D1 (packed BlockDesc height|width)
 
 const DEFAULT_COUNTDOWN_INIT: u32 = 32;
@@ -154,6 +153,7 @@ impl ThrowItemController {
         self.grace_ticks = ClockTick::new(9); // DS:166C
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn controller_tick(
         &mut self,
         gc: &mut CGAEmulator,
@@ -207,7 +207,7 @@ impl ThrowItemController {
         }
 
         // 195F..1964:
-        if cat.y() > FENCE_Y as u32 {
+        if cat.y() > FENCE_Y {
             return;
         }
 
@@ -466,7 +466,7 @@ impl ThrownItem {
     #[inline]
     // CS:1922
     pub fn plot(&self, gc: &mut CGAEmulator) {
-        if let Some(sprite) = self.sprite.as_ref() {
+        if let Some(_sprite) = self.sprite.as_ref() {
             // CS:1922 — plot_thrown_object uses allowance size (DS:17E3).
             let back = self.background.with_desc(self.allowance);
             bitblt_blocks(gc, self.object_dest as usize, &back);
