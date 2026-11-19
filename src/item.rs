@@ -3,7 +3,7 @@ use log::debug;
 use crate::blitting::{allocate_slot, bitblt_blocks, blit_masked_blend, compute_offset};
 use crate::cat_state::Cat;
 use crate::cga::cga_emu::CGAEmulator;
-use crate::clock_tick::{is_in_vertical_retrace, ClockTick};
+use crate::clock_tick::{ClockTick, is_in_vertical_retrace};
 use crate::clotheslines::Clotheslines;
 use crate::collidable::{Bounds, Collidable};
 use crate::constants::*;
@@ -278,9 +278,14 @@ impl ThrowItemController {
             return;
         }
 
-        // 19D2..19DC: clotheslines.speed_flag
-        let speed_flag = self.compute_clothesline_speed_flag(clotheslines);
-        clotheslines.set_speed_flag(speed_flag);
+        // 19D2..19E0: a clothesline over the window sets clotheslines.speed_flag and
+        // skips this step, so the window rows are not drawn over the line (or the
+        // mice / cat on it).
+        let line_over_window = self.compute_clothesline_speed_flag(clotheslines);
+        clotheslines.set_speed_flag(line_over_window);
+        if line_over_window {
+            return;
+        }
 
         let now = ClockTick::now();
         // 19E1..19EC: capture tick at counter==0x10
@@ -288,51 +293,50 @@ impl ThrowItemController {
             self.start_tick = now;
         }
 
-        // 19F0..1A75: spawn attempt at counter==0x0F
-        if self.window_counter == 15 {
-            let dt = now.since(self.start_tick);
-
-            if dt < self.grace_ticks
-                && self.spawn_enable
-                && self.item.as_ref().expect("item").y == 0
-                && !force_cupid_love_room
+        // 19F0..1A75: spawn attempt at counter==0x0F. Within the grace period the
+        // window holds at this step (RET at 1A75) until an item is thrown.
+        if self.window_counter == 15 && now.since(self.start_tick) < self.grace_ticks {
+            if !self.spawn_enable
+                || self.item.as_ref().expect("item").y != 0
+                || force_cupid_love_room
             {
-                self.spawn_enable = false; // 1A1A
-                self.spawn_latch = true; // 1A1E
-
-                let x = self.base_x + random_masked(0x000F) as u32;
-                let y = self.base_y;
-
-                // parameter selection
-                // We could mask with 0x0003, but this is closer to the original
-                let sel: usize = random_masked(0x0006) as usize >> 1;
-                let last_dir = if x < cat.x {
-                    HorizDirection::Rightward
-                } else {
-                    HorizDirection::Leftward
-                };
-                let sprite = &THROWN_ITEM_SPRITES[sel];
-                let allowance =
-                    BlockDesc::from(ds().peek_16(THROW_ALLOWANCE_TABLE + sel * 2));
-
-                self.item = Some(ThrownItem {
-                    x,
-                    y,
-                    countdown: DEFAULT_COUNTDOWN_INIT,
-                    last_dir,
-                    allowance,
-                    object_dest: compute_offset(x, y) as u32,
-                    background: allocate_slot(allowance),
-                    sprite: Some(sprite),
-                    drop_bias: THROW_DROP_BIAS_TABLE.get(sel),
-                    age: 1,
-                    //fx_started: false,
-                    spawned: true,
-                    ..Default::default()
-                });
-
                 return;
             }
+
+            self.spawn_enable = false; // 1A1A
+            self.spawn_latch = true; // 1A1E
+
+            let x = self.base_x + random_masked(0x000F) as u32;
+            let y = self.base_y;
+
+            // parameter selection
+            // We could mask with 0x0003, but this is closer to the original
+            let sel: usize = random_masked(0x0006) as usize >> 1;
+            let last_dir = if x < cat.x {
+                HorizDirection::Rightward
+            } else {
+                HorizDirection::Leftward
+            };
+            let sprite = &THROWN_ITEM_SPRITES[sel];
+            let allowance = BlockDesc::from(ds().peek_16(THROW_ALLOWANCE_TABLE + sel * 2));
+
+            self.item = Some(ThrownItem {
+                x,
+                y,
+                countdown: DEFAULT_COUNTDOWN_INIT,
+                last_dir,
+                allowance,
+                object_dest: compute_offset(x, y) as u32,
+                background: allocate_slot(allowance),
+                sprite: Some(sprite),
+                drop_bias: THROW_DROP_BIAS_TABLE.get(sel),
+                age: 1,
+                //fx_started: false,
+                spawned: true,
+                ..Default::default()
+            });
+
+            return;
         }
 
         // DS:1A76: DEC window_counter
@@ -360,7 +364,11 @@ impl ThrowItemController {
                     // SI = 0x15E0 + ((preview_y - base_y) << 3)
                     let delta = (item.preview_y - self.base_y) as usize;
                     let src = THROW_PREVIEW_TOP + (delta << 3);
-                    bitblt_blocks(gc, dst, &MemoryReference::from_addr(src as u16, preview_desc));
+                    bitblt_blocks(
+                        gc,
+                        dst,
+                        &MemoryReference::from_addr(src as u16, preview_desc),
+                    );
                 } else {
                     // STOSW.REP clearing
                     gc.fill_linear_w(dst, 4, 0);
