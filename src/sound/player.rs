@@ -4,8 +4,9 @@ use log::{debug, error, warn};
 use std::sync::{Arc, Mutex};
 
 use crate::clock_tick::ClockTick;
-use crate::config::{Config, SoundBackend};
+use crate::config::{BuzzStyle, Config, SoundBackend};
 use crate::music::{NOTE_END_MARKER, note_divisor};
+use crate::sound::buzz::Buzz;
 use crate::sound::midi_player::MidiSpeaker;
 use crate::sound::pcspeaker::PcSpeaker;
 use crate::sound_effects::{Divisor, Frequency};
@@ -33,6 +34,7 @@ pub struct SoundPlayer {
     backend: SoundBackend,
     midi_port: Option<usize>,
     midi_program: u8,
+    eel_buzz: BuzzStyle,
     midi_conn: Option<Arc<Mutex<midir::MidiOutputConnection>>>,
     pub music: MusicState,
 
@@ -150,6 +152,7 @@ impl SoundPlayer {
             backend: config.music.backend,
             midi_port: config.music.midi_port,
             midi_program: config.music.midi_program,
+            eel_buzz: config.music.eel_buzz,
             midi_conn,
             _device: device,
             _stream_config: stream_config,
@@ -245,6 +248,18 @@ impl SoundPlayer {
             remaining_samples: samples,
         });
 
+        if let Ok(mut g) = self.generator.lock() {
+            *g = Some(wave);
+        }
+    }
+
+    /// CS:5797/57A6 — the bit-banged eel shock buzz.
+    pub fn play_buzz(&mut self, duration_secs: f64) {
+        if !self.enabled {
+            return;
+        }
+        let wave: Box<dyn Iterator<Item = f32> + Send> =
+            Box::new(Buzz::new(self.sample_rate, duration_secs, self.eel_buzz));
         if let Ok(mut g) = self.generator.lock() {
             *g = Some(wave);
         }

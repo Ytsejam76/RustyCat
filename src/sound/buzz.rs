@@ -1,0 +1,151 @@
+//! CS:5797 / CS:57A6 — the eel shock buzz.
+//!
+//! The original doesn't use the PIT here: it turns the speaker off (CS:5797)
+//! and then toggles the speaker data bit (port 0x61, bit 1) by hand from a
+//! busy loop that waits for vertical retrace. Each call to CS:57A6:
+//!
+//! ```text
+//! counter += 1                      ; DS:5ACF, byte
+//! if counter & 0x3F == 0 { ramp += 1 } ; DS:5ACD, word, starts at 8
+//! on = (counter & 0x3F) >= ((ramp >> 2) & 0x1F)
+//! ```
+//!
+//! So the cone is pushed low for the first `threshold` calls of every 64 and
+//! high for the rest. That makes a pulse wave whose duty cycle slowly changes
+//! as `ramp` grows. Its pitch depends on how fast the loop runs, so the call
+//! period below is an estimate of the 4.77 MHz 8088 timing.
+//!
+//! In the original, once retrace starts, each pass of the CS:3543 loop also
+//! sets the border (INT 10h) and reads the clock (INT 1Ah). Those BIOS calls
+//! are slow, and the speaker is left in one state meanwhile. While retrace
+//! lasts, the buzz stutters once per frame, which makes it harsher. That is
+//! `BuzzStyle::Original`; `BuzzStyle::Smooth` leaves the stutter out.
+
+use crate::config::BuzzStyle;
+
+/// Approximate time between two calls of CS:57A6 in the retrace wait loop
+/// (~325 cycles at 4.77 MHz).
+const CALL_PERIOD_SECS: f64 = 325.0 / 4_772_727.0;
+
+/// CGA frame period (59.92 Hz).
+const FRAME_SECS: f64 = 1.0 / 59.92;
+/// How long the vertical retrace bit stays set each frame (estimate).
+const RETRACE_SECS: f64 = 0.0012;
+/// Gaps between the three CS:57A6 calls of one pass through the loop while
+/// in retrace: the retrace check, INT 10h, then INT 1Ah (estimates).
+const RETRACE_GAPS_SECS: [f64; 3] = [70e-6, 260e-6, 160e-6];
+
+/// Output level of the speaker cone.
+const AMPLITUDE: f64 = 0.4;
+
+pub struct Buzz {
+    style: BuzzStyle,
+    frame_pos: f64,
+    retrace_call: usize,
+    dt: f64,
+    remaining_samples: u32,
+    until_call: f64,
+    counter: u8, // DS:5ACF
+    ramp: u16,   // DS:5ACD
+    level: f64,
+    // DC blocker: the duty cycle shifts the average level.
+    dc_prev_x: f64,
+    dc_prev_y: f64,
+}
+
+impl Buzz {
+    pub fn new(sample_rate: u32, duration_secs: f64, style: BuzzStyle) -> Self {
+        let mut buzz = Self {
+            style,
+            frame_pos: 0.0,
+            retrace_call: 0,
+            dt: 1.0 / f64::from(sample_rate),
+            remaining_samples: (duration_secs * f64::from(sample_rate)).ceil() as u32,
+            until_call: 0.0,
+            counter: 0, // CS:579A
+            ramp: 8,    // CS:579F
+            level: -AMPLITUDE,
+            dc_prev_x: 0.0,
+            dc_prev_y: 0.0,
+        };
+        buzz.call();
+        buzz
+    }
+
+    /// CS:57A6.
+    fn call(&mut self) {
+        self.counter = self.counter.wrapping_add(1);
+        let phase = self.counter & 0x3F;
+        if phase == 0 {
+            self.ramp = self.ramp.wrapping_add(1);
+        }
+        let threshold = ((self.ramp >> 2) & 0x1F) as u8;
+        self.level = if phase >= threshold {
+            AMPLITUDE
+        } else {
+            -AMPLITUDE
+        };
+        self.until_call = self.next_gap();
+    }
+
+    /// Time until the next call of CS:57A6.
+    fn next_gap(&mut self) -> f64 {
+        let gap = if self.style == BuzzStyle::Original && self.frame_pos < RETRACE_SECS {
+            let gap = RETRACE_GAPS_SECS[self.retrace_call];
+            self.retrace_call = (self.retrace_call + 1) % RETRACE_GAPS_SECS.len();
+            gap
+        } else {
+            self.retrace_call = 0;
+            CALL_PERIOD_SECS
+        };
+        self.frame_pos = (self.frame_pos + gap) % FRAME_SECS;
+        gap
+    }
+}
+
+impl Iterator for Buzz {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.remaining_samples == 0 {
+            return None;
+        }
+        self.remaining_samples -= 1;
+
+        // Average the cone level over the sample.
+        let mut rem = self.dt;
+        let mut acc = 0.0;
+        while rem > 0.0 {
+            if self.until_call <= rem {
+                acc += self.level * self.until_call;
+                rem -= self.until_call;
+                self.call();
+            } else {
+                acc += self.level * rem;
+                self.until_call -= rem;
+                rem = 0.0;
+            }
+        }
+        let x = acc / self.dt;
+
+        let y = x - self.dc_prev_x + 0.995 * self.dc_prev_y;
+        self.dc_prev_x = x;
+        self.dc_prev_y = y;
+        Some(y as f32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buzz_is_audible_and_finite() {
+        for style in [BuzzStyle::Smooth, BuzzStyle::Original] {
+            let samples: Vec<f32> = Buzz::new(44_100, 0.5, style).collect();
+            assert_eq!(samples.len(), 22_050);
+            let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+            assert!(peak > 0.1, "{style:?}: peak {peak}");
+        }
+    }
+}

@@ -1,3 +1,4 @@
+pub mod buzz;
 pub mod filters;
 pub mod midi_player;
 pub mod pcspeaker;

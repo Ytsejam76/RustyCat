@@ -44,6 +44,26 @@ const CGA_PALETTE: [[[u8; 3]; 4]; 2] = [
     ],
 ];
 
+/// The 16 CGA colours, for the background (colour 0) register.
+const CGA_COLORS: [[u8; 3]; 16] = [
+    [0x00, 0x00, 0x00],
+    [0x00, 0x00, 0xAA],
+    [0x00, 0xAA, 0x00],
+    [0x00, 0xAA, 0xAA],
+    [0xAA, 0x00, 0x00],
+    [0xAA, 0x00, 0xAA],
+    [0xAA, 0x55, 0x00],
+    [0xAA, 0xAA, 0xAA],
+    [0x55, 0x55, 0x55],
+    [0x55, 0x55, 0xFF],
+    [0x55, 0xFF, 0x55],
+    [0x55, 0xFF, 0xFF],
+    [0xFF, 0x55, 0x55],
+    [0xFF, 0x55, 0xFF],
+    [0xFF, 0xFF, 0x55],
+    [0xFF, 0xFF, 0xFF],
+];
+
 /// 2-byte aligned byte array so &mut [u8] ⟶ &mut [u16] is always properly aligned.
 #[repr(align(2))]
 pub struct AlignedU8<const N: usize>(pub [u8; N]);
@@ -109,6 +129,7 @@ pub struct Framebuffer {
     buf: Mutex<Box<AlignedU8<FRAMEBUFFER_SIZE>>>,
     needs_redraw: AtomicBool,
     current_palette: AtomicU8,
+    background: AtomicU8,
 }
 
 impl Default for Framebuffer {
@@ -123,6 +144,7 @@ impl Framebuffer {
             buf: Mutex::new(Box::new(AlignedU8([0u8; FRAMEBUFFER_SIZE]))),
             needs_redraw: AtomicBool::new(false),
             current_palette: AtomicU8::new(0),
+            background: AtomicU8::new(0),
         }
     }
 
@@ -221,8 +243,9 @@ impl Framebuffer {
         {
             let frame = pixels.frame_mut(); // &mut [u8] (pixels 0.15)
             let palette_idx = self.current_palette.load(Ordering::Acquire);
+            let background = self.background.load(Ordering::Acquire);
 
-            convert_cga_to_rgba(&snapshot, frame, palette_idx);
+            convert_cga_to_rgba(&snapshot, frame, palette_idx, background);
         }
         let _ = pixels.render();
     }
@@ -286,6 +309,13 @@ impl CGAEmulator {
         self.fb
             .current_palette
             .store(palette_idx & 0x01, Ordering::Release);
+    }
+
+    /// Background colour (CGA colour 0..15) shown for pixel value 0.
+    #[inline]
+    pub fn set_background(&mut self, color: u8) {
+        self.fb.background.store(color & 0x0F, Ordering::Release);
+        self.fb.set_needs_redraw();
     }
 
     /// Set text cursor (character cells).
@@ -506,7 +536,7 @@ impl CGAEmulator {
     }
 }
 
-fn convert_cga_to_rgba(src_cga: &[u8], out_rgba: &mut [u8], palette_idx: u8) {
+fn convert_cga_to_rgba(src_cga: &[u8], out_rgba: &mut [u8], palette_idx: u8, background: u8) {
     debug_assert_eq!(src_cga.len(), FRAMEBUFFER_SIZE);
     debug_assert!(out_rgba.len() >= WIDTH * HEIGHT * 4);
 
@@ -524,7 +554,11 @@ fn convert_cga_to_rgba(src_cga: &[u8], out_rgba: &mut [u8], palette_idx: u8) {
             let shift = ((3 - (x & 3)) << 1) as u8;
             let idx = (byte >> shift) & 0b11;
 
-            let (r, g, b) = CGA_PALETTE[palette_idx as usize % 2][idx as usize].into();
+            let [r, g, b] = if idx == 0 {
+                CGA_COLORS[usize::from(background & 0x0F)]
+            } else {
+                CGA_PALETTE[palette_idx as usize % 2][idx as usize]
+            };
 
             let o = (y * WIDTH + x) * BYTES_PER_PIXEL;
             out_rgba[o..o + 4].copy_from_slice(&[r, g, b, 0xFF]);

@@ -53,6 +53,13 @@ impl SoundService {
         self.player.stop();
     }
 
+    /// CS:5797/57A6 — start the eel shock buzz. The caller's retrace loop
+    /// runs for `duration_secs`; the buzz plays alongside it.
+    #[inline]
+    pub(crate) fn play_buzz(&mut self, duration_secs: f64) {
+        self.player.play_buzz(duration_secs);
+    }
+
     #[inline]
     pub(crate) fn player_enabled(&self) -> bool {
         self.player.enabled()

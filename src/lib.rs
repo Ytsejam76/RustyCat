@@ -12,7 +12,6 @@ pub mod dog;
 pub mod entry_effect;
 pub mod game_data;
 pub mod gameplay_metrics;
-pub mod hotspots;
 pub mod item;
 pub mod keyboard;
 pub mod music;

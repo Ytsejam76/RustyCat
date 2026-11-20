@@ -16,7 +16,7 @@ use crate::blitting::*;
 use crate::broom::Broom;
 use crate::cat_state::*;
 use crate::cga::cga_emu::{self, CGAEmulator, PLANE_OFFSET_W};
-use crate::clock_tick::{CPU_4_77, ClockTick};
+use crate::clock_tick::{CPU_4_77, ClockTick, is_in_vertical_retrace};
 use crate::clotheslines::{ANIM_DELAY_TABLE, Clotheslines};
 use crate::collidable::{Bounds, Collidable, Point};
 use crate::config::Config;
@@ -25,7 +25,6 @@ use crate::dog::{DogState, intro_reset};
 use crate::entry_effect::EntryEffect;
 use crate::game_data::ds;
 use crate::gameplay_metrics::GAMEPLAY;
-use crate::hotspots::{HOTSPOT_COUNT, Hotspots};
 use crate::item::*;
 use crate::keyboard::KeyIdx;
 use crate::keyboard::KeyboardHandler;
@@ -34,7 +33,7 @@ use crate::random::*;
 use crate::room::RoomId;
 use crate::rooms::bird_cage::BirdCage;
 use crate::rooms::cupid_love::CupidLove;
-use crate::rooms::fishbowl_pool::FishbowlPool;
+use crate::rooms::fishbowl_pool::{FishbowlPool, Pool, SWIMMERS};
 use crate::rooms::fishbowl_room::FishbowlRoom;
 use crate::rooms::room::{MainOutsideRoom, Room as RoomTrait};
 use crate::rooms::sleeping_dogs::SleepingDogs;
@@ -88,35 +87,6 @@ enum LandingPhaseMode {
     None = 0,             // normal
     FenceJustReached = 1, // baseline tick captured (DS:0556)
     Active = 2,           // used by other logic (e.g., exit/doorway thresholds)
-}
-
-#[derive(Debug)]
-struct HotspotProbe {
-    x: u32,
-    y: u32,
-    left: u32,
-    right: u32,
-    up: u32,
-    down: u32,
-}
-
-impl Collidable for HotspotProbe {
-    fn x(&self) -> u32 {
-        self.x
-    }
-
-    fn y(&self) -> u32 {
-        self.y
-    }
-
-    fn bounds(&self) -> Bounds {
-        Bounds {
-            left: self.left,
-            right: self.right,
-            up: self.up,
-            down: self.down,
-        }
-    }
 }
 
 #[derive(Clone, Default, Copy, Debug, PartialEq, Eq)]
@@ -252,8 +222,7 @@ pub struct AlleyCat {
     high_score: Vec<u8>, // [u8; 7] DS:1F82..1F89 — high score display buffer (7 bytes)
     player_score: Vec<u8>, // [u8; 7] DS:1F89..1F90 — high score display buffer (7 bytes)
 
-    // ——— Hotspot / post-blit state (stubbed) ———
-    hotspots: Hotspots,
+    pool: Pool, // DS:3410..351B — fish, eels and water surface (scene 2)
 
     last_input_tick: ClockTick, // u16, DS:069F — last BIOS tick when input was processed
 
@@ -377,8 +346,7 @@ impl AlleyCat {
             room_entry_tick: now, // u16, DS:0410
             broom: Broom::default(),
 
-            // ——— Hotspot / post-blit state ———
-            hotspots: Hotspots::default(),
+            pool: Pool::default(),
 
             last_input_tick: ClockTick::now(), // u16, DS:069F — last BIOS tick when input was processed
 
@@ -916,6 +884,18 @@ impl AlleyCat {
     /// Room entry (CS:03E2.. for scene 1): wipe, draw, place the cat, reset
     /// the broom and the dog.
     fn room_init(&mut self, gc: &mut CGAEmulator) {
+        if self.room == RoomId::FishbowlPool {
+            // CS:0459..0475
+            self.scene_entry_transition(gc); // CS:1BF0
+            self.pool.draw_surface(gc); // CS:2790
+            self.pool.init(self.cur_difficulty_level); // CS:35C9
+            self.initialize_state(gc);
+            self.startup_hold_flag = false; // DS:1CBF
+            self.dog.flag_dir = Direction::Still; // DS:1CB8
+            self.some_sound_related_init();
+            return;
+        }
+
         self.scene_entry_transition(gc); // CS:1BF0
         self.active_room.init(gc);
         self.active_room.draw(gc); // CS:2790
@@ -944,6 +924,12 @@ impl AlleyCat {
             self.animation_state_flag,
         );
         self.execute_animation_step(gc);
+
+        if self.room == RoomId::FishbowlPool {
+            let now: u16 = ClockTick::now().into();
+            self.pool.tick(gc, now); // CS:3675
+            self.pool.tick_waves(gc, now, self.cat.x, self.cat.y); // CS:37E5
+        }
 
         if self.room == RoomId::FishbowlRoom {
             self.broom_tick(gc); // CS:3150
@@ -1779,109 +1765,102 @@ impl AlleyCat {
                     }
                 }
             }
-
-            // Pose → sprite pointer & index (0B64..0B6F)
-            // -----------------------------------------
-            // TODO: check the range (0..5 ?)
-            // and update the constants. Addresses are correct
-            let entry = (pose_code as usize) & 0xFFFF;
-            self.cat.set_sprite(MemoryReference::from_mem(
-                CAT_SWIM_SPRITE_PTR + entry,
-                CAT_SWIM_SPRITE_IDX + entry,
-            ));
-
-            // Draw pass sequence (0B97..0BAB)
-            // 11E3: restore previous background
-            // 1145: save new background &/or blit phase
-            // 34A0: extra per-model work; then possibly another 1145
-            // -----------------------------------------
-            self.cat.restore_background(gc);
-            self.cat.next_offset = saved_off; // DS:0563
-            save_bg_and_blit(gc, &mut self.cat, &mut self.no_bg_avail);
-            self.after_blit_housekeeping(gc);
-            return true;
         }
-        false
+
+        // Pose → sprite pointer & index (0B64..0B6F)
+        // -----------------------------------------
+        // TODO: check the range (0..5 ?)
+        // and update the constants. Addresses are correct
+        let entry = (pose_code as usize) & 0xFFFF;
+        self.cat.set_sprite(MemoryReference::from_mem(
+            CAT_SWIM_SPRITE_PTR + entry,
+            CAT_SWIM_SPRITE_IDX + entry,
+        ));
+
+        // Draw pass sequence (0B97..0BAB)
+        // 11E3: restore previous background
+        // 1145: save new background &/or blit phase
+        // 34A0: extra per-model work; then possibly another 1145
+        // -----------------------------------------
+        self.cat.restore_background(gc);
+        self.cat.next_offset = saved_off; // DS:0563
+        self.cat.cur_offset = saved_off; // CS:0B9A: draw at the new position
+        save_bg_and_blit(gc, &mut self.cat, &mut self.no_bg_avail);
+        self.after_blit_housekeeping(gc);
+        true
     }
 
+    /// CS:0BA3..0BAB — after drawing the swimming cat, check the fish and
+    /// eels; redraw the cat if something was eaten.
     #[inline]
     fn after_blit_housekeeping(&mut self, gc: &mut CGAEmulator) {
-        let _ = self.process_post_blit(gc);
+        if self.process_post_blit(gc) {
+            save_bg_and_blit(gc, &mut self.cat, &mut self.no_bg_avail);
+        }
     }
 
+    /// CS:34A0 — the cat eats the fish it touches; an eel shocks it, unless the
+    /// room is already won or the cat is out of air. Returns true when
+    /// something was eaten.
     fn process_post_blit(&mut self, gc: &mut CGAEmulator) -> bool {
-        self.hotspots.hotspot_scan_index = 0;
-        self.hotspots.hotspot_hit_count_this_tick = 0;
+        self.pool.start_pass();
 
-        let mut pool_cupid_gate_flag = self.pool_cupid_gate_flag;
-        let reaction_pose_active = self.reaction_pose_active;
-
-        while self.hotspots.hotspot_scan_index < HOTSPOT_COUNT as u16 {
-            let i = self.hotspots.hotspot_scan_index as usize;
-            if self.hotspots.hotspot_fired_flags[i] != 0 {
-                self.hotspots.hotspot_scan_index = self.hotspots.hotspot_scan_index.wrapping_add(1);
+        for i in 0..SWIMMERS {
+            if !self.pool.present(i) || !self.pool.touches(i, &self.cat) {
                 continue;
             }
 
-            let (half_w, band_down) = if i < GAMEPLAY.band_split_index {
-                (GAMEPLAY.band_half_width_small, GAMEPLAY.band_down_small)
-            } else {
-                (GAMEPLAY.band_half_width_large, GAMEPLAY.band_down_large)
-            };
-
-            let hit = self.cat.collision(&HotspotProbe {
-                x: self.hotspots.hotspot_x_table[i] as u32,
-                y: self.hotspots.hotspot_y_table[i] as u32,
-                left: half_w as u32,
-                right: 0x18,
-                up: 0x0E,
-                down: band_down as u32,
-            });
-
-            if !hit {
-                self.hotspots.hotspot_scan_index = self.hotspots.hotspot_scan_index.wrapping_add(1);
-                continue;
+            if self.pool.is_eel(i) && !self.pool_cupid_gate_flag && !self.reaction_pose_active {
+                self.eel_shock(gc);
+                return false;
             }
 
-            if i >= GAMEPLAY.band_split_index && !pool_cupid_gate_flag && !reaction_pose_active {
-                self.trigger_fishbowl_flash(gc);
-                self.pool_cupid_gate_flag = pool_cupid_gate_flag;
-                return true;
-            } else {
-                self.hotspots.hotspot_hit_count_this_tick =
-                    self.hotspots.hotspot_hit_count_this_tick.wrapping_add(1);
-                self.play_small_hit_sound();
-                if self.hotspots.hotspot_hit_count_this_tick == 1 {
-                    self.cat.restore_background(gc);
-                }
-                self.after_hotspot_hit(i, gc);
-                self.hotspots.hotspot_fired_flags[i] = 1;
-
-                if i < GAMEPLAY.band_split_index {
-                    if self.hotspots.pool_cupid_gate_timer > 0 {
-                        self.hotspots.pool_cupid_gate_timer -= 1;
-                    }
-                    if self.hotspots.pool_cupid_gate_timer == 0 && !reaction_pose_active {
-                        pool_cupid_gate_flag = true;
-                    }
-                }
+            // CS:356F
+            self.sound_service
+                .play_two_notes(Divisor(0x05DC), Divisor(0x0425));
+            if self.pool.eaten_this_pass() == 0 {
+                self.cat.restore_background(gc);
             }
-            self.hotspots.hotspot_scan_index = self.hotspots.hotspot_scan_index.wrapping_add(1);
+            if self.pool.eat(gc, i) && !self.reaction_pose_active {
+                self.pool_cupid_gate_flag = true; // DS:0553: all the fish are eaten
+            }
         }
 
-        if self.hotspots.hotspot_hit_count_this_tick != 0 {
-            self.finish_hotspot_batch(gc);
-            self.pool_cupid_gate_flag = pool_cupid_gate_flag;
-            true
-        } else {
-            self.pool_cupid_gate_flag = pool_cupid_gate_flag;
-            false
+        if self.pool.eaten_this_pass() == 0 {
+            return false;
         }
+        self.pool.bring_back_eels(self.cat.x); // CS:363D
+        true
     }
 
-    fn trigger_fishbowl_flash(&mut self, _gc: &mut CGAEmulator) {}
+    /// CS:34F1..356E — an eel shocks the cat: draw it zapped and flash the
+    /// background for 13 ticks, then leave the pool.
+    fn eel_shock(&mut self, gc: &mut CGAEmulator) {
+        self.fishbowl_active_flag = true; // DS:0552
 
-    fn play_small_hit_sound(&mut self) {}
+        let x = self.cat.x.saturating_sub(8).min(0x116);
+        let y = self.cat.y.min(0xB4);
+        bitblt_blocks(
+            gc,
+            compute_offset(x, y),
+            &MemoryReference::from_addr(0x3350, BlockDesc::new(18, 5)),
+        );
+
+        // CS:5797/57A6: buzz the speaker for the 13 ticks of the flashing.
+        self.sound_service
+            .play_buzz(0x0D as f64 / f64::from(TICK_PER_SECOND));
+        let start = ClockTick::now();
+        loop {
+            let now = ClockTick::now();
+            if u32::from(now.since(start)) >= 0x0D {
+                break;
+            }
+            let color = if u32::from(now) & 1 != 0 { 1 } else { 15 };
+            self.set_border_color(gc, color);
+            thread::sleep(Duration::from_millis(16));
+        }
+        self.sound_service.stop_player();
+    }
 
     // CS:591F (white cat hit gate: 0e56..0e60)
     fn play_three_sound(&mut self) {
@@ -1889,10 +1868,6 @@ impl AlleyCat {
         self.sound_service.play_sound(Divisor(0x0A6E), 0x1800);
         self.sound_service.play_sound(Divisor(0x0DEC), 0x1800);
     }
-
-    fn after_hotspot_hit(&mut self, _idx: usize, _gc: &mut CGAEmulator) {}
-
-    fn finish_hotspot_batch(&mut self, _gc: &mut CGAEmulator) {}
 
     // CS:08e5
     fn execute_animation_step(&mut self, gc: &mut CGAEmulator) {
@@ -1912,11 +1887,12 @@ impl AlleyCat {
             self.delay_timer_cat_anim_frame = 0x20;
         }
 
-        /*
-        if self.room != RoomId::FishbowlPool && !self.cat.moving() {
+        // 090C..091B: in the pool, or when the cat is still, only step during
+        // vertical retrace. The tick isn't latched otherwise, so the next call
+        // tries again.
+        if (self.room == RoomId::FishbowlPool || !self.cat.moving()) && !is_in_vertical_retrace() {
             return;
         }
-        */
 
         // Latch tick + saved “some_animation_frame” (0926..092A)
         self.frame_update_timer = now;
@@ -2666,7 +2642,10 @@ impl AlleyCat {
         ds().peek_16(CAT_WALK_SPRITE_TABLE + idx as usize * 2) // DS:0F7A
     }
 
-    fn set_border_color(&self, gc: &mut CGAEmulator, color: u32) {}
+    /// INT 10h AH=0Bh BH=0 — background (colour 0) and border colour.
+    fn set_border_color(&self, gc: &mut CGAEmulator, color: u32) {
+        gc.set_background((color & 0x0F) as u8);
+    }
 
     // CS:10DD
     fn finish_throw_redraw(&mut self, gc: &mut CGAEmulator) {}
@@ -2815,9 +2794,7 @@ impl AlleyCat {
             }
         };
         gc.set_palette(palette_index);
-
-        // XXX: set border color based on palette/room. Not yet implemented because I need to
-        // understand how to represent CGA border color in the emulator.
+        gc.set_background(0); // CS:1D5A: background/border black
     }
 
     fn show_pause_overlay(&mut self, gc: &mut CGAEmulator, kbd: &KeyboardHandler) {

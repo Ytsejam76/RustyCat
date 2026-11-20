@@ -5,4 +5,4 @@ pub(crate) mod music;
 
 pub use config::*;
 pub(crate) use logging::{LoggingConfig, init_logging};
-pub use music::{MusicConfig, SoundBackend};
+pub use music::{BuzzStyle, MusicConfig, SoundBackend};
