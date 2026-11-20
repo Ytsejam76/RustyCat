@@ -7,7 +7,7 @@
 //! dog grabs it and runs off the screen with it.
 
 use crate::blitting::{
-    allocate_slot, bitblt_blocks, blit_cat_slot, compute_offset, plot_cat_and_bg,
+    allocate_slot, bitblt_blocks, blit_cat_slot, blit_masked_blend, compute_offset,
     restore_background_slot, save_background_slot,
 };
 use crate::cga::cga_emu::CGAEmulator;
@@ -184,7 +184,9 @@ impl DogState {
         self.back_buffer_desc = desc;
         let back = self.back_buffer.with_desc(desc);
         if !self.carrying() {
-            plot_cat_and_bg(gc, self.active_rect_offset, back, self.sprite);
+            // CS:2CCC: masked by the frame's own pixels.
+            blit_masked_blend(gc, self.active_rect_offset, back, self.sprite);
+            gc.set_needs_redraw();
         } else {
             save_background_slot(gc, &back, desc, self.active_rect_offset);
             bitblt_blocks(gc, self.active_rect_offset, &self.sprite);
