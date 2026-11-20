@@ -1,5 +1,18 @@
+use crate::blitting::bitblt_blocks;
+use crate::cga::cga_emu::CGAEmulator;
 use crate::clock_tick::ClockTick;
+use crate::game_data::{WordTable, ds};
+use crate::sound_effects::Divisor;
 use crate::sound_service::SoundService;
+use crate::types::{BlockDesc, MemoryReference};
+
+/// DS:52AE — per difficulty, the list of (VRAM offset, frame) pairs.
+const DANCERS: WordTable = WordTable(0x52AE);
+/// DS:5012 — the two frames, 35 lines of 4 words.
+const DANCER_FRAMES: WordTable = WordTable(0x5012);
+const DANCER_DESC: BlockDesc = BlockDesc::new(0x23, 4);
+/// DS:52CA — the tune; a repeated note ends it.
+const TUNE: WordTable = WordTable(0x52CA);
 
 #[derive(Default, Clone)]
 pub(crate) struct EntryEffect {
@@ -14,10 +27,14 @@ pub(crate) struct EntryEffect {
 }
 
 impl EntryEffect {
-    /// CS:5313 — FUN_1723_5313
-    ///
-    /// Blocking “room-entry scripted blit + pc-speaker sequence” gated by difficulty.
-    pub(crate) fn run(&mut self, difficulty_level: u16, sound_service: &mut SoundService) {
+    /// CS:5313 — Cupid's room won: from the third level on, cats dance to a
+    /// tune for 40 ticks.
+    pub(crate) fn run(
+        &mut self,
+        gc: &mut CGAEmulator,
+        difficulty_level: u16,
+        sound_service: &mut SoundService,
+    ) {
         if difficulty_level < 2 {
             return;
         }
@@ -34,7 +51,7 @@ impl EntryEffect {
 
         loop {
             // Draw one pass of the scripted blit list (difficulty-indexed), using bit1 toggle.
-            self.blit_entry_script_pass(difficulty_level); // FUN_1723_5368
+            self.blit_entry_script_pass(gc, difficulty_level, sound_service); // CS:5368
 
             // Toggle the 2-frame source select used by FUN_5368.
             self.blit_frame_toggle ^= 0x0002; // DS:5016 ^= 2
@@ -48,6 +65,7 @@ impl EntryEffect {
                     self.step_pace_tick = t; // DS:52C0 = now
                     break;
                 }
+                std::thread::sleep(std::time::Duration::from_millis(2));
             }
 
             // Total duration: stop after 40 ticks from start.
@@ -59,15 +77,48 @@ impl EntryEffect {
         sound_service.stop_player();
     }
 
-    // --- hooks to existing translations ---
-
-    /// CS:5368 — FUN_1723_5368
-    fn blit_entry_script_pass(&mut self, _difficulty_level: u16) {
-        // TODO: wire to the scripted blit pass using self.blit_frame_toggle.
+    /// CS:5368 — draw every dancer of the level's list in its current frame.
+    fn blit_entry_script_pass(
+        &mut self,
+        gc: &mut CGAEmulator,
+        difficulty_level: u16,
+        sound_service: &mut SoundService,
+    ) {
+        let mut entry = usize::from(DANCERS.get(usize::from(difficulty_level)));
+        loop {
+            let dest = ds().peek_16(entry);
+            if dest == 0 {
+                return;
+            }
+            let frame = (ds().peek_16(entry + 2) ^ self.blit_frame_toggle) & 2;
+            let sprite = DANCER_FRAMES.get(usize::from(frame / 2));
+            bitblt_blocks(
+                gc,
+                usize::from(dest),
+                &MemoryReference::from_addr(sprite, DANCER_DESC),
+            );
+            self.pcspk_step_sequence(sound_service);
+            entry += 4;
+        }
     }
 
-    /// CS:52D0 — FUN_1723_52D0
-    fn pcspk_step_sequence(&mut self, _sound_service: &mut SoundService) {
-        // TODO: wire to the pc-speaker step sequence using self.sound_* fields.
+    /// CS:52D0 — the next note of the tune, once per tick.
+    fn pcspk_step_sequence(&mut self, sound_service: &mut SoundService) {
+        if !sound_service.player_enabled() {
+            return;
+        }
+        let now = ClockTick::now();
+        if now == self.sound_last_tick {
+            return;
+        }
+        self.sound_last_tick = now;
+        let note = TUNE.get(usize::from(self.sound_seq_byte_index / 2));
+        self.sound_seq_byte_index += 2;
+        if note == self.sound_cur_divisor {
+            sound_service.stop_player();
+            return;
+        }
+        self.sound_cur_divisor = note;
+        sound_service.play_divisor(Divisor(note.into()));
     }
 }

@@ -34,7 +34,7 @@ use crate::music::main_melody;
 use crate::random::*;
 use crate::room::RoomId;
 use crate::rooms::bird_cage::BirdCage;
-use crate::rooms::cupid_love::CupidLove;
+use crate::rooms::cupid_love::{Cupid, CupidLove};
 use crate::rooms::fishbowl_pool::{FishbowlPool, Pool, SWIMMERS};
 use crate::rooms::fishbowl_room::FishbowlRoom;
 use crate::rooms::room::{MainOutsideRoom, Room as RoomTrait};
@@ -62,6 +62,8 @@ const SHORT_AFTER_BOOT: u32 = 6; // About ~329 msecs
 const COPYRIGHT_FLIP_TICKS: u32 = 36;
 const TIMER_3_CAT_UPDATE: u32 = 18;
 const CAT_RANDOM_THRESHOLD: u16 = 0xa0;
+
+mod cupid;
 
 /// DS:1269 — per scene, the first of its ledges in the tables below.
 const ROOM_LEDGES: usize = 0x1269;
@@ -253,8 +255,10 @@ pub struct AlleyCat {
     high_score: Vec<u8>, // [u8; 7] DS:1F82..1F89 — high score display buffer (7 bytes)
     player_score: Vec<u8>, // [u8; 7] DS:1F89..1F90 — high score display buffer (7 bytes)
 
-    pool: Pool,       // DS:3410..351B — fish, eels and water surface (scene 2)
-    library: Library, // DS:37A0..39CC — spider and the flower pots (scene 3)
+    pool: Pool,           // DS:3410..351B — fish, eels and water surface (scene 2)
+    library: Library,     // DS:37A0..39CC — spider and the flower pots (scene 3)
+    cupid: Cupid,         // DS:2B4A..2E98, 4548..45C7, 70EC..7127 (scene 7)
+    action_pressed: bool, // DS:069A == 0 — Alt (or the joystick button) held
 
     last_input_tick: ClockTick, // u16, DS:069F — last BIOS tick when input was processed
 
@@ -380,6 +384,8 @@ impl AlleyCat {
 
             pool: Pool::default(),
             library: Library::default(),
+            cupid: Cupid::default(),
+            action_pressed: false,
 
             last_input_tick: ClockTick::now(), // u16, DS:069F — last BIOS tick when input was processed
 
@@ -422,7 +428,7 @@ impl AlleyCat {
             RoomId::SwissCheeseRoom => Box::new(SwissCheese::default()),
             RoomId::BirdCageRoom => Box::new(BirdCage::default()),
             RoomId::SleepingDogsRoom => Box::new(SleepingDogs::default()),
-            RoomId::CupidLoveRoom => Box::new(CupidLove::default()),
+            RoomId::CupidLoveRoom => Box::new(CupidLove),
             RoomId::Invalid => Box::new(MainOutsideRoom),
         }
     }
@@ -822,7 +828,7 @@ impl AlleyCat {
             self.desired_horiz_dir = HorizDirection::Leftward;
         }
 
-        let gameport_input = if p(KeyIdx::Alt) { 0x00 } else { 0x10 };
+        self.action_pressed = p(KeyIdx::Alt); // CS:132D: DS:069A
     }
 
     // CS:1200
@@ -921,6 +927,11 @@ impl AlleyCat {
             return;
         }
 
+        if self.room == RoomId::CupidLoveRoom {
+            self.cupid_room_init(gc);
+            return;
+        }
+
         self.scene_entry_transition(gc); // CS:1BF0
         self.active_room.init(gc);
         self.active_room.draw(gc); // CS:2790
@@ -953,6 +964,10 @@ impl AlleyCat {
             let now: u16 = ClockTick::now().into();
             self.pool.tick(gc, now); // CS:3675
             self.pool.tick_waves(gc, now, self.cat.x, self.cat.y); // CS:37E5
+        }
+
+        if self.room == RoomId::CupidLoveRoom {
+            self.cupid_room_tick(gc); // CS:028A..0293
         }
 
         if self.room == RoomId::SpiderLibraryRoom {
@@ -2176,33 +2191,33 @@ impl AlleyCat {
                 return;
             }
 
-            // Cupid doorway / main outside thresholds
-            // CS:0dde
-            let threshold = if self.room == RoomId::CupidLoveRoom {
-                self.cat.y as usize + GAMEPLAY.cupid_doorway_offset as usize
-            } else if self.landing_phase_mode != 2 || self.cat.y < GAMEPLAY.landing_phase_y_min {
-                0
+            // CS:0DDE: below the bottom of Cupid's room, or of the alley when
+            // coming back in through a window, the cat is clipped by how far
+            // down it is, and leaves once it is all gone.
+            let below = if self.room == RoomId::CupidLoveRoom {
+                self.cat.y.checked_sub(0xBB)
+            } else if self.landing_phase_mode == 2 {
+                self.cat.y.checked_sub(0x5E)
             } else {
-                self.cat.y as usize + GAMEPLAY.landing_phase_offset as usize
+                None
             };
-
-            if threshold != 0 {
-                // if idx_hi <= threshold: branch
-                if idx_hi <= threshold {
-                    if self.room != RoomId::CupidLoveRoom {
+            if let Some(below) = below {
+                let below = below as usize;
+                if idx_hi <= below {
+                    // CS:0E02
+                    if self.room == RoomId::CupidLoveRoom {
+                        self.cupid_event_trigger = true; // DS:0551
+                    } else {
                         self.initialize_cat_state_2(gc);
                         self.enter_room_transition();
-                        return;
                     }
-                    self.cupid_event_trigger = true;
                     return;
                 }
-                // else shrink from the bottom: cat_sprite_idx.hi = idx_hi - threshold; ACF = 2
-                // CS:0e1a
+                // CS:0E16
                 self.animation_control_flag = 2;
                 self.cat
                     .sprite
-                    .set_desc(BlockDesc::new((idx_hi - threshold) as u8, idx_lo as u8));
+                    .set_desc(BlockDesc::new((idx_hi - below) as u8, idx_lo as u8));
             }
             save_bg_and_blit(gc, &mut self.cat, &mut self.no_bg_avail);
             return;
@@ -2796,10 +2811,9 @@ impl AlleyCat {
         }
     }
 
-    // CS:30Fa
+    // CS:30FA
     fn maybe_snap_cat_to_grid_row(&mut self) -> bool {
-        // Placeholder: original snaps cat to a grid row in CupidLoveRoom.
-        false
+        self.cupid_cat_lands()
     }
 
     /// CS:16C6 — landing inside a room: back out through the window, onto
@@ -2909,16 +2923,6 @@ impl AlleyCat {
     // CS:1166
     fn start_throw_fx_audio(&mut self, gc: &mut CGAEmulator) {}
 
-    /// CS:1BXX — advance difficulty and reset title-related counters.
-    fn advance_difficulty_and_reset_title_state(&mut self) {
-        if self.selected_difficulty_level < 7 {
-            self.selected_difficulty_level += 1;
-        }
-        self.cur_difficulty_level = self.selected_difficulty_level;
-        self.copyright_owners_cycle = 0;
-        self.copyright_owners_timer = ClockTick::now();
-    }
-
     /// CS:1C67 — screen wipe using current `screen_fill_pattern`.
     fn fun_1c67(&mut self, gc: &mut CGAEmulator) {
         fill_linear_w(gc, 0, 0xFA0, self.screen_fill_pattern);
@@ -2938,12 +2942,21 @@ impl AlleyCat {
         self.set_palette_and_bg_color(gc);
     }
 
-    fn fun_5313(&mut self, _gc: &mut CGAEmulator) {
-        self.entry_effect
-            .run(self.cur_difficulty_level as u16, &mut self.sound_service);
+    fn fun_5313(&mut self, gc: &mut CGAEmulator) {
+        self.entry_effect.run(
+            gc,
+            self.cur_difficulty_level as u16,
+            &mut self.sound_service,
+        );
     }
 
-    fn show_room_banner_and_jingle(&mut self, _gc: &mut CGAEmulator) {}
+    /// CS:38B0 — a room was won. Only the start is ported: one more block
+    /// for Cupid's room, and the next window leads there. The time bonus
+    /// added to the score is not ported yet.
+    fn show_room_banner_and_jingle(&mut self, _gc: &mut CGAEmulator) {
+        self.room_build_gate_rows += 1; // DS:0414
+        self.flags.force_cupid_room = true; // DS:0418
+    }
 
     /// CS:1D76 — back in the alley from a room: "OOPS!" fades in to a tune.
     /// A cat thrown out of the room loses a life and gets one of the
@@ -2951,7 +2964,7 @@ impl AlleyCat {
     /// it out, the dog's own scene.
     fn cupid_room_wipe_intro(&mut self, gc: &mut CGAEmulator) {
         if self.cached_room == RoomId::CupidLoveRoom {
-            // CS:6040 — Cupid's room has its own return (not ported yet).
+            self.cupid_fall_back(gc); // CS:6040
             return;
         }
         self.start_return_tune(); // CS:57D5
@@ -3338,7 +3351,7 @@ impl AlleyCat {
         gc.set_palette(0);
 
         if self.cached_room == RoomId::CupidLoveRoom && self.pool_cupid_gate_flag {
-            self.advance_difficulty_and_reset_title_state();
+            self.cupid_won(); // CS:528B
             self.cat.x = 152;
             self.cat.y = 95;
         }
