@@ -38,7 +38,7 @@ use crate::rooms::cupid_love::{Cupid, CupidLove};
 use crate::rooms::fishbowl_pool::{FishbowlPool, Pool, SWIMMERS};
 use crate::rooms::fishbowl_room::FishbowlRoom;
 use crate::rooms::room::{MainOutsideRoom, Room as RoomTrait};
-use crate::rooms::sleeping_dogs::SleepingDogs;
+use crate::rooms::sleeping_dogs::{Kennel, SleepingDogs};
 use crate::rooms::spider_library::{
     BITE_DESC, BITE_SPRITE, Library, SpiderLibrary, cling_to_bookcase,
 };
@@ -66,6 +66,7 @@ const CAT_RANDOM_THRESHOLD: u16 = 0xa0;
 mod aviary;
 mod bonus;
 mod cupid;
+mod kennel;
 mod swiss;
 
 /// DS:1269 — per scene, the first of its ledges in the tables below.
@@ -208,7 +209,7 @@ pub struct AlleyCat {
     swiss_src_b_offset: u16,    // u16, DS:39E6 — src offset B chosen from table
     swiss_src_b_attr: u8,       // u8,  DS:39E8 — attr mask B (0x00 / 0x80)
 
-    dogs_event_active_flag: bool, // u8, DS:44BD — dogs event active (to-verify)
+    dogs_event_active_flag: bool, // u8, DS:44BD — the cat is eating from a bowl (scene 6)
     some_counter_anim_logic_active_to_6: u32, // u8, DS:05F5 — pool loop counter (wraps to 6)
     fishbowl_anchor_tick: ClockTick, // u16, DS:05F1 — timing anchor used in pool
     something_cat_vertpos_05f4: u32, // u8, DS:05F4 — sink target Y for pool (to-verify)
@@ -260,6 +261,7 @@ pub struct AlleyCat {
 
     pool: Pool,                  // DS:3410..351B — fish, eels and water surface (scene 2)
     library: Library,            // DS:37A0..39CC — spider and the flower pots (scene 3)
+    kennel: Kennel,              // DS:43A0..44FC (scene 6)
     aviary: Aviary,              // DS:401E..40FF (scene 5)
     cheese: Cheese,              // DS:39E2..3EDD (scene 4)
     cupid: Cupid,                // DS:2B4A..2E98, 4548..45C7, 70EC..7127 (scene 7)
@@ -396,6 +398,7 @@ impl AlleyCat {
 
             pool: Pool::default(),
             library: Library::default(),
+            kennel: Kennel::default(),
             aviary: Aviary::default(),
             cheese: Cheese::default(),
             cupid: Cupid::default(),
@@ -448,7 +451,7 @@ impl AlleyCat {
             RoomId::SpiderLibraryRoom => Box::new(SpiderLibrary),
             RoomId::SwissCheeseRoom => Box::new(SwissCheese),
             RoomId::BirdCageRoom => Box::new(BirdCage),
-            RoomId::SleepingDogsRoom => Box::new(SleepingDogs::default()),
+            RoomId::SleepingDogsRoom => Box::new(SleepingDogs),
             RoomId::CupidLoveRoom => Box::new(CupidLove),
             RoomId::Invalid => Box::new(MainOutsideRoom),
         }
@@ -960,6 +963,10 @@ impl AlleyCat {
         if self.room == RoomId::SwissCheeseRoom {
             self.cheese.draw(gc, self.cur_difficulty_level, random); // CS:3F9E
         }
+        if self.room == RoomId::SleepingDogsRoom {
+            self.kennel.draw(gc, self.cur_difficulty_level, random); // CS:4B47
+            self.dogs_event_active_flag = false;
+        }
         self.initialize_state(gc);
         self.broom.reset(); // CS:3405
         self.dog.reset(); // CS:1E40
@@ -994,6 +1001,10 @@ impl AlleyCat {
             self.aviary_cage_tick(gc); // CS:45AB
             self.aviary_bird_tick(gc); // CS:4340
         }
+        if self.room == RoomId::SleepingDogsRoom {
+            self.kennel_eat_tick(gc); // CS:4943
+            self.kennel_dogs_tick(gc); // CS:47D6
+        }
         self.execute_animation_step(gc);
 
         if self.room == RoomId::FishbowlPool {
@@ -1009,6 +1020,15 @@ impl AlleyCat {
         if self.room == RoomId::BirdCageRoom {
             self.broom_tick(gc); // CS:3150
             self.dog_intro_update_tick(gc);
+        }
+
+        if self.room == RoomId::SleepingDogsRoom {
+            // CS:02D7: the dog only shows up to carry the cat away.
+            if self.dog.carrying() {
+                self.dog_intro_update_tick(gc);
+            } else {
+                self.broom_tick(gc); // CS:3150
+            }
         }
 
         if self.room == RoomId::SwissCheeseRoom {
@@ -1108,9 +1128,9 @@ impl AlleyCat {
     fn broom_blocked(&mut self) -> bool {
         // CS:33BA
         if self.dog.flag_dir == Direction::Still {
-            // CS:33C1: in scene 6 with DS:44BD set, FUN_47B0 runs instead (not ported yet).
+            // CS:33C1: in scene 6, an eating cat stops the broom instead.
             if self.room == RoomId::SleepingDogsRoom && self.dogs_event_active_flag {
-                return false;
+                return self.broom_near_eating_cat(); // CS:47B0
             }
             if self.broom.collision(&self.cat) {
                 if !(self.room == RoomId::SwissCheeseRoom && self.swiss_event_timer != 0) {

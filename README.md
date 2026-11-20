@@ -52,7 +52,7 @@ The keys of the original game:
 | Arrow keys | Move the cat (↑ jumps) |
 | Home, PgUp, End, PgDn | Move diagonally: up-left, up-right, down-left, down-right |
 | Numeric keypad | Same as the arrows and diagonals |
-| Alt | "Special actions": dive through a hole of the Swiss cheese, drop the gift you carry in Cupid's room |
+| Alt | "Special actions": dive through a hole of the Swiss cheese, eat from a bowl of the sleeping dogs, drop the gift you carry in Cupid's room |
 | Y / N | Answer "Do you want to use a joystick?" at startup |
 | K / H / T / A | Pick the skill level: Kitten, House Cat, Tomcat, Alley Cat |
 | Esc | Pause ("paws mode") |
@@ -92,21 +92,22 @@ eel_buzz = "smooth"             # or "original", harsher like the DOS game
 
 ## Status
 
-Work in progress. Playable today:
+All of the game is ported:
 
 - the title screen and options
-- the alley: fences, bins, windows, clotheslines, mice, the dog and thrown items
-- scene 1, the room with the fishbowl, with the broom
-- scene 2, the fishbowl pool
-- scene 3, the library with the spider
+- the alley: fences, bins, windows, clotheslines, mice, the white cats, the dog
+  and thrown items
+- scene 1, the room with the fishbowl, and scene 2, the fishbowl pool
+- scene 3, the library: climb the bookcase to the flower pots, away from the spider
 - scene 4, the Swiss cheese: catch the four mice; Alt dives through a hole
 - scene 5, the bird cage: push it off the table and catch the bird
-- scene 7, Cupid's room: carry the gifts with you and drop them with Alt
+- scene 6, the sleeping dogs: empty the bowls with Alt without waking the dogs
+- scene 7, Cupid's room: climb to the cat on the top floor; carry the gifts and
+  drop them with Alt in the way of the cats on the floors
+- the bonus after a won room, and the love scene after Cupid's room
 
-The windows lead to a room picked at random as in the original, among the
-ones ported so far; winning a room gives a time bonus and sends the next
-window to Cupid's room, and winning Cupid's room plays the love scene. The
-sleeping dogs are not ported yet.
+The windows lead to a room picked at random as in the original; winning a room
+sends the next window to Cupid's room.
 
 `MEMORY_MAP.md` documents what is known of the original's data segment, and the
 source keeps references to the original code addresses (`CS:xxxx`, `DS:xxxx`)

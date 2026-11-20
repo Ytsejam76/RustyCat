@@ -17,6 +17,8 @@ use log::{info, warn};
 
 /// DS:5AD2 — speaker bits of the spider's crackle.
 const CRACKLE_PATTERN: usize = 0x5AD2;
+/// DS:5AE6 — speaker flips of a dog's growl.
+const GROWL_PATTERN: usize = 0x5AE6;
 
 #[derive(Clone)]
 pub(crate) struct SoundService {
@@ -78,6 +80,16 @@ impl SoundService {
     #[inline]
     pub(crate) fn play_thud(&mut self) {
         self.player.play_thud();
+    }
+
+    /// CS:5691 — start a dog's growl; the caller waits its 2 ticks.
+    #[inline]
+    pub(crate) fn play_growl(&mut self) {
+        let mut pattern = [false; 32];
+        for (i, bit) in pattern.iter_mut().enumerate() {
+            *bit = ds()[GROWL_PATTERN + i] & 2 != 0; // DS:5AE6
+        }
+        self.player.play_growl(pattern);
     }
 
     #[inline]

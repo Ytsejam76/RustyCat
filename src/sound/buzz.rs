@@ -327,3 +327,76 @@ impl Iterator for Thud {
         Some(y as f32)
     }
 }
+
+/// CS:5691 — the growl of a dog stirring in its sleep.
+///
+/// For 2 ticks, a busy loop flips the speaker bit with each step of a
+/// 32-entry pattern (DS:5AE6), four calls per step.
+pub struct Growl {
+    dt: f64,
+    remaining_samples: u32,
+    until_call: f64,
+    counter: u16, // DS:5AE4
+    pattern: [bool; 32],
+    level: f64,
+    dc_prev_x: f64,
+    dc_prev_y: f64,
+}
+
+/// Approximate time of one turn of the CS:56B7 loop (~250 cycles, with the
+/// INT 1Ah call).
+const GROWL_CALL_SECS: f64 = 250.0 / 4_772_727.0;
+
+impl Growl {
+    pub fn new(sample_rate: u32, pattern: [bool; 32]) -> Self {
+        let rate = f64::from(sample_rate);
+        Self {
+            dt: 1.0 / rate,
+            remaining_samples: (2.0 * TICK_SECS * rate).ceil() as u32,
+            until_call: 0.0,
+            counter: 0,
+            pattern,
+            level: -AMPLITUDE,
+            dc_prev_x: 0.0,
+            dc_prev_y: 0.0,
+        }
+    }
+
+    /// CS:56BE
+    fn call(&mut self) {
+        self.counter = self.counter.wrapping_add(1);
+        if self.pattern[usize::from((self.counter >> 2) & 0x1F)] {
+            self.level = -self.level;
+        }
+        self.until_call = GROWL_CALL_SECS;
+    }
+}
+
+impl Iterator for Growl {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.remaining_samples == 0 {
+            return None;
+        }
+        self.remaining_samples -= 1;
+        let mut rem = self.dt;
+        let mut acc = 0.0;
+        while rem > 0.0 {
+            if self.until_call <= rem {
+                acc += self.level * self.until_call;
+                rem -= self.until_call;
+                self.call();
+            } else {
+                acc += self.level * rem;
+                self.until_call -= rem;
+                rem = 0.0;
+            }
+        }
+        let x = acc / self.dt;
+        let y = x - self.dc_prev_x + 0.995 * self.dc_prev_y;
+        self.dc_prev_x = x;
+        self.dc_prev_y = y;
+        Some(y as f32)
+    }
+}
