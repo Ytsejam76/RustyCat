@@ -149,3 +149,84 @@ mod tests {
         }
     }
 }
+
+/// CS:56F4 / CS:5704 — the crackle of the spider's bite.
+///
+/// Like the eel buzz, the speaker is driven by hand from a busy loop (the
+/// one waiting 9 ticks at CS:3DD8). Each call steps a counter that starts at
+/// 0x200 and reads the speaker bit from a 16-entry pattern (DS:5AD2); the
+/// counter also picks how many low bits to skip, so the pattern slows down
+/// and the crackle drops in pitch.
+pub struct Crackle {
+    dt: f64,
+    remaining_samples: u32,
+    until_call: f64,
+    counter: u16, // DS:5AD0
+    pattern: [bool; 16],
+    level: f64,
+    dc_prev_x: f64,
+    dc_prev_y: f64,
+}
+
+/// Approximate time between two calls of CS:5704 in the wait loop at
+/// CS:3DD8, which also reads the clock through INT 1Ah (~330 cycles).
+const CRACKLE_CALL_SECS: f64 = 330.0 / 4_772_727.0;
+
+impl Crackle {
+    /// `pattern` is DS:5AD2: the speaker bit for each of the 16 steps.
+    pub fn new(sample_rate: u32, duration_secs: f64, pattern: [bool; 16]) -> Self {
+        Self {
+            dt: 1.0 / f64::from(sample_rate),
+            remaining_samples: (duration_secs * f64::from(sample_rate)).ceil() as u32,
+            until_call: 0.0,
+            counter: 0x200, // CS:56F4
+            pattern,
+            level: -AMPLITUDE,
+            dc_prev_x: 0.0,
+            dc_prev_y: 0.0,
+        }
+    }
+
+    /// CS:5704.
+    fn call(&mut self) {
+        self.counter = self.counter.wrapping_add(1);
+        let shift = (self.counter >> 9) & 0xF;
+        let step = (self.counter >> shift) & 0xF;
+        self.level = if self.pattern[usize::from(step)] {
+            AMPLITUDE
+        } else {
+            -AMPLITUDE
+        };
+        self.until_call = CRACKLE_CALL_SECS;
+    }
+}
+
+impl Iterator for Crackle {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.remaining_samples == 0 {
+            return None;
+        }
+        self.remaining_samples -= 1;
+
+        let mut rem = self.dt;
+        let mut acc = 0.0;
+        while rem > 0.0 {
+            if self.until_call <= rem {
+                acc += self.level * self.until_call;
+                rem -= self.until_call;
+                self.call();
+            } else {
+                acc += self.level * rem;
+                self.until_call -= rem;
+                rem = 0.0;
+            }
+        }
+        let x = acc / self.dt;
+        let y = x - self.dc_prev_x + 0.995 * self.dc_prev_y;
+        self.dc_prev_x = x;
+        self.dc_prev_y = y;
+        Some(y as f32)
+    }
+}

@@ -98,10 +98,11 @@ Work in progress. Playable today:
 - the alley: fences, bins, windows, clotheslines, mice, the dog and thrown items
 - scene 1, the room with the fishbowl, with the broom
 - scene 2, the fishbowl pool
+- scene 3, the library with the spider
 
-For now every open window leads to the fishbowl room. The other rooms (the
-spider library, the Swiss cheese, the bird cage, the sleeping dogs and Cupid)
-are not ported yet; entering one sends the cat straight back to the alley.
+The windows lead to a room picked at random as in the original, among the
+ones ported so far. The other rooms (the Swiss cheese, the bird cage, the
+sleeping dogs and Cupid) are not ported yet.
 
 `MEMORY_MAP.md` documents what is known of the original's data segment, and the
 source keeps references to the original code addresses (`CS:xxxx`, `DS:xxxx`)

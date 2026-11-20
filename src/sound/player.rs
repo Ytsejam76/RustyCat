@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use crate::clock_tick::ClockTick;
 use crate::config::{BuzzStyle, Config, SoundBackend};
 use crate::music::{NOTE_END_MARKER, note_divisor};
-use crate::sound::buzz::Buzz;
+use crate::sound::buzz::{Buzz, Crackle};
 use crate::sound::midi_player::MidiSpeaker;
 use crate::sound::pcspeaker::PcSpeaker;
 use crate::sound_effects::{Divisor, Frequency};
@@ -260,6 +260,18 @@ impl SoundPlayer {
         }
         let wave: Box<dyn Iterator<Item = f32> + Send> =
             Box::new(Buzz::new(self.sample_rate, duration_secs, self.eel_buzz));
+        if let Ok(mut g) = self.generator.lock() {
+            *g = Some(wave);
+        }
+    }
+
+    /// CS:56F4/5704 — the bit-banged crackle of the spider's bite.
+    pub fn play_crackle(&mut self, duration_secs: f64, pattern: [bool; 16]) {
+        if !self.enabled {
+            return;
+        }
+        let wave: Box<dyn Iterator<Item = f32> + Send> =
+            Box::new(Crackle::new(self.sample_rate, duration_secs, pattern));
         if let Ok(mut g) = self.generator.lock() {
             *g = Some(wave);
         }

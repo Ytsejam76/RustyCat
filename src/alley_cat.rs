@@ -39,7 +39,9 @@ use crate::rooms::fishbowl_pool::{FishbowlPool, Pool, SWIMMERS};
 use crate::rooms::fishbowl_room::FishbowlRoom;
 use crate::rooms::room::{MainOutsideRoom, Room as RoomTrait};
 use crate::rooms::sleeping_dogs::SleepingDogs;
-use crate::rooms::spider_library::SpiderLibrary;
+use crate::rooms::spider_library::{
+    BITE_DESC, BITE_SPRITE, Library, SpiderLibrary, cling_to_bookcase,
+};
 use crate::rooms::swiss_cheese::SwissCheese;
 use crate::screen_elements::*;
 use crate::screen_metrics::SCREEN;
@@ -60,6 +62,15 @@ const SHORT_AFTER_BOOT: u32 = 6; // About ~329 msecs
 const COPYRIGHT_FLIP_TICKS: u32 = 36;
 const TIMER_3_CAT_UPDATE: u32 = 18;
 const CAT_RANDOM_THRESHOLD: u16 = 0xa0;
+
+/// DS:1269 — per scene, the first of its ledges in the tables below.
+const ROOM_LEDGES: usize = 0x1269;
+/// DS:1029 (row, 0-terminated), DS:1089 (the cat hangs from it), DS:10E9
+/// (left X) and DS:11A9 (width) — ledges the cat can land on in the rooms.
+const LEDGE_Y: usize = 0x1029;
+const LEDGE_HANGS: usize = 0x1089;
+const LEDGE_X: usize = 0x10E9;
+const LEDGE_WIDTH: usize = 0x11A9;
 
 /// CS:1D84 — "OOPS!", shown back in the alley.
 const OOPS_TEXT: u16 = 0x185B;
@@ -242,7 +253,8 @@ pub struct AlleyCat {
     high_score: Vec<u8>, // [u8; 7] DS:1F82..1F89 — high score display buffer (7 bytes)
     player_score: Vec<u8>, // [u8; 7] DS:1F89..1F90 — high score display buffer (7 bytes)
 
-    pool: Pool, // DS:3410..351B — fish, eels and water surface (scene 2)
+    pool: Pool,       // DS:3410..351B — fish, eels and water surface (scene 2)
+    library: Library, // DS:37A0..39CC — spider and the flower pots (scene 3)
 
     last_input_tick: ClockTick, // u16, DS:069F — last BIOS tick when input was processed
 
@@ -367,6 +379,7 @@ impl AlleyCat {
             broom: Broom::default(),
 
             pool: Pool::default(),
+            library: Library::default(),
 
             last_input_tick: ClockTick::now(), // u16, DS:069F — last BIOS tick when input was processed
 
@@ -405,7 +418,7 @@ impl AlleyCat {
             RoomId::MainOutside => Box::new(MainOutsideRoom),
             RoomId::FishbowlRoom => Box::new(FishbowlRoom::default()),
             RoomId::FishbowlPool => Box::new(FishbowlPool),
-            RoomId::SpiderLibraryRoom => Box::new(SpiderLibrary::default()),
+            RoomId::SpiderLibraryRoom => Box::new(SpiderLibrary),
             RoomId::SwissCheeseRoom => Box::new(SwissCheese::default()),
             RoomId::BirdCageRoom => Box::new(BirdCage::default()),
             RoomId::SleepingDogsRoom => Box::new(SleepingDogs::default()),
@@ -749,12 +762,6 @@ impl AlleyCat {
 
     // CS:01e5 - part of main loop, but I prefer to single this out for readability
     fn choose_next_random_room(&mut self) -> RoomId {
-        // Only the fishbowl room is ported so far: every window leads there.
-        // TODO: restore the random pick below as the other rooms get ported.
-        if true {
-            return RoomId::FishbowlRoom;
-        }
-
         let level = self.cur_difficulty_level & 3;
 
         loop {
@@ -772,6 +779,10 @@ impl AlleyCat {
                 GAME_ROOMS_DIFFICULT[val]
             };
 
+            // Rooms not ported yet are skipped.
+            if !Self::make_room(new_room).implemented() {
+                continue;
+            }
             if new_room != self.last_random_room_id || new_room != self.prev_random_room_id {
                 info!("Entering room: {new_room:?}");
                 break new_room;
@@ -916,6 +927,9 @@ impl AlleyCat {
         self.initialize_state(gc);
         self.broom.reset(); // CS:3405
         self.dog.reset(); // CS:1E40
+        if self.room == RoomId::SpiderLibraryRoom {
+            self.library.init(); // CS:3B30, CS:3C90
+        }
         self.some_sound_related_init();
     }
 
@@ -941,6 +955,21 @@ impl AlleyCat {
             self.pool.tick_waves(gc, now, self.cat.x, self.cat.y); // CS:37E5
         }
 
+        if self.room == RoomId::SpiderLibraryRoom {
+            // CS:03BE..03C7
+            if self
+                .library
+                .tick_spider(gc, &self.cat, &self.broom, self.cur_difficulty_level)
+            {
+                self.spider_bite(gc); // CS:3D90
+            }
+            if let Some(item) = self.library.grabbed_item(&self.cat) {
+                self.grab_library_item(gc, item);
+            }
+            self.broom_tick(gc); // CS:3150
+            self.dog_intro_update_tick(gc);
+        }
+
         if self.room == RoomId::FishbowlRoom {
             self.broom_tick(gc); // CS:3150
             self.dog_intro_update_tick(gc);
@@ -949,6 +978,47 @@ impl AlleyCat {
             }
         }
         false
+    }
+
+    /// CS:3D90 — the spider bites: a flash and a crackle, and the cat is
+    /// thrown out of the room.
+    fn spider_bite(&mut self, gc: &mut CGAEmulator) {
+        if self.pool_cupid_gate_flag {
+            return; // the room is already won
+        }
+        let x = self.cat.x.saturating_sub(0x0C).min(0x10E);
+        let y = self.cat.y.saturating_sub(4);
+        blit_masked_blend(
+            gc,
+            compute_offset(x, y),
+            global_back_buffer(BITE_DESC),
+            MemoryReference::from_addr(BITE_SPRITE, BITE_DESC),
+        );
+        gc.set_needs_redraw();
+
+        // CS:3DCD..3DE6: crackle for 9 ticks.
+        self.sound_service
+            .play_crackle(9.0 / f64::from(TICK_PER_SECOND));
+        let start = ClockTick::now();
+        while u32::from(ClockTick::now().since(start)) < 9 {
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.sound_service.stop_player();
+        self.fishbowl_active_flag = true; // DS:0552
+    }
+
+    /// CS:3B7E — the cat grabs one of the flower pots in the library.
+    fn grab_library_item(&mut self, gc: &mut CGAEmulator, item: usize) {
+        self.sound_service
+            .play_two_notes(Divisor(0x0C00), Divisor(0x08FD));
+        self.cat.restore_background(gc); // CS:11E3
+        self.library.restore(gc); // CS:3E38
+        if self.library.remove_item(gc, item) && !self.fishbowl_active_flag {
+            self.pool_cupid_gate_flag = true; // DS:0553: room won
+        }
+        self.cat.save_background(gc); // CS:1124
+        self.no_bg_avail = false;
+        self.library.draw(gc); // CS:3E14
     }
 
     /// CS:3150 — move the broom one step and redraw it.
@@ -2732,10 +2802,78 @@ impl AlleyCat {
         false
     }
 
-    // CS:16C6
+    /// CS:16C6 — landing inside a room: back out through the window, onto
+    /// the bookcase's shelves (scene 3), or onto the room's furniture.
     fn check_room_triggers_and_room_collisions(&mut self) -> bool {
-        // TODO: translate per-room triggers/collisions. For now, mirror CLC.
-        false
+        self.swiss_event_index = 0; // DS:39E0
+
+        if self.cat.vert_dir == VertDirection::Downward {
+            // CS:16D2: falling into the window the cat came in from.
+            let (anchor_x, anchor_y) = self.active_room.swat_anchor(); // DS:2650/2652
+            let window = Point {
+                x: anchor_x.saturating_sub(4),
+                y: u32::from((anchor_y as u8).wrapping_sub(8)),
+            };
+            let bounds = Bounds {
+                right: 0x0C,
+                left: 0x18,
+                up: 0x10,
+                down: 0x0E,
+            };
+            if window.collision_with_bounds(&self.cat, bounds) {
+                self.cupid_event_trigger = true; // DS:0551
+                return false;
+            }
+        }
+
+        if self.room == RoomId::SpiderLibraryRoom
+            && let Some((x, y)) = cling_to_bookcase(self.cat.x, self.cat.y)
+        {
+            // CS:3C43
+            self.cat.x = x;
+            self.cat.y = y;
+            self.cat.set_y_phase(y + 0x32);
+            self.cat.dangling = DanglingState::Flying; // DS:055C = 1
+            return true;
+        }
+
+        // CS:170E: the room's ledges (DS:1269 → DS:1029/1089/10E9/11A9).
+        let row = (self.cat.y as u8) & 0xF8;
+        let mut i = usize::from(ds().peek_16(ROOM_LEDGES + 2 * self.room as usize));
+        loop {
+            let ledge_y = ds()[LEDGE_Y + i];
+            if ledge_y == 0 {
+                return false;
+            }
+            let hangs = ds()[LEDGE_HANGS + i];
+            let width = u32::from(ds().peek_16(LEDGE_WIDTH + 2 * i));
+            let left = u32::from(ds().peek_16(LEDGE_X + 2 * i));
+            i += 1;
+            if row != ledge_y || (self.cat.x & 0xFFF8) < left {
+                continue;
+            }
+            if (self.cat.x.saturating_sub(width) & 0xFFFC) > left {
+                continue;
+            }
+
+            self.cat.y = u32::from(ledge_y);
+            self.cat.set_y_phase(u32::from(ledge_y) + 0x32);
+            self.cat.dangling = if hangs != 0 {
+                self.cat.x &= 0xFFFC;
+                DanglingState::Flying
+            } else {
+                DanglingState::Normal
+            };
+            if self.room == RoomId::SwissCheeseRoom {
+                // CS:1787: which hole of the cheese the cat is at.
+                if let Some(hole) = (i - 1).checked_sub(0x27)
+                    && hole < 0x10
+                {
+                    self.swiss_event_index = hole as u32 + 1;
+                }
+            }
+            return true;
+        }
     }
 
     /// CS:1020

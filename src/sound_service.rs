@@ -2,6 +2,7 @@ use crate::clock_tick::{CPU_4_77, ClockTick};
 use crate::collidable::Collidable;
 use crate::config::Config;
 use crate::constants::PIT_FREQUENCY;
+use crate::game_data::ds;
 use crate::item::ThrownItem;
 use crate::random::{random_masked, random8};
 use crate::room::RoomId;
@@ -13,6 +14,9 @@ use crate::sound_effects::{
 };
 use crate::types::Direction;
 use log::{info, warn};
+
+/// DS:5AD2 — speaker bits of the spider's crackle.
+const CRACKLE_PATTERN: usize = 0x5AD2;
 
 #[derive(Clone)]
 pub(crate) struct SoundService {
@@ -58,6 +62,16 @@ impl SoundService {
     #[inline]
     pub(crate) fn play_buzz(&mut self, duration_secs: f64) {
         self.player.play_buzz(duration_secs);
+    }
+
+    /// CS:56F4/5704 — start the spider's crackle; the caller waits meanwhile.
+    #[inline]
+    pub(crate) fn play_crackle(&mut self, duration_secs: f64) {
+        let mut pattern = [false; 16];
+        for (i, bit) in pattern.iter_mut().enumerate() {
+            *bit = ds()[CRACKLE_PATTERN + i] & 2 != 0; // DS:5AD2
+        }
+        self.player.play_crackle(duration_secs, pattern);
     }
 
     #[inline]
