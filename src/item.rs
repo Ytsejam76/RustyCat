@@ -59,6 +59,9 @@ pub(crate) struct ThrowItemController {
     spawn_latch: bool,  // DS:1678 throw_spawn_latch (set to 1 when an item is actually spawned).
 
     item: Option<ThrownItem>,
+    /// DS:17EE — save-under for the thrown object, sized for the largest
+    /// (DS:17D1: 12 lines of 2 words) and reused by every throw.
+    item_background: Option<MemoryReference>,
 }
 
 #[derive(Default, Debug, Clone)]
@@ -318,6 +321,9 @@ impl ThrowItemController {
                 HorizDirection::Leftward
             };
             let sprite = &THROWN_ITEM_SPRITES[sel];
+            let background = *self
+                .item_background
+                .get_or_insert_with(|| allocate_slot(BlockDesc::new(0x0C, 2)));
             let allowance = BlockDesc::from(ds().peek_16(THROW_ALLOWANCE_TABLE + sel * 2));
 
             self.item = Some(ThrownItem {
@@ -327,7 +333,7 @@ impl ThrowItemController {
                 last_dir,
                 allowance,
                 object_dest: compute_offset(x, y) as u32,
-                background: allocate_slot(allowance),
+                background,
                 sprite: Some(sprite),
                 drop_bias: THROW_DROP_BIAS_TABLE.get(sel),
                 age: 1,

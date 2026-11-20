@@ -60,10 +60,6 @@ impl Room for SwissCheese {
 
     fn init(&mut self, _gc: &mut CGAEmulator) {}
 
-    fn implemented(&self) -> bool {
-        true
-    }
-
     /// CS:2892 — the scene 4 branch of CS:2790 (the cheese is drawn by
     /// `Cheese::draw`).
     fn draw(&mut self, gc: &mut CGAEmulator) {

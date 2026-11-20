@@ -4,12 +4,6 @@ pub(crate) trait Room {
     fn init(&mut self, gc: &mut CGAEmulator);
     fn room(&self) -> RoomId;
 
-    /// Whether this room has been ported. Unported rooms send the cat straight
-    /// back to the alley.
-    fn implemented(&self) -> bool {
-        false
-    }
-
     /// CS:2790 — draw the room.
     fn draw(&mut self, _gc: &mut CGAEmulator) {}
 
@@ -33,9 +27,5 @@ impl Room for MainOutsideRoom {
 
     fn room(&self) -> RoomId {
         RoomId::MainOutside
-    }
-
-    fn implemented(&self) -> bool {
-        true
     }
 }

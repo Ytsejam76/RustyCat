@@ -68,10 +68,6 @@ impl Room for CupidLove {
     }
 
     fn init(&mut self, _gc: &mut CGAEmulator) {}
-
-    fn implemented(&self) -> bool {
-        true
-    }
 }
 
 /// One of the seven creatures (12 bytes from DS:4554, copied to DS:4548).

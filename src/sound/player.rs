@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use crate::clock_tick::ClockTick;
 use crate::config::{BuzzStyle, Config, SoundBackend};
 use crate::music::{NOTE_END_MARKER, note_divisor};
-use crate::sound::buzz::{Boing, Buzz, Crackle, Growl, Thud};
+use crate::sound::buzz::{Boing, Buzz, Crackle, Growl, Scratch, Thud};
 use crate::sound::midi_player::MidiSpeaker;
 use crate::sound::pcspeaker::PcSpeaker;
 use crate::sound_effects::{Divisor, Frequency};
@@ -307,6 +307,17 @@ impl SoundPlayer {
         }
         let wave: Box<dyn Iterator<Item = f32> + Send> =
             Box::new(Boing::new(self.sample_rate, duration_secs, table));
+        if let Ok(mut g) = self.generator.lock() {
+            *g = Some(wave);
+        }
+    }
+
+    /// CS:5AC2 — the scratch of the cat landing where it hangs on.
+    pub fn play_scratch(&mut self) {
+        if !self.enabled {
+            return;
+        }
+        let wave: Box<dyn Iterator<Item = f32> + Send> = Box::new(Scratch::new(self.sample_rate));
         if let Ok(mut g) = self.generator.lock() {
             *g = Some(wave);
         }

@@ -214,7 +214,7 @@ pub struct AlleyCat {
     fishbowl_anchor_tick: ClockTick, // u16, DS:05F1 — timing anchor used in pool
     something_cat_vertpos_05f4: u32, // u8, DS:05F4 — sink target Y for pool (to-verify)
     no_bg_avail: bool,            // u8, DS:0583 — background buffer invalid
-    landing_phase_mode: u32,      // u8, DS:0550 — landing/phase mode (multi-state) (to-verify)
+    landing_phase_mode: u32, // u8, DS:0550 — 1 on the fence, 2 dropping back from a window or knocked down
 
     cur_difficulty_level: usize,      // u16, DS:0008
     selected_difficulty_level: usize, // u16, DS:6df8
@@ -250,7 +250,7 @@ pub struct AlleyCat {
     return_text_idx: u16,       // u16, DS:1C30 — next text shown after being thrown out
     return_tune_idx: usize,     // u16, DS:5A85
     return_tune_tick: ClockTick, // u16, DS:5A83
-    pool_cupid_gate_flag: bool, // u8,  DS:0553 — pool/cupid gating flag (to-verify)
+    pool_cupid_gate_flag: bool, // u8,  DS:0553 — the room is won
     fishbowl_dive_flag: bool,   // u8,  DS:0554 — cat jumped into the fishbowl (scene 1 → 2)
 
     room_entry_tick: ClockTick, // u16, DS:0410 — BIOS tick when the cat left the alley
@@ -353,12 +353,12 @@ impl AlleyCat {
             swiss_src_b_offset: 0, // u16, DS:39E6    — src offset B chosen from table
             swiss_src_b_attr: 0,  // u8,  DS:39E8    — attr mask B (0x00 / 0x80)
 
-            dogs_event_active_flag: false, // u8,  DS:44BD    — dogs event active (to-verify)
+            dogs_event_active_flag: false,          // u8,  DS:44BD
             some_counter_anim_logic_active_to_6: 0, // u8, DS:05F5    — pool loop counter (wraps to 6)
             fishbowl_anchor_tick: now,              // u16, DS:05F1    — timing anchor used in pool
             something_cat_vertpos_05f4: 0, // u8,  DS:05F4    — sink target Y for pool (to-verify)
             no_bg_avail: false,            // u8,  DS:0583    — background buffer invalid
-            landing_phase_mode: 0,         // u8,  DS:0550    — landing/phase mode (to-verify)
+            landing_phase_mode: 0,         // u8,  DS:0550
 
             cur_difficulty_level: 0,      // u16, DS:0008
             selected_difficulty_level: 1, // u16, DS:0008
@@ -390,7 +390,7 @@ impl AlleyCat {
             return_text_idx: 0,
             return_tune_idx: 0,
             return_tune_tick: ClockTick::default(),
-            pool_cupid_gate_flag: false, // u8,  DS:0553 — pool/cupid gating flag (to-verify)
+            pool_cupid_gate_flag: false, // u8,  DS:0553
             fishbowl_dive_flag: false,   // u8,  DS:0554
 
             room_entry_tick: now, // u16, DS:0410
@@ -727,11 +727,6 @@ impl AlleyCat {
                 }
 
                 Phase::RoomInit => {
-                    if !self.active_room.implemented() {
-                        warn!("{:?} is not implemented yet, back to the alley", self.room);
-                        self.phase = Phase::AfterRoomCleanup;
-                        continue;
-                    }
                     self.room_init(gc);
                     self.phase = Phase::RoomTick;
                     continue;
@@ -810,10 +805,6 @@ impl AlleyCat {
                 GAME_ROOMS_DIFFICULT[val]
             };
 
-            // Rooms not ported yet are skipped.
-            if !Self::make_room(new_room).implemented() {
-                continue;
-            }
             if new_room != self.last_random_room_id || new_room != self.prev_random_room_id {
                 info!("Entering room: {new_room:?}");
                 break new_room;
@@ -2435,14 +2426,12 @@ impl AlleyCat {
         }
     }
 
-    // CS:58f8
+    /// CS:58F8 — the jump's tone, unless the dog is around.
     fn service_armed_sound(&mut self) {
         if !self.dog.on_screen {
-            // PC-speaker tone: divisor 0x0390 (~758 Hz), duration 0x1800 units
-            // self.play_sound(0x0390, 0x1800);
+            self.sound_service.play_sound(Divisor(0x0390), 0x1800); // CS:59A3
         }
-        // Keep sound service enabled so subsequent ticks/processors (e.g., short phrases)
-        // continue to run like the original.
+        self.sound_service.set_enabled(false); // DS:127C
     }
 
     // CS:58BD — some_sound_related_init
@@ -2461,7 +2450,16 @@ impl AlleyCat {
         self.sound_service.stop_player();
     }
 
-    fn play_impact_chirp(&mut self) {}
+    /// CS:5AC2 — the scratch of the cat landing where it hangs on; the game
+    /// waits its 2 ticks.
+    fn play_impact_chirp(&mut self) {
+        self.sound_service.play_scratch();
+        let start = ClockTick::now();
+        while u32::from(ClockTick::now().since(start)) < 2 {
+            thread::sleep(Duration::from_millis(2));
+        }
+        self.stop_pc_speaker();
+    }
 
     // CS:1850
     fn update_thrown_item_tick(&mut self, gc: &mut CGAEmulator) {

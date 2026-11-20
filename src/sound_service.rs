@@ -13,7 +13,7 @@ use crate::sound_effects::{
     SweepMode, THRESHOLD_TICKS,
 };
 use crate::types::Direction;
-use log::{info, warn};
+use log::debug;
 
 /// DS:5AD2 — speaker bits of the spider's crackle.
 const CRACKLE_PATTERN: usize = 0x5AD2;
@@ -105,6 +105,12 @@ impl SoundService {
             .play_boing(10.0 / f64::from(crate::clock_tick::TICK_PER_SECOND), table);
     }
 
+    /// CS:5AC2 — start the landing scratch; the caller waits its 2 ticks.
+    #[inline]
+    pub(crate) fn play_scratch(&mut self) {
+        self.player.play_scratch();
+    }
+
     #[inline]
     pub(crate) fn player_enabled(&self) -> bool {
         self.player.enabled()
@@ -148,6 +154,10 @@ impl SoundService {
     /// CS:590E (bin landing tone: BX=0x400, CX=0x1800) / CS:5956 duration-based tone
     #[inline]
     pub(crate) fn play_sound(&mut self, divisor: Divisor, duration_ticks: u32) {
+        // CS:59A3: no sound, no wait.
+        if !self.player.enabled() {
+            return;
+        }
         let cycles = (duration_ticks as f32) * 17.0;
         let secs = cycles / CPU_4_77;
         let dur = std::time::Duration::from_secs_f32(secs.max(0.0));
@@ -165,7 +175,7 @@ impl SoundService {
             return;
         }
 
-        warn!("Play two notes {first:?}, {second:?}");
+        debug!("Play two notes {first:?}, {second:?}");
         let short = self.sfx.short_phrase_mut();
         short.counter = 2;
         short.timer = ClockTick::now();
@@ -248,7 +258,7 @@ impl SoundService {
                     self.player.stop();
                     return;
                 }
-                info!("Playing next divisor: {:?}", short_sfx.next);
+                debug!("Playing next divisor: {:?}", short_sfx.next);
                 Some(short_sfx.next)
             } else {
                 None

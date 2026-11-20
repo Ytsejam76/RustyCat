@@ -484,3 +484,76 @@ impl Iterator for Boing {
         Some(y as f32)
     }
 }
+
+/// CS:5AC2 — the scratch of the cat landing where it hangs on.
+///
+/// For 2 ticks, on nearly every turn of its busy loop, the original retunes
+/// the PIT to a random note over a base that keeps dropping (DS:5A12).
+pub struct Scratch {
+    dt: f64,
+    remaining_samples: u32,
+    until_step: f64,
+    base: u16, // DS:5A12
+    rng: u16,
+    phase: f64,
+    freq: f64,
+    dc_prev_x: f64,
+    dc_prev_y: f64,
+}
+
+/// Approximate time of one turn of the CS:5AD6 loop: two PIT reads and an
+/// INT 1Ah call (~150 cycles).
+const SCRATCH_STEP_SECS: f64 = 150.0 / 4_772_727.0;
+
+impl Scratch {
+    pub fn new(sample_rate: u32) -> Self {
+        let rate = f64::from(sample_rate);
+        Self {
+            dt: 1.0 / rate,
+            remaining_samples: (2.0 * TICK_SECS * rate).ceil() as u32,
+            until_step: 0.0,
+            base: 0x338,
+            rng: 0xFA59,
+            phase: 0.0,
+            freq: 0.0,
+            dc_prev_x: 0.0,
+            dc_prev_y: 0.0,
+        }
+    }
+
+    /// CS:5AF3
+    fn step(&mut self) {
+        let t = self.rng;
+        let bit = (((t & 0xFF) ^ (t >> 8)) >> 1) & 1;
+        self.rng = (t >> 1) | (bit << 15);
+        let divisor = (self.rng & 0x7FF).wrapping_add(self.base).max(1);
+        self.base = self.base.wrapping_sub(2);
+        self.freq = PIT_HZ / f64::from(divisor);
+        self.until_step += SCRATCH_STEP_SECS;
+    }
+}
+
+impl Iterator for Scratch {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.remaining_samples == 0 {
+            return None;
+        }
+        self.remaining_samples -= 1;
+        self.until_step -= self.dt;
+        while self.until_step <= 0.0 {
+            self.step();
+        }
+        self.phase = (self.phase + self.freq * self.dt).fract();
+        let x = if self.phase < 0.5 {
+            AMPLITUDE
+        } else {
+            -AMPLITUDE
+        };
+        let y = x - self.dc_prev_x + 0.995 * self.dc_prev_y;
+        self.dc_prev_x = x;
+        self.dc_prev_y = y;
+        Some(y as f32)
+    }
+}

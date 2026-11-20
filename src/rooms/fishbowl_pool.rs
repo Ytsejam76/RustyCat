@@ -44,24 +44,24 @@ fn is_eel(i: usize) -> bool {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Pool {
-    fish_left: u8,                     // DS:3410
-    fish_phase: u16,                   // DS:3411 — fish frame (XOR 0x0C each round)
-    eel_phase: u16,                    // DS:3413 — eel frame (+8 each round)
-    cursor: usize,                     // DS:3415 — swimmer moved this call
-    dir_x: [i8; SWIMMERS],             // DS:3417
-    dir_y: [i8; SWIMMERS],             // DS:342F
-    x: [u16; SWIMMERS],                // DS:3447
-    y: [u8; SWIMMERS],                 // DS:3477
-    not_drawn: [bool; SWIMMERS],       // DS:348F — nothing on screen to erase
-    gone: [bool; SWIMMERS],            // DS:34A7 — eaten / absent
-    last_offset: [u16; SWIMMERS],      // DS:34BF
-    round_tick: u16,                   // DS:3509 — tick of the last round
-    tick: u16,                         // DS:350B
-    wave_column: usize,                // DS:350D
-    wave_tick: u16,                    // DS:350F
-    wave_phase: [u8; WAVE_COLUMNS],    // DS:2656
-    last_wave_phase: u8,               // DS:2653
-    eaten_this_pass: u8,               // DS:351B
+    fish_left: u8,                  // DS:3410
+    fish_phase: u16,                // DS:3411 — fish frame (XOR 0x0C each round)
+    eel_phase: u16,                 // DS:3413 — eel frame (+8 each round)
+    cursor: usize,                  // DS:3415 — swimmer moved this call
+    dir_x: [i8; SWIMMERS],          // DS:3417
+    dir_y: [i8; SWIMMERS],          // DS:342F
+    x: [u16; SWIMMERS],             // DS:3447
+    y: [u8; SWIMMERS],              // DS:3477
+    not_drawn: [bool; SWIMMERS],    // DS:348F — nothing on screen to erase
+    gone: [bool; SWIMMERS],         // DS:34A7 — eaten / absent
+    last_offset: [u16; SWIMMERS],   // DS:34BF
+    round_tick: u16,                // DS:3509 — tick of the last round
+    tick: u16,                      // DS:350B
+    wave_column: usize,             // DS:350D
+    wave_tick: u16,                 // DS:350F
+    wave_phase: [u8; WAVE_COLUMNS], // DS:2656
+    last_wave_phase: u8,            // DS:2653
+    eaten_this_pass: u8,            // DS:351B
 }
 
 impl Default for Pool {
@@ -236,7 +236,11 @@ impl Pool {
         if cat_y <= 7 {
             let cat_column = ((cat_x >> 2) + 1) as u16;
             let diff = cat_column.wrapping_sub((column * 2) as u16);
-            let dist = if cat_column >= (column * 2) as u16 { diff } else { !diff };
+            let dist = if cat_column >= (column * 2) as u16 {
+                diff
+            } else {
+                !diff
+            };
             if dist < 4 {
                 return;
             }
@@ -271,9 +275,19 @@ impl Pool {
             y: u32::from(self.y[i]),
         };
         let bounds = if is_eel(i) {
-            Bounds { right: 0x10, left: 0x18, up: 0x02, down: 0x0E }
+            Bounds {
+                right: 0x10,
+                left: 0x18,
+                up: 0x02,
+                down: 0x0E,
+            }
         } else {
-            Bounds { right: 0x08, left: 0x18, up: 0x06, down: 0x0E }
+            Bounds {
+                right: 0x08,
+                left: 0x18,
+                up: 0x06,
+                down: 0x0E,
+            }
         };
         swimmer.collision_with_bounds(cat, bounds)
     }
@@ -338,10 +352,6 @@ impl Room for FishbowlPool {
     }
 
     fn init(&mut self, _gc: &mut CGAEmulator) {}
-
-    fn implemented(&self) -> bool {
-        true
-    }
 }
 
 #[cfg(test)]

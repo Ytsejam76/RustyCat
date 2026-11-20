@@ -58,10 +58,6 @@ impl Room for SpiderLibrary {
 
     fn init(&mut self, _gc: &mut CGAEmulator) {}
 
-    fn implemented(&self) -> bool {
-        true
-    }
-
     /// CS:28C5 — the scene 3 branch of CS:2790.
     fn draw(&mut self, gc: &mut CGAEmulator) {
         draw_room_shell(gc, 0x0640);

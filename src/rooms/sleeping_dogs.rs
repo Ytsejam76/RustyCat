@@ -58,10 +58,6 @@ impl Room for SleepingDogs {
 
     fn init(&mut self, _gc: &mut CGAEmulator) {}
 
-    fn implemented(&self) -> bool {
-        true
-    }
-
     /// CS:27F9 — the scene 6 branch of CS:2790 (the dogs and the bowls are
     /// drawn by `Kennel::draw`).
     fn draw(&mut self, gc: &mut CGAEmulator) {
