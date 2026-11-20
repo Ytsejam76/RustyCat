@@ -33,7 +33,7 @@ use crate::keyboard::KeyboardHandler;
 use crate::music::main_melody;
 use crate::random::*;
 use crate::room::RoomId;
-use crate::rooms::bird_cage::BirdCage;
+use crate::rooms::bird_cage::{Aviary, BirdCage};
 use crate::rooms::cupid_love::{Cupid, CupidLove};
 use crate::rooms::fishbowl_pool::{FishbowlPool, Pool, SWIMMERS};
 use crate::rooms::fishbowl_room::FishbowlRoom;
@@ -63,6 +63,7 @@ const COPYRIGHT_FLIP_TICKS: u32 = 36;
 const TIMER_3_CAT_UPDATE: u32 = 18;
 const CAT_RANDOM_THRESHOLD: u16 = 0xa0;
 
+mod aviary;
 mod bonus;
 mod cupid;
 mod swiss;
@@ -259,6 +260,7 @@ pub struct AlleyCat {
 
     pool: Pool,                  // DS:3410..351B — fish, eels and water surface (scene 2)
     library: Library,            // DS:37A0..39CC — spider and the flower pots (scene 3)
+    aviary: Aviary,              // DS:401E..40FF (scene 5)
     cheese: Cheese,              // DS:39E2..3EDD (scene 4)
     cupid: Cupid,                // DS:2B4A..2E98, 4548..45C7, 70EC..7127 (scene 7)
     action_pressed: bool,        // DS:069A == 0 — Alt (or the joystick button) held
@@ -394,6 +396,7 @@ impl AlleyCat {
 
             pool: Pool::default(),
             library: Library::default(),
+            aviary: Aviary::default(),
             cheese: Cheese::default(),
             cupid: Cupid::default(),
             action_pressed: false,
@@ -444,7 +447,7 @@ impl AlleyCat {
             RoomId::FishbowlPool => Box::new(FishbowlPool),
             RoomId::SpiderLibraryRoom => Box::new(SpiderLibrary),
             RoomId::SwissCheeseRoom => Box::new(SwissCheese),
-            RoomId::BirdCageRoom => Box::new(BirdCage::default()),
+            RoomId::BirdCageRoom => Box::new(BirdCage),
             RoomId::SleepingDogsRoom => Box::new(SleepingDogs::default()),
             RoomId::CupidLoveRoom => Box::new(CupidLove),
             RoomId::Invalid => Box::new(MainOutsideRoom),
@@ -963,6 +966,9 @@ impl AlleyCat {
         if self.room == RoomId::SpiderLibraryRoom {
             self.library.init(); // CS:3B30, CS:3C90
         }
+        if self.room == RoomId::BirdCageRoom {
+            self.aviary.init(gc); // CS:457A
+        }
         if self.room == RoomId::SwissCheeseRoom {
             self.swiss_event_timer = 0;
             self.cheese.init_mice(self.cat.x, self.cat.y, random); // CS:4090
@@ -984,6 +990,10 @@ impl AlleyCat {
             self.dog.on_screen,
             self.animation_state_flag,
         );
+        if self.room == RoomId::BirdCageRoom {
+            self.aviary_cage_tick(gc); // CS:45AB
+            self.aviary_bird_tick(gc); // CS:4340
+        }
         self.execute_animation_step(gc);
 
         if self.room == RoomId::FishbowlPool {
@@ -994,6 +1004,11 @@ impl AlleyCat {
 
         if self.room == RoomId::CupidLoveRoom {
             self.cupid_room_tick(gc); // CS:028A..0293
+        }
+
+        if self.room == RoomId::BirdCageRoom {
+            self.broom_tick(gc); // CS:3150
+            self.dog_intro_update_tick(gc);
         }
 
         if self.room == RoomId::SwissCheeseRoom {
