@@ -6,8 +6,6 @@ use bytemuck::{cast_slice, cast_slice_mut};
 use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
-use log::debug;
-
 use crate::screen_metrics::SCREEN;
 
 // --- Geometry & CGA layout ---
@@ -125,11 +123,17 @@ impl<'a> DerefMut for FrameWriterU16<'a> {
     }
 }
 
+/// A presented frame: VRAM, palette and background.
+type ShownFrame = (Box<[u8; FRAMEBUFFER_SIZE]>, u8, u8);
+
 pub struct Framebuffer {
     buf: Mutex<Box<AlignedU8<FRAMEBUFFER_SIZE>>>,
     needs_redraw: AtomicBool,
     current_palette: AtomicU8,
     background: AtomicU8,
+    /// What the window shows: VRAM, palette and background of the last
+    /// frame presented, to skip presenting an identical one.
+    shown: Mutex<Option<ShownFrame>>,
 }
 
 impl Default for Framebuffer {
@@ -145,6 +149,7 @@ impl Framebuffer {
             needs_redraw: AtomicBool::new(false),
             current_palette: AtomicU8::new(0),
             background: AtomicU8::new(0),
+            shown: Mutex::new(None),
         }
     }
 
@@ -241,18 +246,28 @@ impl Framebuffer {
     }
 
     /// Snapshot CGA under the lock, then convert & render without holding the lock.
-    pub fn redraw(&self, pixels: &mut Pixels) {
-        let mut snapshot = [0u8; FRAMEBUFFER_SIZE];
+    /// Present VRAM in the window. Unless `force` (the window itself asked,
+    /// e.g. after a resize), a frame identical to the one shown is skipped:
+    /// the game often redraws the same pixels.
+    pub fn redraw(&self, pixels: &mut Pixels, force: bool) {
+        let mut snapshot = Box::new([0u8; FRAMEBUFFER_SIZE]);
         {
             let g = self.buf.lock().expect("framebuffer mutex poisoned");
             snapshot.copy_from_slice(g.as_ref().as_ref());
         }
+        let palette_idx = self.current_palette.load(Ordering::Acquire);
+        let background = self.background.load(Ordering::Acquire);
         {
-            let frame = pixels.frame_mut(); // &mut [u8] (pixels 0.15)
-            let palette_idx = self.current_palette.load(Ordering::Acquire);
-            let background = self.background.load(Ordering::Acquire);
-
-            convert_cga_to_rgba(&snapshot, frame, palette_idx, background);
+            let mut shown = self.shown.lock().expect("shown frame mutex poisoned");
+            if !force
+                && shown.as_ref().is_some_and(|(fb, p, b)| {
+                    **fb == *snapshot && *p == palette_idx && *b == background
+                })
+            {
+                return;
+            }
+            convert_cga_to_rgba(&snapshot[..], pixels.frame_mut(), palette_idx, background);
+            *shown = Some((snapshot, palette_idx, background));
         }
         let _ = pixels.render();
     }
@@ -397,7 +412,7 @@ impl CGAEmulator {
     }
     #[inline]
     pub fn redraw(&self, pixels: &mut Pixels) {
-        self.fb.redraw(pixels)
+        self.fb.redraw(pixels, true)
     }
 
     /// Plot single CGA pixel (2bpp color 0..=3).
@@ -548,28 +563,69 @@ fn convert_cga_to_rgba(src_cga: &[u8], out_rgba: &mut [u8], palette_idx: u8, bac
     debug_assert_eq!(src_cga.len(), FRAMEBUFFER_SIZE);
     debug_assert!(out_rgba.len() >= WIDTH * HEIGHT * 4);
 
-    debug!(
-        "Converting CGA framebuffer to RGBA with palette {}",
-        palette_idx
-    );
+    // The four colours as RGBA words, then each byte's 4 pixels at once.
+    let mut colors = [[0u8; 4]; 4];
+    for (idx, color) in colors.iter_mut().enumerate() {
+        let [r, g, b] = if idx == 0 {
+            CGA_COLORS[usize::from(background & 0x0F)]
+        } else {
+            CGA_PALETTE[palette_idx as usize % 2][idx]
+        };
+        *color = [r, g, b, 0xFF];
+    }
+
     for y in 0..HEIGHT {
         let plane_base = if (y & 1) == 0 { 0 } else { PLANE_SIZE };
-        let line_in_plane = y >> 1;
-        let row_base = plane_base + line_in_plane * BYTES_PER_LINE;
+        let row_base = plane_base + (y >> 1) * BYTES_PER_LINE;
+        let row = &src_cga[row_base..row_base + WIDTH / 4];
+        let out = &mut out_rgba[y * WIDTH * BYTES_PER_PIXEL..(y + 1) * WIDTH * BYTES_PER_PIXEL];
+        for (byte, pixels) in row.iter().zip(out.chunks_exact_mut(4 * BYTES_PER_PIXEL)) {
+            for (i, px) in pixels.chunks_exact_mut(BYTES_PER_PIXEL).enumerate() {
+                let idx = (byte >> (6 - 2 * i)) & 0b11;
+                px.copy_from_slice(&colors[usize::from(idx)]);
+            }
+        }
+    }
+}
 
-        for x in 0..WIDTH {
-            let byte = src_cga[row_base + (x >> 2)];
-            let shift = ((3 - (x & 3)) << 1) as u8;
-            let idx = (byte >> shift) & 0b11;
+#[cfg(test)]
+mod conversion_tests {
+    use super::*;
 
-            let [r, g, b] = if idx == 0 {
-                CGA_COLORS[usize::from(background & 0x0F)]
-            } else {
-                CGA_PALETTE[palette_idx as usize % 2][idx as usize]
-            };
+    /// The per-pixel conversion the fast one replaces.
+    fn reference(src: &[u8], out: &mut [u8], palette_idx: u8, background: u8) {
+        for y in 0..HEIGHT {
+            let plane_base = if (y & 1) == 0 { 0 } else { PLANE_SIZE };
+            let row_base = plane_base + (y >> 1) * BYTES_PER_LINE;
+            for x in 0..WIDTH {
+                let byte = src[row_base + (x >> 2)];
+                let idx = (byte >> ((3 - (x & 3)) << 1)) & 0b11;
+                let [r, g, b] = if idx == 0 {
+                    CGA_COLORS[usize::from(background & 0x0F)]
+                } else {
+                    CGA_PALETTE[palette_idx as usize % 2][idx as usize]
+                };
+                let o = (y * WIDTH + x) * BYTES_PER_PIXEL;
+                out[o..o + 4].copy_from_slice(&[r, g, b, 0xFF]);
+            }
+        }
+    }
 
-            let o = (y * WIDTH + x) * BYTES_PER_PIXEL;
-            out_rgba[o..o + 4].copy_from_slice(&[r, g, b, 0xFF]);
+    #[test]
+    fn fast_conversion_matches_reference() {
+        let mut state = 0x1234_5678u32;
+        let src: Vec<u8> = (0..FRAMEBUFFER_SIZE)
+            .map(|_| {
+                state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (state >> 16) as u8
+            })
+            .collect();
+        for (palette, background) in [(0, 0), (1, 4), (0, 15)] {
+            let mut fast = vec![0u8; WIDTH * HEIGHT * 4];
+            let mut slow = vec![0u8; WIDTH * HEIGHT * 4];
+            convert_cga_to_rgba(&src, &mut fast, palette, background);
+            reference(&src, &mut slow, palette, background);
+            assert!(fast == slow, "palette {palette} background {background}");
         }
     }
 }

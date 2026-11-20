@@ -37,7 +37,7 @@ pub(crate) struct LoggingConfig {
 }
 
 fn default_global_level() -> LevelFilter {
-    LevelFilter::Debug
+    LevelFilter::Info
 }
 
 fn default_modules_string() -> String {
@@ -46,7 +46,6 @@ fn default_modules_string() -> String {
      naga=warn, \
      cat::sound::player=warn, \
      cat_state=warn, \
-     alley_cat=debug, \
      cga=warn, \
      utils=warn, \
      keyboard=warn"

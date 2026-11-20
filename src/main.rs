@@ -315,7 +315,9 @@ impl ApplicationHandler for App {
                     return;
                 }
                 // Clear before rendering, so a frame drawn meanwhile is
-                // picked up next time.
+                // picked up next time. A redraw the game didn't ask for
+                // (resize, expose) always presents.
+                let asked = self.fb.needs_redraw();
                 self.fb.clear_needs_redraw();
 
                 let pixels = self.pixels.as_mut().expect("pixels not initialized");
@@ -324,7 +326,7 @@ impl ApplicationHandler for App {
                     redraw_with_custom_bg(&self.fb, pixels, view.viewer.mask());
                     let _ = pixels.render();
                 } else {
-                    self.fb.redraw(pixels);
+                    self.fb.redraw(pixels, !asked);
                 }
             }
 
