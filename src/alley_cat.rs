@@ -529,8 +529,7 @@ impl AlleyCat {
                     // 0108..0152 (one-time prelude)
                     self.plot_main_room(gc);
 
-                    // TODO: CALL CS:5400
-                    self.plot_dirt(gc);
+                    self.plot_dirt(gc); // CS:5400
                     self.num_lives = -1; // matches original sentinel
                     self.sound_service.stop_player();
 
@@ -1226,28 +1225,13 @@ impl AlleyCat {
             || self.cupid_event_trigger
     }
 
+    /// CS:2C84 — plot the level's bins. DS:2AB2 holds, per level, the byte
+    /// offset of its 0-terminated list of bin positions in DS:2A86.
     pub fn plot_bins(&mut self, gc: &mut CGAEmulator, cur_difficulty_level: usize) {
-        let mut bpos = cur_difficulty_level;
-        let bin_position_offsets = &ds()[BIN_POSITION_OFFSETS..];
-        let low_byte: u8 = bin_position_offsets[bpos];
-
-        bpos = (bpos & 0xFF00) | low_byte as usize;
-
-        bpos >>= 2; // We used 16-bit offsets, so we need to divide by 2
-        let bin_displacement = bytemuck::cast_slice::<u8, u16>(
-            &ds()[BIN_DISPLACEMENT_OFFSET..BIN_DISPLACEMENT_OFFSET + 42],
-        );
-
-        log::debug!(
-            "pltting bin at position {bpos}  bin_displacement: {}",
-            bin_displacement.len()
-        );
-        loop {
-            if bin_displacement[bpos] == 0 {
-                break;
-            }
-            self.plot_bin(gc, bin_displacement[bpos].into());
-            bpos += 1;
+        let start = usize::from(ds()[BIN_POSITION_OFFSETS + cur_difficulty_level]) / 2;
+        let positions = WordTable(BIN_DISPLACEMENT_OFFSET as u16);
+        for offset in (start..).map(|i| positions.get(i)).take_while(|&w| w != 0) {
+            self.plot_bin(gc, offset.into());
         }
     }
 
@@ -3250,4 +3234,3 @@ impl AlleyCat {
 }
 
 // ex:set ts=4 sw=4 et:
-
