@@ -4,6 +4,7 @@
 use super::*;
 use crate::game_data::ByteTable;
 use crate::rooms::cupid_love::{BLOCKS, Creature, FLOOR_Y, FLOORS};
+use crate::sound_service::SoundService;
 
 /// DS:45BF — per difficulty, chance (out of 256) a creature goes after the
 /// cat on a step.
@@ -12,6 +13,12 @@ const CREATURE_CHASE_CHANCE: ByteTable = ByteTable(0x45BF);
 const CREATURE_AWAY_TICKS: WordTable = WordTable(0x45C7);
 /// The cat waiting on the top floor.
 const TOP_FLOOR: usize = 6;
+/// DS:5934 — the love tune.
+const LOVE_TUNE: WordTable = WordTable(0x5934);
+/// DS:4D6F / DS:4D7F — which way each of the eight hearts flies: 0 not,
+/// 1 right or down, anything else left or up.
+const HEART_DX: WordTable = WordTable(0x4D6F);
+const HEART_DY: WordTable = WordTable(0x4D7F);
 
 impl AlleyCat {
     /// CS:0269..027B — enter Cupid's room.
@@ -495,10 +502,21 @@ impl AlleyCat {
         true
     }
 
-    /// CS:528B — Cupid's room won: an extra life (up to 9), the next level,
-    /// and the blocks start over. The love scene that plays meanwhile
-    /// (CS:5060, CS:514A) is not ported yet.
-    pub(super) fn cupid_won(&mut self) {
+    /// CS:528B — Cupid's room won: the love scene, then an extra life (up
+    /// to 9), the next level, and the gifts start over.
+    pub(super) fn cupid_won(&mut self, gc: &mut CGAEmulator) {
+        self.start_love_tune(); // CS:5B54
+        gc.set_palette(1);
+        self.love_scene_descent(gc); // CS:5060
+        self.love_scene_hearts(gc); // CS:514A
+        // CS:5BBF: let the tune play to its end.
+        if self.sound_service.player_enabled() {
+            while self.love_tune_pos < 0x7C {
+                self.step_love_tune();
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+
         if self.max_lives < 9 {
             self.max_lives += 1;
         }
@@ -506,7 +524,214 @@ impl AlleyCat {
             self.cur_difficulty_level += 1;
         }
         self.room_build_gate_rows = 0; // DS:0414
+        self.level_start_tick = ClockTick::now(); // DS:0412
         self.stop_pc_speaker();
+    }
+
+    /// CS:5B54
+    fn start_love_tune(&mut self) {
+        self.love_tune_pos = 0;
+        self.love_tune_tick = ClockTick::now();
+    }
+
+    /// CS:5B63 — the next note of the love tune every 2 ticks; a repeated
+    /// note is a rest.
+    pub(super) fn step_love_tune(&mut self) {
+        if !self.sound_service.player_enabled() {
+            return;
+        }
+        let now = ClockTick::now();
+        if u32::from(now.since(self.love_tune_tick)) < 2 {
+            return;
+        }
+        self.love_tune_tick = now;
+        let mut pos = self.love_tune_pos & 0xFE;
+        if pos >= 0x86 {
+            pos = 0;
+            self.love_tune_pos = 0;
+        }
+        self.love_tune_pos += 2;
+        let note = LOVE_TUNE.get(usize::from(pos / 2));
+        let last = std::mem::replace(&mut self.love_tune_last, note);
+        if note == last {
+            self.stop_pc_speaker();
+        } else {
+            self.sound_service.play_divisor(Divisor(note.into()));
+        }
+    }
+
+    /// Wait `ticks` ticks from `start`, keeping the love tune going.
+    fn wait_with_love_tune(&mut self, start: ClockTick, ticks: u32) {
+        while u32::from(ClockTick::now().since(start)) < ticks {
+            self.step_love_tune();
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// CS:5060 — the two cats come down together toward the middle of the
+    /// room; the bonus is shown after the first step.
+    fn love_scene_descent(&mut self, gc: &mut CGAEmulator) {
+        let x = self.cat.x.min(0x116).saturating_sub(0x10) & 0xFF0;
+        self.cat.x = x;
+        self.cat.y = 0x14;
+        let dist = if x >= 0x80 { x - 0x80 } else { 0x80 - x - 1 };
+        let step = (dist >> 3).min(0x0D) + 2;
+
+        let mut wait = 0x0A;
+        loop {
+            if wait != 0x0A {
+                self.step_love_tune();
+            }
+            let start = ClockTick::now();
+            let column = self.cat.x & 0xFF0;
+            self.cat.x = match column.cmp(&0x80) {
+                std::cmp::Ordering::Equal => column,
+                std::cmp::Ordering::Greater => self.cat.x - step,
+                std::cmp::Ordering::Less => self.cat.x + step,
+            };
+            if self.cat.y >= 0x54 {
+                return;
+            }
+            self.cat.y += 8;
+
+            let offset = compute_offset(self.cat.x + 4, self.cat.y);
+            let couple = BlockDesc::new(0x20, 7);
+            blit_masked_blend(
+                gc,
+                offset,
+                global_back_buffer(couple),
+                MemoryReference::from_addr(0x4B8A, couple),
+            );
+            bitblt_blocks(
+                gc,
+                offset + 0xF3,
+                &MemoryReference::from_addr(0x4A82, BlockDesc::new(0x0D, 4)),
+            );
+            gc.set_needs_redraw();
+
+            if wait == 0x0A {
+                self.love_swoosh(); // CS:572E
+                self.start_love_tune(); // CS:5B54
+            }
+            self.wait_with_love_tune(start, wait);
+            if wait == 0x0A {
+                self.room_won_bonus(gc); // CS:38B0
+                self.set_border_color(gc, 0);
+            }
+            wait = 2;
+        }
+    }
+
+    /// CS:572E — a swoosh down, down again, then up.
+    fn love_swoosh(&mut self) {
+        // CS:576E: a 0x1000-turn LOOP before each note.
+        let delay = Duration::from_secs_f32(0x1000 as f32 * 17.0 / CPU_4_77);
+        let mut play = |svc: &mut SoundService, d: u32| {
+            thread::sleep(delay);
+            svc.play_divisor(Divisor(d));
+        };
+        let mut d = 0x1F4;
+        loop {
+            play(&mut self.sound_service, d);
+            d -= 0x1E;
+            if d <= 0xC8 {
+                break;
+            }
+        }
+        d = 0x1F4;
+        loop {
+            play(&mut self.sound_service, d);
+            d -= 0x14;
+            if d <= 0x12C {
+                break;
+            }
+        }
+        loop {
+            play(&mut self.sound_service, d);
+            d += 0x1E;
+            if d >= 0x320 {
+                break;
+            }
+        }
+        self.stop_pc_speaker();
+    }
+
+    /// CS:514A — three waves of eight hearts flying out from the couple
+    /// until one reaches the edge.
+    fn love_scene_hearts(&mut self, gc: &mut CGAEmulator) {
+        for wave in 0..3 {
+            let p = |table: u16| WordTable(table).get(wave);
+            let (dx, dy) = (u32::from(p(0x4DA4)), u32::from(p(0x4DAA)));
+            let (start_x, start_y) = (u32::from(p(0x4D98)), u32::from(p(0x4D9E)));
+            let (max_x, max_y) = (u32::from(p(0x4DB0)), u32::from(p(0x4DB6)));
+            let desc = BlockDesc::from_packed_cx(p(0x4DBC));
+            let sprite = MemoryReference::from_addr(p(0x4D92), desc);
+            let frame_ticks = u32::from(p(0x4DC2));
+
+            // CS:519B
+            let mut x = [start_x; 8];
+            let mut y = [start_y; 8];
+            for _ in 0..8 {
+                self.step_love_tune();
+            }
+            let mut first = true;
+            loop {
+                let mut done = 0;
+                let start = ClockTick::now();
+                for i in (0..8).rev() {
+                    self.step_love_tune();
+                    if !first || i == 7 {
+                        blit_masked_blend(
+                            gc,
+                            compute_offset(x[i], y[i]),
+                            global_back_buffer(desc),
+                            sprite,
+                        );
+                        gc.set_needs_redraw();
+                    }
+                    // CS:522A
+                    match HEART_DX.get(i) {
+                        0 => {}
+                        1 => {
+                            x[i] += dx;
+                            if x[i] > max_x {
+                                x[i] = max_x;
+                                done += 1;
+                            }
+                        }
+                        _ => match x[i].checked_sub(dx) {
+                            Some(v) => x[i] = v,
+                            None => {
+                                x[i] = 0;
+                                done += 1;
+                            }
+                        },
+                    }
+                    match HEART_DY.get(i) {
+                        0 => {}
+                        1 => {
+                            y[i] += dy;
+                            if y[i] > max_y {
+                                y[i] = max_y;
+                                done += 1;
+                            }
+                        }
+                        _ => match y[i].checked_sub(dy) {
+                            Some(v) => y[i] = v,
+                            None => {
+                                y[i] = 0;
+                                done += 1;
+                            }
+                        },
+                    }
+                }
+                self.wait_with_love_tune(start, frame_ticks);
+                first = false;
+                if done != 0 {
+                    break;
+                }
+            }
+        }
     }
 
     /// CS:6040 — back in the alley from Cupid's room without winning: the

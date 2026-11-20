@@ -102,9 +102,10 @@ Work in progress. Playable today:
 - scene 7, Cupid's room: carry the gifts with you and drop them with Alt
 
 The windows lead to a room picked at random as in the original, among the
-ones ported so far; winning a room sends the next window to Cupid's room.
-The other rooms (the Swiss cheese, the bird cage and the sleeping dogs) are
-not ported yet, nor are the bonus and the love scene that follow a win.
+ones ported so far; winning a room gives a time bonus and sends the next
+window to Cupid's room, and winning Cupid's room plays the love scene. The
+other rooms (the Swiss cheese, the bird cage and the sleeping dogs) are not
+ported yet.
 
 `MEMORY_MAP.md` documents what is known of the original's data segment, and the
 source keeps references to the original code addresses (`CS:xxxx`, `DS:xxxx`)

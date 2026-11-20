@@ -63,6 +63,7 @@ const COPYRIGHT_FLIP_TICKS: u32 = 36;
 const TIMER_3_CAT_UPDATE: u32 = 18;
 const CAT_RANDOM_THRESHOLD: u16 = 0xa0;
 
+mod bonus;
 mod cupid;
 
 /// DS:1269 — per scene, the first of its ledges in the tables below.
@@ -255,10 +256,17 @@ pub struct AlleyCat {
     high_score: Vec<u8>, // [u8; 7] DS:1F82..1F89 — high score display buffer (7 bytes)
     player_score: Vec<u8>, // [u8; 7] DS:1F89..1F90 — high score display buffer (7 bytes)
 
-    pool: Pool,           // DS:3410..351B — fish, eels and water surface (scene 2)
-    library: Library,     // DS:37A0..39CC — spider and the flower pots (scene 3)
-    cupid: Cupid,         // DS:2B4A..2E98, 4548..45C7, 70EC..7127 (scene 7)
-    action_pressed: bool, // DS:069A == 0 — Alt (or the joystick button) held
+    pool: Pool,                  // DS:3410..351B — fish, eels and water surface (scene 2)
+    library: Library,            // DS:37A0..39CC — spider and the flower pots (scene 3)
+    cupid: Cupid,                // DS:2B4A..2E98, 4548..45C7, 70EC..7127 (scene 7)
+    action_pressed: bool,        // DS:069A == 0 — Alt (or the joystick button) held
+    level_start_tick: ClockTick, // u16, DS:0412 — when the level started
+    climb_note: usize,           // u16, DS:5A62 (/2) — next note of the bonus climb
+    climb_trill: u8,             // u8,  DS:5A82
+    climb_trill_tick: ClockTick, // u16, DS:5A80
+    love_tune_pos: u16,          // u16, DS:59BE
+    love_tune_tick: ClockTick,   // u16, DS:59C0
+    love_tune_last: u16,         // u16, DS:59BC
 
     last_input_tick: ClockTick, // u16, DS:069F — last BIOS tick when input was processed
 
@@ -386,6 +394,13 @@ impl AlleyCat {
             library: Library::default(),
             cupid: Cupid::default(),
             action_pressed: false,
+            level_start_tick: ClockTick::default(),
+            climb_note: 0,
+            climb_trill: 0,
+            climb_trill_tick: ClockTick::default(),
+            love_tune_pos: 0,
+            love_tune_tick: ClockTick::default(),
+            love_tune_last: 0,
 
             last_input_tick: ClockTick::now(), // u16, DS:069F — last BIOS tick when input was processed
 
@@ -518,6 +533,7 @@ impl AlleyCat {
                     self.flags.yard_reentry_landing_mode = false; // 0x0419
                     self.flags.return_to_config_screen = false; // 0x041C
                     self.flags.room_exit_immediate = false; // 0x041B
+                    self.level_start_tick = ClockTick::now(); // 0x00CE: DS:0412
 
                     self.sound_service.stop_player();
 
@@ -2950,12 +2966,9 @@ impl AlleyCat {
         );
     }
 
-    /// CS:38B0 — a room was won. Only the start is ported: one more block
-    /// for Cupid's room, and the next window leads there. The time bonus
-    /// added to the score is not ported yet.
-    fn show_room_banner_and_jingle(&mut self, _gc: &mut CGAEmulator) {
-        self.room_build_gate_rows += 1; // DS:0414
-        self.flags.force_cupid_room = true; // DS:0418
+    /// CS:38B0 — a room was won.
+    fn show_room_banner_and_jingle(&mut self, gc: &mut CGAEmulator) {
+        self.room_won_bonus(gc);
     }
 
     /// CS:1D76 — back in the alley from a room: "OOPS!" fades in to a tune.
@@ -3348,10 +3361,10 @@ impl AlleyCat {
 
     // CS:1bf0
     pub fn scene_entry_transition(&mut self, gc: &mut CGAEmulator) {
-        gc.set_palette(0);
+        self.set_border_color(gc, 0); // CS:1BF0: background black
 
         if self.cached_room == RoomId::CupidLoveRoom && self.pool_cupid_gate_flag {
-            self.cupid_won(); // CS:528B
+            self.cupid_won(gc); // CS:528B
             self.cat.x = 152;
             self.cat.y = 95;
         }
