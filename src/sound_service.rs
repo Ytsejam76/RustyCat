@@ -220,9 +220,9 @@ impl SoundService {
                 }
                 dog_sound.last_tick_dx = now;
 
-                let div: Divisor = (dog_sound.pitch_mask & 0x01FF).wrapping_add(0x00C8).into();
+                let div = Divisor(u32::from((dog_sound.pitch_mask & 0x01FF) + 0x00C8));
                 self.play_divisor(div);
-                dog_sound.pitch_mask -= 0x004B;
+                dog_sound.pitch_mask = dog_sound.pitch_mask.wrapping_sub(0x004B); // 16-bit, wraps
                 return;
             }
 
@@ -231,20 +231,20 @@ impl SoundService {
                 dog_sound.warmup_ticks -= 1;
             }
 
-            dog_sound.tick_divider -= 1;
+            dog_sound.tick_divider = dog_sound.tick_divider.wrapping_sub(1);
             if dog_sound.tick_divider != 0 {
                 return;
             }
             dog_sound.tick_divider = 2;
 
             if random_masked(0xF) > 4 {
-                dog_sound.stride_words += 1;
+                dog_sound.stride_words = dog_sound.stride_words.wrapping_add(1);
             }
             if (dog_sound.stride_words & 1) != 0 {
-                dog_sound.mask += 7;
+                dog_sound.mask = dog_sound.mask.wrapping_add(7);
             }
 
-            let r: u32 = random_masked(dog_sound.mask as u16 & 0x1FFF).into();
+            let r: u32 = random_masked(dog_sound.mask & 0x1FFF).into();
             self.play_divisor((r + 400).into());
             return;
         }

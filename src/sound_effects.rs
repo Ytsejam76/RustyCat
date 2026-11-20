@@ -1,5 +1,5 @@
-use crate::{clock_tick::ClockTick, constants::PIT_FREQUENCY};
 use crate::game_data::{ByteTable, WordTable};
+use crate::{clock_tick::ClockTick, constants::PIT_FREQUENCY};
 
 use log::debug;
 use std::ops::SubAssign;
@@ -42,12 +42,12 @@ impl From<Frequency> for f32 {
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DogIntroSoundParams {
-    pub mask: u32,               // u16, DS:5B0A — random span for tone shape (init 0x000F)
-    pub stride_words: u32,       // u16, DS:5B0C — stride/cadence helper        (init 0x0001)
-    pub tick_divider: u32,       // u8,  DS:5B0E — tick divider (1 or 2)        (init 0x01)
-    pub warmup_ticks: u32,       // u8,  DS:5B0F — startup warmup countdown      (init 0x0C)
+    pub mask: u16,               // u16, DS:5B0A — random span for tone shape (init 0x000F)
+    pub stride_words: u16,       // u16, DS:5B0C — stride/cadence helper        (init 0x0001)
+    pub tick_divider: u8,        // u8,  DS:5B0E — tick divider (1 or 2)        (init 0x01)
+    pub warmup_ticks: u8,        // u8,  DS:5B0F — startup warmup countdown      (init 0x0C)
     pub last_tick_dx: ClockTick, // u16, DS:5B10 — last BIOS DX observed (scratch)
-    pub pitch_mask: u32,         // u16, DS:5B12 — pitch mask, decays each tick (init 0x01FF)
+    pub pitch_mask: u16,         // u16, DS:5B12 — pitch mask, decays each tick (init 0x01FF)
 }
 
 impl DogIntroSoundParams {
