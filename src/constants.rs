@@ -149,8 +149,10 @@ pub(crate) const VERTICAL_STEP_INC: u32 = 30;
 pub(crate) const CONFIG_SCREEN_STRS: usize = 0x6d37; // [u16; 22]: 6d63
 pub(crate) const CONFIG_SCREEN_POS: usize = 0x6d63; // [u16; 22]: 6d63 - Actually only the row, since the
 
-pub(crate) const HIGH_SCORE_OFFSET: usize = 0x1f82;
-pub(crate) const PLAYER_SCORE_OFFSET: usize = 0x1f89;
+/// DS:1F89 — the high score, 7 unpacked BCD digits (shown on the left).
+pub(crate) const HIGH_SCORE_OFFSET: usize = 0x1f89;
+/// DS:1F82 — the score, 7 unpacked BCD digits (shown on the right).
+pub(crate) const PLAYER_SCORE_OFFSET: usize = 0x1f82;
 
 // DS:0421..0430 - room indices per difficulty level
 pub(crate) const GAME_ROOMS_REGULAR: [[RoomId; 4]; 3] = [

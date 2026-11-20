@@ -256,8 +256,8 @@ pub struct AlleyCat {
     room_entry_tick: ClockTick, // u16, DS:0410 — BIOS tick when the cat left the alley
     broom: Broom,               // DS:327A..32F1 — room broom and footprints
 
-    high_score: Vec<u8>, // [u8; 7] DS:1F82..1F89 — high score display buffer (7 bytes)
-    player_score: Vec<u8>, // [u8; 7] DS:1F89..1F90 — high score display buffer (7 bytes)
+    high_score: Vec<u8>,   // [u8; 7] DS:1F89 — the high score, unpacked BCD
+    player_score: Vec<u8>, // [u8; 7] DS:1F82 — the score, unpacked BCD
 
     pool: Pool,                  // DS:3410..351B — fish, eels and water surface (scene 2)
     library: Library,            // DS:37A0..39CC — spider and the flower pots (scene 3)
@@ -531,7 +531,7 @@ impl AlleyCat {
                     // 00ae..00f0 (+ resets 00d6..00eb)
                     self.cur_difficulty_level = self.selected_difficulty_level;
                     self.max_lives = 3;
-                    self.initialize_high_score();
+                    self.reset_score();
 
                     self.set_room(RoomId::MainOutside);
                     self.set_palette_and_bg_color(gc);
@@ -1659,12 +1659,10 @@ impl AlleyCat {
     }
 
     // CS:2690
+    /// CS:2690 — a new high score?
     fn update_high_score(&mut self) {
-        let hi = &self.high_score; // [u8; 7] // DS:1F82
-        let sc = &mut self.player_score; // [u8; 7] // DS:1F89
-
-        if hi.iter().cmp(sc.iter()) == std::cmp::Ordering::Greater {
-            sc.copy_from_slice(hi);
+        if self.player_score > self.high_score {
+            self.high_score.copy_from_slice(&self.player_score);
         }
     }
 
@@ -3261,8 +3259,9 @@ impl AlleyCat {
     }
 
     #[inline]
-    fn initialize_high_score(&mut self) {
-        self.high_score.fill(0);
+    /// CS:26DA — a new game starts from a score of 0.
+    fn reset_score(&mut self) {
+        self.player_score.fill(0);
     }
 
     fn set_palette_and_bg_color(&mut self, gc: &mut CGAEmulator) {
