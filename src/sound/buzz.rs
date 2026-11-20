@@ -400,3 +400,87 @@ impl Iterator for Growl {
         Some(y as f32)
     }
 }
+
+/// CS:5A1C — the boing of an object hitting the cat.
+///
+/// The original retunes the PIT whenever its channel 0 has counted 0x260
+/// more (about every half millisecond): the note wobbles through a 16-entry
+/// table (DS:5A1A) while a slow ramp bends it.
+pub struct Boing {
+    dt: f64,
+    remaining_samples: u32,
+    until_step: f64,
+    steps: u16, // DS:5A18
+    bend: u16,  // DS:5A3C
+    drift: u16, // DS:5A3E
+    table: [u16; 16],
+    phase: f64,
+    freq: f64,
+    dc_prev_x: f64,
+    dc_prev_y: f64,
+}
+
+const PIT_HZ: f64 = 1_193_182.0;
+const BOING_STEP_SECS: f64 = 0x260 as f64 / PIT_HZ;
+
+impl Boing {
+    pub fn new(sample_rate: u32, duration_secs: f64, table: [u16; 16]) -> Self {
+        let mut boing = Self {
+            dt: 1.0 / f64::from(sample_rate),
+            remaining_samples: (duration_secs * f64::from(sample_rate)).ceil() as u32,
+            until_step: 0.0,
+            steps: 0,
+            bend: 0,
+            drift: 0,
+            table,
+            phase: 0.0,
+            freq: 0.0,
+            dc_prev_x: 0.0,
+            dc_prev_y: 0.0,
+        };
+        boing.step();
+        boing
+    }
+
+    /// CS:5A3C
+    fn step(&mut self) {
+        self.steps = self.steps.wrapping_add(1);
+        let note = self.table[usize::from((self.steps & 0x1E) / 2)];
+        let mut ax = self.bend & 0x3FF;
+        if ax >= 0x180 {
+            ax = 0x180u16.wrapping_sub(ax);
+        }
+        ax >>= 2;
+        ax = ax.wrapping_add(note);
+        self.drift = self.drift.wrapping_add(1);
+        self.bend = self.bend.wrapping_add(4);
+        let divisor = ax.wrapping_add(self.drift >> 3).max(1);
+        self.freq = PIT_HZ / f64::from(divisor);
+        self.until_step = BOING_STEP_SECS;
+    }
+}
+
+impl Iterator for Boing {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.remaining_samples == 0 {
+            return None;
+        }
+        self.remaining_samples -= 1;
+        self.until_step -= self.dt;
+        if self.until_step <= 0.0 {
+            self.step();
+        }
+        self.phase = (self.phase + self.freq * self.dt).fract();
+        let x = if self.phase < 0.5 {
+            AMPLITUDE
+        } else {
+            -AMPLITUDE
+        };
+        let y = x - self.dc_prev_x + 0.995 * self.dc_prev_y;
+        self.dc_prev_x = x;
+        self.dc_prev_y = y;
+        Some(y as f32)
+    }
+}

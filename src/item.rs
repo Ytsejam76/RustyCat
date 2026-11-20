@@ -81,9 +81,9 @@ pub(crate) struct ThrownItem {
 
     // SPRITE_THROWN_OBJECT save-under buffer (DS:17EE); original stores bytes here.
     background: MemoryReference,
-    //fx_started: bool, // DS:1675
-    x: u32, // u16, DS:1671 — thrown_item.x
-    y: u32, // u8, DS:1673 — thrown_item.y (0 means no active thrown item).
+    pub fx_started: bool, // DS:1675 — the hit on the cat was already dealt
+    x: u32,               // u16, DS:1671 — thrown_item.x
+    y: u32,               // u8, DS:1673 — thrown_item.y (0 means no active thrown item).
 
     last_tick: ClockTick,     // DS:17E5, u16
     last_dir: HorizDirection, // u8, DS:1674 (1 = right, 255 = left, 0 = still)
@@ -331,7 +331,7 @@ impl ThrowItemController {
                 sprite: Some(sprite),
                 drop_bias: THROW_DROP_BIAS_TABLE.get(sel),
                 age: 1,
-                //fx_started: false,
+                fx_started: false,
                 spawned: true,
                 ..Default::default()
             });
@@ -452,6 +452,11 @@ impl ThrowItemController {
     }
 
     #[inline]
+    /// DS:1678 — the item was really thrown at the cat.
+    pub(crate) fn spawn_latch(&self) -> bool {
+        self.spawn_latch
+    }
+
     pub(crate) fn spawn_bias_flag(&self) -> bool {
         self.spawn_bias_flag
     }
@@ -506,11 +511,13 @@ impl ThrownItem {
 
         self.age = (self.age + 1) & 0xFF;
 
-        if self.countdown > 1 {
-            self.countdown -= 1;
+        // CS:1883: the speed only runs down once it is at 1.
+        if self.countdown <= 1 {
+            self.countdown = self.countdown.wrapping_sub(1) & 0xFFFF;
         }
 
-        let step = (self.countdown & 0xFF) >> 3;
+        // CS:188E: SHR DL only — the high byte stays.
+        let step = (self.countdown & 0xFF00) | ((self.countdown & 0xFF) >> 3);
         if self.last_dir == HorizDirection::Rightward {
             let next = self.x + step;
 
@@ -554,6 +561,19 @@ impl ThrownItem {
     }
 }
 
+impl ThrownItem {
+    /// CS:1BC0 — it bounces off the cat the other way, fast.
+    pub fn bounce(&mut self) {
+        self.last_dir = if self.last_dir == HorizDirection::Leftward {
+            HorizDirection::Rightward
+        } else {
+            HorizDirection::Leftward
+        };
+        self.countdown = 0x60; // DS:17EA
+        self.age = 1; // DS:17E9
+    }
+}
+
 impl Collidable for ThrownItem {
     fn x(&self) -> u32 {
         self.x
@@ -563,15 +583,13 @@ impl Collidable for ThrownItem {
         self.y
     }
 
+    /// CS:1B8A — the item's height (DS:17DF) above, 0x0E below.
     fn bounds(&self) -> Bounds {
-        // The original thrown-item collision uses several per-item tables.
-        // Here we expose a reasonable default envelope; tighten this once you
-        // have the exact table-backed bounds in your pipeline.
         Bounds {
-            left: 16,
-            right: 16,
-            up: 16,
-            down: 16,
+            right: 0x10,
+            left: 0x18,
+            up: self.allowance.height() as u32,
+            down: 0x0E,
         }
     }
 }

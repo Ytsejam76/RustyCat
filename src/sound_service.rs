@@ -19,6 +19,8 @@ use log::{info, warn};
 const CRACKLE_PATTERN: usize = 0x5AD2;
 /// DS:5AE6 — speaker flips of a dog's growl.
 const GROWL_PATTERN: usize = 0x5AE6;
+/// DS:5A1A — the notes the boing wobbles through.
+const BOING_NOTES: usize = 0x5A1A;
 
 #[derive(Clone)]
 pub(crate) struct SoundService {
@@ -90,6 +92,17 @@ impl SoundService {
             *bit = ds()[GROWL_PATTERN + i] & 2 != 0; // DS:5AE6
         }
         self.player.play_growl(pattern);
+    }
+
+    /// CS:5A1C — start the boing of a hit; the caller waits its 10 ticks.
+    #[inline]
+    pub(crate) fn play_boing(&mut self) {
+        let mut table = [0u16; 16];
+        for (i, note) in table.iter_mut().enumerate() {
+            *note = ds().peek_16(BOING_NOTES + 2 * i); // DS:5A1A
+        }
+        self.player
+            .play_boing(10.0 / f64::from(crate::clock_tick::TICK_PER_SECOND), table);
     }
 
     #[inline]

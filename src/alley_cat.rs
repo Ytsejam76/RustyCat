@@ -2477,9 +2477,7 @@ impl AlleyCat {
             return;
         }
         if result.collided {
-            self.cat.restore_background(gc);
-            item.plot(gc);
-            self.finish_throw_redraw(gc);
+            self.handle_object_collision(gc); // CS:18FD
         }
     }
 
@@ -2652,47 +2650,35 @@ impl AlleyCat {
         self.dog.draw(gc); // CS:209B
     }
 
-    // CS:1B7A
+    /// CS:1B7A — an object thrown from a window hits the cat: it knocks
+    /// the cat down, and the first time it also flashes, boings and bounces
+    /// away.
     fn handle_object_collision(&mut self, gc: &mut CGAEmulator) -> bool {
         if self.room != RoomId::MainOutside {
             return false;
         }
-
-        // Assembly setup before the call (AX, SI, BX, DH, DI, CH, CX) becomes clean params here.
-        if let Some(item) = self.throw_controller.item() {
-            if !item.collision(&self.cat) {
-                return false;
-            }
-
-            // Collision path (CF=1)
-            self.cat.restore_background(gc); // 0x11E3
-            item.plot(gc); // 0x1922
-            self.finish_throw_redraw(gc); // 0x10DD (post-blit/palette/sync tidy-up)
-
-            // One-time init when the first impact of this sequence happens
-            let item = self.throw_controller.item();
-            /*
-                        if !item.fx_started {
-                            // DS:1675
-                            item.fx_started = true;
-                            self.start_throw_fx_audio(gc); // 0x1166 (short SFX/init)
-
-                            // DS:1674 is used as a signed “direction sign”: set to +1 if currently -1, else -1.
-                            item.dir_last_sign = if item.dir_last_sign == Direction::LeftOrUp {
-                                Direction::RightOrDown
-                            } else {
-                                Direction::LeftOrUp
-                            };
-
-                            item.flash_timer = 0x0060u32; // DS:17EA — countdown for the effect
-                            item.flash_flag = true; // DS:17E9 — flag effect active
-                            self.cat.reset_state(); // DS:055C ← 0
-                        }
-            */
-        } else {
+        let Some(item) = self.throw_controller.item() else {
+            return false;
+        };
+        if item.y() == 0 || !item.collision(&self.cat) {
             return false;
         }
 
+        self.cat.restore_background(gc); // CS:11E3
+        item.plot(gc); // CS:1922: take the item off the screen
+        self.finish_throw_redraw(gc); // CS:10DD
+
+        let first = !self.throw_controller.item().is_some_and(|i| i.fx_started);
+        if first {
+            if let Some(item) = self.throw_controller.item_mut() {
+                item.fx_started = true; // DS:1675
+            }
+            self.start_throw_fx_audio(gc); // CS:1166
+            if let Some(item) = self.throw_controller.item_mut() {
+                item.bounce();
+            }
+            self.cat.dangling = DanglingState::Normal;
+        }
         true
     }
 
@@ -2993,11 +2979,43 @@ impl AlleyCat {
         gc.set_background((color & 0x0F) as u8);
     }
 
-    // CS:10DD
-    fn finish_throw_redraw(&mut self, gc: &mut CGAEmulator) {}
+    /// CS:10DD — the cat is knocked down: it falls, still, into the
+    /// alley.
+    fn finish_throw_redraw(&mut self, _gc: &mut CGAEmulator) {
+        self.cat.dangling = DanglingState::Normal;
+        self.cat.vert_dir = VertDirection::Downward;
+        self.animation_control_flag = 2;
+        self.cat.vert_step = 1;
+        self.cat.vert_accum = 0xFF;
+        self.cat.horiz_dir = HorizDirection::Still;
+        self.collision = true; // DS:055A
+        self.cat.yphase_sprite = MemoryReference::from_mem(0x0FAC, 0x0FB8);
+        self.landing_phase_mode = 2;
+    }
 
-    // CS:1166
-    fn start_throw_fx_audio(&mut self, gc: &mut CGAEmulator) {}
+    /// CS:1166 — the hit: a flash on the cat with a boing for 10 ticks, and
+    /// a life lost if the object was thrown at it.
+    fn start_throw_fx_audio(&mut self, gc: &mut CGAEmulator) {
+        let x = self.cat.x.saturating_sub(0x0C).min(0x10E);
+        let offset = compute_offset(x, self.cat.y);
+        let desc = BlockDesc::new(0x12, 5);
+        let saved = global_back_buffer(desc);
+        blit_masked_blend(gc, offset, saved, MemoryReference::from_addr(0x1679, desc));
+        gc.set_needs_redraw();
+
+        self.sound_service.play_boing(); // CS:5A1C
+        let start = ClockTick::now();
+        while u32::from(ClockTick::now().since(start)) < 0x0A {
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.stop_pc_speaker();
+
+        bitblt_blocks(gc, offset, &saved);
+        self.no_bg_avail = false;
+        if self.throw_controller.spawn_latch() && self.max_lives > 0 {
+            self.max_lives -= 1; // DS:1F80
+        }
+    }
 
     /// CS:1C67 — screen wipe using current `screen_fill_pattern`.
     fn fun_1c67(&mut self, gc: &mut CGAEmulator) {
