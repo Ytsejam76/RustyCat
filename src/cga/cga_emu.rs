@@ -309,6 +309,7 @@ impl CGAEmulator {
         self.fb
             .current_palette
             .store(palette_idx & 0x01, Ordering::Release);
+        self.fb.set_needs_redraw();
     }
 
     /// Background colour (CGA colour 0..15) shown for pixel value 0.

@@ -5,7 +5,7 @@ use rusty_cat::{config, game_data};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::event::{self, ElementState};
 use winit::keyboard::PhysicalKey;
 use winit::{
@@ -27,6 +27,9 @@ struct SpriteDisplayState {
     saved_game_frame: Vec<u8>,
     viewer: SpriteDisplay,
 }
+
+/// How often the window checks for a new frame (~60 Hz).
+const FRAME_INTERVAL: Duration = Duration::from_micros(16_667);
 
 struct App {
     window: Option<Arc<Window>>,
@@ -117,8 +120,6 @@ impl App {
 
         self.last_instant = Instant::now();
         self.accumulator = 0.0;
-
-        event_loop.set_control_flow(ControlFlow::Poll);
 
         let mut pixels = Pixels::new(self.initial_width, self.initial_height, surface_texture)
             .expect("cannot allocate pixels");
@@ -310,9 +311,12 @@ impl ApplicationHandler for App {
             }
 
             WindowEvent::RedrawRequested => {
-                if self.window.is_none() || !self.fb.needs_redraw() {
+                if self.window.is_none() {
                     return;
                 }
+                // Clear before rendering, so a frame drawn meanwhile is
+                // picked up next time.
+                self.fb.clear_needs_redraw();
 
                 let pixels = self.pixels.as_mut().expect("pixels not initialized");
 
@@ -322,11 +326,6 @@ impl ApplicationHandler for App {
                 } else {
                     self.fb.redraw(pixels);
                 }
-
-                self.window
-                    .as_ref()
-                    .expect("no window present")
-                    .request_redraw();
             }
 
             winit::event::WindowEvent::Resized(size) => {
@@ -359,11 +358,15 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        // continuously request redraw so we don't stall waiting for input
-        if let Some(ref window) = self.window {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // The game runs on its own thread; check for a new frame about 60
+        // times a second and only render when it drew something.
+        if let Some(ref window) = self.window
+            && self.fb.needs_redraw()
+        {
             window.request_redraw();
         }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + FRAME_INTERVAL));
     }
 }
 
