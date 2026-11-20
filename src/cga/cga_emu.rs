@@ -160,12 +160,19 @@ impl Framebuffer {
     }
 
     #[inline]
+    /// Borrow VRAM for writing; the window redraws afterwards. The flag is
+    /// set while the lock is held, so a redraw that sees it waits for the
+    /// write to finish.
     pub fn get_framebuffer_mut(&self) -> FrameWriterU8<'_> {
-        FrameWriterU8(self.buf.lock().expect("framebuffer mutex poisoned"))
+        let guard = self.buf.lock().expect("framebuffer mutex poisoned");
+        self.set_needs_redraw();
+        FrameWriterU8(guard)
     }
     #[inline]
     pub fn get_framebuffer_u16_mut(&self) -> FrameWriterU16<'_> {
-        FrameWriterU16(self.buf.lock().expect("framebuffer mutex poisoned"))
+        let guard = self.buf.lock().expect("framebuffer mutex poisoned");
+        self.set_needs_redraw();
+        FrameWriterU16(guard)
     }
 
     #[inline]
