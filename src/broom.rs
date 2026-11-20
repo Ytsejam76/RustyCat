@@ -251,6 +251,16 @@ impl Broom {
         self.draw(gc);
     }
 
+    /// CS:33A0 — take the broom off the screen for a moment.
+    pub(crate) fn hide(&self, gc: &mut CGAEmulator) {
+        self.restore_background(gc, false);
+    }
+
+    /// CS:3339 — put the broom back after `hide`.
+    pub(crate) fn show(&mut self, gc: &mut CGAEmulator) {
+        self.draw(gc);
+    }
+
     /// CS:33A0 — restore the save-under, unless there's nothing saved.
     fn restore_background(&self, gc: &mut CGAEmulator, force: bool) {
         if self.no_background && !force {

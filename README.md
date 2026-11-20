@@ -52,7 +52,7 @@ The keys of the original game:
 | Arrow keys | Move the cat (↑ jumps) |
 | Home, PgUp, End, PgDn | Move diagonally: up-left, up-right, down-left, down-right |
 | Numeric keypad | Same as the arrows and diagonals |
-| Alt | "Special actions": drop the gift you carry in Cupid's room |
+| Alt | "Special actions": dive through a hole of the Swiss cheese, drop the gift you carry in Cupid's room |
 | Y / N | Answer "Do you want to use a joystick?" at startup |
 | K / H / T / A | Pick the skill level: Kitten, House Cat, Tomcat, Alley Cat |
 | Esc | Pause ("paws mode") |
@@ -99,13 +99,13 @@ Work in progress. Playable today:
 - scene 1, the room with the fishbowl, with the broom
 - scene 2, the fishbowl pool
 - scene 3, the library with the spider
+- scene 4, the Swiss cheese: catch the four mice; Alt dives through a hole
 - scene 7, Cupid's room: carry the gifts with you and drop them with Alt
 
 The windows lead to a room picked at random as in the original, among the
 ones ported so far; winning a room gives a time bonus and sends the next
 window to Cupid's room, and winning Cupid's room plays the love scene. The
-other rooms (the Swiss cheese, the bird cage and the sleeping dogs) are not
-ported yet.
+bird cage and the sleeping dogs are not ported yet.
 
 `MEMORY_MAP.md` documents what is known of the original's data segment, and the
 source keeps references to the original code addresses (`CS:xxxx`, `DS:xxxx`)

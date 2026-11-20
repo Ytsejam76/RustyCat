@@ -42,7 +42,7 @@ use crate::rooms::sleeping_dogs::SleepingDogs;
 use crate::rooms::spider_library::{
     BITE_DESC, BITE_SPRITE, Library, SpiderLibrary, cling_to_bookcase,
 };
-use crate::rooms::swiss_cheese::SwissCheese;
+use crate::rooms::swiss_cheese::{Cheese, SwissCheese};
 use crate::screen_elements::*;
 use crate::screen_metrics::SCREEN;
 use crate::sound::player::{SOUND_BASE_1, SOUND_BASE_2};
@@ -65,6 +65,7 @@ const CAT_RANDOM_THRESHOLD: u16 = 0xa0;
 
 mod bonus;
 mod cupid;
+mod swiss;
 
 /// DS:1269 — per scene, the first of its ledges in the tables below.
 const ROOM_LEDGES: usize = 0x1269;
@@ -258,6 +259,7 @@ pub struct AlleyCat {
 
     pool: Pool,                  // DS:3410..351B — fish, eels and water surface (scene 2)
     library: Library,            // DS:37A0..39CC — spider and the flower pots (scene 3)
+    cheese: Cheese,              // DS:39E2..3EDD (scene 4)
     cupid: Cupid,                // DS:2B4A..2E98, 4548..45C7, 70EC..7127 (scene 7)
     action_pressed: bool,        // DS:069A == 0 — Alt (or the joystick button) held
     level_start_tick: ClockTick, // u16, DS:0412 — when the level started
@@ -392,6 +394,7 @@ impl AlleyCat {
 
             pool: Pool::default(),
             library: Library::default(),
+            cheese: Cheese::default(),
             cupid: Cupid::default(),
             action_pressed: false,
             level_start_tick: ClockTick::default(),
@@ -440,7 +443,7 @@ impl AlleyCat {
             RoomId::FishbowlRoom => Box::new(FishbowlRoom::default()),
             RoomId::FishbowlPool => Box::new(FishbowlPool),
             RoomId::SpiderLibraryRoom => Box::new(SpiderLibrary),
-            RoomId::SwissCheeseRoom => Box::new(SwissCheese::default()),
+            RoomId::SwissCheeseRoom => Box::new(SwissCheese),
             RoomId::BirdCageRoom => Box::new(BirdCage::default()),
             RoomId::SleepingDogsRoom => Box::new(SleepingDogs::default()),
             RoomId::CupidLoveRoom => Box::new(CupidLove),
@@ -951,11 +954,18 @@ impl AlleyCat {
         self.scene_entry_transition(gc); // CS:1BF0
         self.active_room.init(gc);
         self.active_room.draw(gc); // CS:2790
+        if self.room == RoomId::SwissCheeseRoom {
+            self.cheese.draw(gc, self.cur_difficulty_level, random); // CS:3F9E
+        }
         self.initialize_state(gc);
         self.broom.reset(); // CS:3405
         self.dog.reset(); // CS:1E40
         if self.room == RoomId::SpiderLibraryRoom {
             self.library.init(); // CS:3B30, CS:3C90
+        }
+        if self.room == RoomId::SwissCheeseRoom {
+            self.swiss_event_timer = 0;
+            self.cheese.init_mice(self.cat.x, self.cat.y, random); // CS:4090
         }
         self.some_sound_related_init();
     }
@@ -984,6 +994,14 @@ impl AlleyCat {
 
         if self.room == RoomId::CupidLoveRoom {
             self.cupid_room_tick(gc); // CS:028A..0293
+        }
+
+        if self.room == RoomId::SwissCheeseRoom {
+            // CS:0370..0379
+            self.swiss_dive_tick(gc); // CS:3E90
+            self.swiss_mice_tick(gc); // CS:40C2
+            self.broom_tick(gc); // CS:3150
+            self.dog_intro_update_tick(gc);
         }
 
         if self.room == RoomId::SpiderLibraryRoom {
