@@ -48,6 +48,11 @@ impl Default for WhiteCat {
 }
 
 impl WhiteCat {
+    /// DS:1D58 — the white cat was hit, which calls the dog. Clears it.
+    pub(crate) fn take_hit_latch(&mut self) -> bool {
+        std::mem::take(&mut self.hit_latch)
+    }
+
     pub(crate) fn is_active(&self) -> bool {
         self.counter != 0
     }

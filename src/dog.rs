@@ -1,121 +1,206 @@
-#![allow(unused)]
+//! The dog that runs along the bottom of the alley and of the rooms, and
+//! carries the cat away when it catches it (CS:1E40..21DF).
+//!
+//! The dog appears at random while the cat is on the ground, slides in from
+//! the edge on the cat's side, walks back and forth turning toward the cat,
+//! and slides out again when the cat climbs away. If the cat gets close, the
+//! dog grabs it and runs off the screen with it.
+
 use crate::blitting::{
-    allocate_slot, bitblt_blocks, blit_masked_blend, memcpy_to_vmem_ref, save_background_slot,
+    allocate_slot, bitblt_blocks, blit_cat_slot, compute_offset, plot_cat_and_bg,
+    restore_background_slot, save_background_slot,
 };
 use crate::cga::cga_emu::CGAEmulator;
 use crate::clock_tick::ClockTick;
-use crate::collidable::{Bounds, Collidable};
-use crate::sound_effects::DogIntroSoundParams;
-use crate::types::{BlockDesc, Direction, MemoryReference};
+use crate::game_data::WordTable;
 
-// Back buffer for dog overlay; matches 15 rows of 4 words.
-const DOG_OVERLAY_BACKBUFFER_DESC: BlockDesc = BlockDesc::new(15, 4);
+use crate::sound_effects::DogIntroSoundParams;
+use crate::types::{BlockDesc, HorizDirection, MemoryReference};
+
+/// DS:15C8 — dog frames: walking left (0, 1), walking right (2, 3) and
+/// running off with the cat (4..7).
+const DOG_FRAMES: WordTable = WordTable(0x15C8);
+/// DS:1CC4 = 0x0F04: the dog is 15 lines of 4 words.
+pub(crate) const DOG_DESC: BlockDesc = BlockDesc::new(0x0F, 4);
+
+/// DS:1CD1 — per difficulty, chance (out of 256) the dog shows up on a step.
+pub(crate) const DOG_APPEAR_CHANCE: usize = 0x1CD1;
+/// DS:1CD9 — per difficulty, chance (out of 256) the dog turns toward the cat.
+pub(crate) const DOG_TURN_CHANCE: usize = 0x1CD9;
+
+/// Y of the dog's row at the bottom of the screen (CS:1E5A).
+pub(crate) const DOG_FLOOR_Y: u32 = 0xB1;
+/// Rightmost dog X (CS:1FE5).
+pub(crate) const DOG_MAX_X: u32 = 0x11E;
+/// Pixels per dog step.
+pub(crate) const DOG_STEP: u32 = 8;
+/// Frames of the slide in and out at the screen edge.
+pub(crate) const DOG_SLIDE_FRAMES: u8 = 4;
 
 #[derive(Debug, Clone)]
 pub struct DogState {
-    pub flag_dir: Direction,            // DS:1CB8
-    pub enter_countdown: u32,           // DS:1CC0
-    pub overlay_countdown: u32,         // DS:1CC1
-    pub overlay_sprite_desc: BlockDesc, // DS:1CC4 (packed CH:CL)
-    pub overlay_screen_offset: usize,   // DS:1CCD
-    pub incoming_dir: Direction,        // DS:1CD0
-    pub active_rect_offset: usize,      // DS:1CBD
-    pub back_buffer_desc: BlockDesc,    // DS:1CC2
-    back_buffer: MemoryReference,       // DS:0x1C40 buffer
-    overlay_desc: BlockDesc,
+    /// DS:1CB8 — set (to the side it runs to) once the dog has caught the cat.
+    pub flag_dir: HorizDirection,
+    /// DS:1CB9 — steps the dog zig-zags with the cat before running off.
+    pub random_window_ticks: u32,
+    /// DS:1CBB/1CC4 — the frame to draw.
+    sprite: MemoryReference,
+    /// DS:1CBD — VRAM offset the dog was drawn at.
+    pub active_rect_offset: usize,
+    /// DS:1CBF — the dog is fully on screen.
+    pub on_screen: bool,
+    /// DS:1CC0 — frames left of the slide in.
+    pub enter_countdown: u8,
+    /// DS:1CC1 — frames left of the slide out.
+    pub exit_countdown: u8,
+    /// DS:1CC2 — size of the saved background.
+    back_buffer_desc: BlockDesc,
+    /// DS:1CC6 — X position.
+    pub x: u32,
+    /// DS:1CC8 — Y position.
+    pub y: u32,
+    /// DS:1CC9 — tick of the last step.
+    pub last_vtick: ClockTick,
+    /// DS:1CCD — VRAM offset of the new position.
+    overlay_screen_offset: usize,
+    /// DS:1CCF — animation counter.
+    frame_counter: u8,
+    /// DS:1CD0 — the way the dog faces.
+    pub facing: HorizDirection,
+    /// DS:1CE1 — step counter; the dog alternates 1- and 2-tick steps.
+    pub step_counter: u16,
+    /// DS:1C40 — background under the dog.
+    back_buffer: MemoryReference,
+    /// DS:000E — a frame cut down at the screen edge (CS:2059).
+    clip_buffer: MemoryReference,
     pub sound_params: DogIntroSoundParams,
-    pub random_window_ticks: u32, // DS:1CB9
-    pub last_vtick: ClockTick,    // DS:1CC9
-    pub step_counter: u16,        // DS:1CE1
 }
 
 impl Default for DogState {
     fn default() -> Self {
         Self {
-            flag_dir: Direction::Still,
-            enter_countdown: 0,
-            overlay_countdown: 0,
-            overlay_sprite_desc: BlockDesc::default(),
-            overlay_screen_offset: 0,
-            incoming_dir: Direction::Still,
-            active_rect_offset: 0,
-            back_buffer_desc: BlockDesc::default(),
-            back_buffer: allocate_slot(DOG_OVERLAY_BACKBUFFER_DESC),
-            overlay_desc: DOG_OVERLAY_BACKBUFFER_DESC,
-            sound_params: DogIntroSoundParams::default(),
+            flag_dir: HorizDirection::Still,
             random_window_ticks: 0,
-            last_vtick: ClockTick::now(),
+            sprite: MemoryReference::from_addr(DOG_FRAMES.get(0), DOG_DESC),
+            active_rect_offset: 0,
+            on_screen: false,
+            enter_countdown: 0,
+            exit_countdown: 0,
+            back_buffer_desc: BlockDesc::new(0, 0),
+            x: 0,
+            y: DOG_FLOOR_Y,
+            last_vtick: ClockTick::default(),
+            overlay_screen_offset: 0,
+            frame_counter: 0,
+            facing: HorizDirection::Still,
             step_counter: 0,
+            back_buffer: allocate_slot(DOG_DESC),
+            clip_buffer: allocate_slot(DOG_DESC),
+            sound_params: DogIntroSoundParams::default(),
         }
     }
-}
-
-/// CS:1723:1E40 — dog intro / cutscene reset
-pub fn intro_reset(startup_hold_flag: &mut bool, cutscene_anchor_y: &mut u32, dog: &mut DogState) {
-    *startup_hold_flag = false; // DS:1CBF
-    dog.step_counter = 0; // DS:1CE1
-    dog.enter_countdown = 0; // DS:1CC0
-    dog.overlay_countdown = 0; // DS:1CC1
-    dog.flag_dir = Direction::Still; // DS:1CB8
-    *cutscene_anchor_y = 177; // DS:1CC8
-    dog.sound_params.init();
 }
 
 impl DogState {
-    /// FUN_1723_209B — save-under or composite the dog overlay.
-    pub fn overlay_commit(&mut self, gc: &mut CGAEmulator, cut_wait_tick: u16) {
-        // 1CC2 ← 1CC4
-        let rows = self.overlay_sprite_desc.height() as u8; // CH
-        let words_per_row = self.overlay_sprite_desc.width() as u8; // CL
-        self.back_buffer_desc = self.overlay_sprite_desc;
+    /// CS:1E40 — take the dog off duty.
+    pub fn reset(&mut self) {
+        self.on_screen = false;
+        self.step_counter = 0;
+        self.enter_countdown = 0;
+        self.exit_countdown = 0;
+        self.flag_dir = HorizDirection::Still;
+        self.y = DOG_FLOOR_Y;
+        self.sound_params.init(); // CS:5450
+    }
 
-        if self.flag_dir == Direction::Still {
-            // latch == 0 → call 2CCC: save-under + masked composite
-            /*
-            blit_mask_blend(
-                gc,
-                self.active_rect_offset, // DI (VRAM)
-                cut_wait_tick as usize,  // SI (overlay source @ DS:1CBB)
-                rows as u32,
-                words_per_row as usize,
-            );
-            */
+    /// The dog is around: on screen or sliding in or out (DS:1CBF|1CC0|1CC1).
+    pub fn present(&self) -> bool {
+        self.on_screen || self.enter_countdown != 0 || self.exit_countdown != 0
+    }
+
+    /// The dog has caught the cat and is running off with it.
+    pub fn carrying(&self) -> bool {
+        self.flag_dir != HorizDirection::Still
+    }
+
+    /// CS:2022 — pick the next frame.
+    pub fn next_frame(&mut self) {
+        let index = if self.carrying() {
+            self.frame_counter = self.frame_counter.wrapping_add(1);
+            ((self.frame_counter & 6) | 8) / 2
+        } else {
+            self.frame_counter = self.frame_counter.wrapping_add(2);
+            let mut bl = self.frame_counter & 2;
+            if self.facing == HorizDirection::Rightward {
+                bl |= 4;
+            }
+            bl / 2
+        };
+        self.sprite = MemoryReference::from_addr(DOG_FRAMES.get(usize::from(index)), DOG_DESC);
+    }
+
+    /// CS:2059 — cut `hidden` words off the frame, for the slide at the
+    /// screen edge. At the left edge the dog shows its right part, at the
+    /// right edge its left part.
+    pub fn clip(&mut self, hidden: u8, right_edge: bool) {
+        let visible = 4 - hidden;
+        let desc = BlockDesc::new(0x0F, visible);
+        let mut src = self.sprite.addr();
+        if right_edge {
+            self.x = u32::from(hidden) * 8 + 0x120;
+        } else {
+            src += usize::from(hidden) * 2;
+            self.x = 0;
+        }
+        // CS:2D70: copy the visible columns out of the 4-word-wide frame.
+        blit_cat_slot(self.clip_buffer, src, desc.with_stride(4));
+        self.sprite = self.clip_buffer.with_desc(desc);
+    }
+
+    /// Show the whole current frame (DS:1CC4 = 0x0F04).
+    pub fn unclip(&mut self) {
+        self.sprite.set_desc(DOG_DESC);
+    }
+
+    /// Use the first walking frame, unclipped.
+    pub fn first_frame(&mut self) {
+        self.sprite = MemoryReference::from_addr(DOG_FRAMES.get(0), DOG_DESC);
+    }
+
+    /// DS:1CCD — compute where the dog goes next.
+    pub fn place(&mut self) -> usize {
+        self.overlay_screen_offset = compute_offset(self.x, self.y);
+        self.overlay_screen_offset
+    }
+
+    pub fn new_offset(&self) -> usize {
+        self.overlay_screen_offset
+    }
+
+    /// CS:209B — draw the dog at DS:1CBD, saving what is under it. While it
+    /// carries the cat the frame is copied as is; otherwise it is masked.
+    pub fn draw(&mut self, gc: &mut CGAEmulator) {
+        let desc = self.sprite.desc();
+        self.back_buffer_desc = desc;
+        let back = self.back_buffer.with_desc(desc);
+        if !self.carrying() {
+            plot_cat_and_bg(gc, self.active_rect_offset, back, self.sprite);
+        } else {
+            save_background_slot(gc, &back, desc, self.active_rect_offset);
+            bitblt_blocks(gc, self.active_rect_offset, &self.sprite);
+        }
+    }
+
+    /// CS:20E1 — put back what was under the dog.
+    pub fn restore(&self, gc: &mut CGAEmulator) {
+        if self.back_buffer_desc.height() == 0 || self.back_buffer_desc.width() == 0 {
             return;
         }
-
-        // latch != 0 → save BG then pure blit
-        save_background_slot(
+        restore_background_slot(
             gc,
             &self.back_buffer,
-            self.overlay_sprite_desc,
+            self.back_buffer_desc,
             self.active_rect_offset,
         );
-
-        bitblt_blocks(
-            gc,
-            self.active_rect_offset, // destination in VRAM (DI)
-            &MemoryReference::from_addr(cut_wait_tick, self.overlay_sprite_desc),
-        );
-    }
-
-    /// FUN_1723_20E1 — present staged overlay from RAM back to VRAM.
-    pub fn overlay_present_from_stage(&self, gc: &mut CGAEmulator) {
-        let desc = self.back_buffer_desc;
-        let slot_ref = self.back_buffer.with_desc(desc);
-        memcpy_to_vmem_ref(gc, self.active_rect_offset, slot_ref);
-    }
-}
-
-impl Collidable for DogState {
-    fn x(&self) -> u32 {
-        0
-    }
-
-    fn y(&self) -> u32 {
-        0
-    }
-
-    fn bounds(&self) -> Bounds {
-        Bounds::default()
     }
 }

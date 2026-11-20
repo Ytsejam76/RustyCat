@@ -6,9 +6,6 @@ pub(crate) struct GameplayMetrics {
     pub(crate) intro_cat_y_phase: u32,
     pub(crate) cat_top_band_y: u32,
     pub(crate) cat_y_floor: u32,
-    pub(crate) dog_trigger_min_y: u32,
-    pub(crate) cutscene_anchor_window_left: u32,
-    pub(crate) cutscene_anchor_window_right: u32,
     pub(crate) landing_phase_y_min: u32,
     pub(crate) fishbowl_sink_trigger_y: u32,
     pub(crate) cupid_room_cat_y_limit: u32,
@@ -27,9 +24,6 @@ pub(crate) struct GameplayMetrics {
     pub(crate) frame_timer_reset: u16,
     pub(crate) frame_timer_add: u16,
     pub(crate) pose_code_invalid: u16,
-    pub(crate) cutscene_max_anchor_x: u32,
-    pub(crate) cutscene_right_off_x: u32,
-    pub(crate) cutscene_wait_ticks: u16,
 }
 
 pub(crate) const GAMEPLAY: GameplayMetrics = GameplayMetrics {
@@ -39,9 +33,6 @@ pub(crate) const GAMEPLAY: GameplayMetrics = GameplayMetrics {
     intro_cat_y_phase: 230,
     cat_top_band_y: 4,
     cat_y_floor: 2,
-    dog_trigger_min_y: 163,
-    cutscene_anchor_window_left: 56,
-    cutscene_anchor_window_right: 32,
     landing_phase_y_min: 94,
     fishbowl_sink_trigger_y: 179,
     cupid_room_cat_y_limit: 180,
@@ -60,9 +51,6 @@ pub(crate) const GAMEPLAY: GameplayMetrics = GameplayMetrics {
     frame_timer_reset: 32,
     frame_timer_add: 3,
     pose_code_invalid: 65535,
-    cutscene_max_anchor_x: 279,
-    cutscene_right_off_x: 290,
-    cutscene_wait_ticks: 5096,
 };
 
 #[derive(Clone, Copy, Debug)]

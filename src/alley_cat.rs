@@ -21,9 +21,11 @@ use crate::clotheslines::{ANIM_DELAY_TABLE, Clotheslines};
 use crate::collidable::{Bounds, Collidable, Point};
 use crate::config::Config;
 use crate::constants::*;
-use crate::dog::{DogState, intro_reset};
+use crate::dog::{
+    DOG_APPEAR_CHANCE, DOG_MAX_X, DOG_SLIDE_FRAMES, DOG_STEP, DOG_TURN_CHANCE, DogState,
+};
 use crate::entry_effect::EntryEffect;
-use crate::game_data::ds;
+use crate::game_data::{WordTable, ds};
 use crate::gameplay_metrics::GAMEPLAY;
 use crate::item::*;
 use crate::keyboard::KeyIdx;
@@ -58,6 +60,25 @@ const SHORT_AFTER_BOOT: u32 = 6; // About ~329 msecs
 const COPYRIGHT_FLIP_TICKS: u32 = 36;
 const TIMER_3_CAT_UPDATE: u32 = 18;
 const CAT_RANDOM_THRESHOLD: u16 = 0xa0;
+
+/// CS:1D84 — "OOPS!", shown back in the alley.
+const OOPS_TEXT: u16 = 0x185B;
+/// DS:1C26 — exclamations ("OUCH!"...) after being thrown out of a room, in turn.
+const THROWN_OUT_TEXTS: WordTable = WordTable(0x1C26);
+/// DS:1C1E — masks that make the text flicker at the end.
+const TEXT_FLICKER: WordTable = WordTable(0x1C1E);
+/// CS:1E34/1E37 — where the text goes and its size (12 lines of 8 words).
+const TEXT_OFFSET: usize = 0x0ED0;
+const TEXT_DESC: BlockDesc = BlockDesc::new(0x0C, 8);
+const TEXT_WORDS: usize = 0x60;
+/// DS:5A87 — tune back in the alley; DS:5AA3 — tune after being thrown out
+/// (0-terminated).
+const RETURN_TUNE: WordTable = WordTable(0x5A87);
+const THROWN_OUT_TUNE: WordTable = WordTable(0x5AA3);
+/// DS:5F62 — the bulldog's two frames; DS:60E4 — where its three
+/// "KITTY"s go.
+const DOG_OUT_FRAMES: WordTable = WordTable(0x5F62);
+const DOG_OUT_KITTY: WordTable = WordTable(0x60E4);
 
 const INITIAL_LOOP_COUNTER: usize = 0x7898;
 const MAX_LOOP_COUNTER: usize = 0x108F;
@@ -197,22 +218,21 @@ pub struct AlleyCat {
     reaction_pose_active: bool, // u8, DS:05F3 — reaction pose (pool mode)
     pool_sink_target_y: u32,    // u8, DS:05F4
     spool_loop_counter_mod6: u32, // u8, DS:05F5
-    startup_hold_flag: bool,    // u8, DS:1CBF — dog intro hold flag (set as dog arrives)
 
     last_landing_tick: ClockTick, //u16, DS:0556
 
     // ——— Dog / cutscene controller block ———
     dog: DogState,
 
-    cutscene_anchor_x: u32, // u16, DS:1CC6 — “some_x_thres” anchor for dog/cutscene window
-    cutscene_anchor_y: u32, // u8,  DS:1CC8 — saved Y anchor (init_byte_0_1cc8)
-    cut_wait_tick: u16,     // u16, DS:1CBB - cut_saved_something
-
     //thrown_item: Option<ThrownItem>, // DS:1673 family (x,y,timer,allowance, etc.)
     throw_controller: ThrowItemController,
     white_cat: WhiteCat,
 
     fishbowl_active_flag: bool, // u8,  DS:0552 — leave the room without the landing sequence
+    dog_threw_cat_out: bool,    // DS:0552 == 0xDD — the dog carried the cat out of the room
+    return_text_idx: u16,       // u16, DS:1C30 — next text shown after being thrown out
+    return_tune_idx: usize,     // u16, DS:5A85
+    return_tune_tick: ClockTick, // u16, DS:5A83
     pool_cupid_gate_flag: bool, // u8,  DS:0553 — pool/cupid gating flag (to-verify)
     fishbowl_dive_flag: bool,   // u8,  DS:0554 — cat jumped into the fishbowl (scene 1 → 2)
 
@@ -329,17 +349,17 @@ impl AlleyCat {
             reaction_pose_active: false, // u8,  DS:05F3    — reaction pose (pool mode)
             pool_sink_target_y: 0,      // u8, DS:05F4
             spool_loop_counter_mod6: 0, // u8, DS:05F5
-            startup_hold_flag: false, // u8,  DS:1CBF    — dog intro hold flag (set as dog arrives)
 
             last_landing_tick: ClockTick::now(),
 
             // ——— Dog / cutscene controller block ———
             dog: DogState::default(),
-            cutscene_anchor_x: 0, // u16, DS:1CC6    — anchor X for cutscene window
-            cutscene_anchor_y: 0, // u8,  DS:1CC8    — anchor Y (init_byte_0_1cc8)
-            cut_wait_tick: 0,     // u16, DS:1CBB    — cutscene wait/hold tick
 
             fishbowl_active_flag: false, // u8,  DS:0552
+            dog_threw_cat_out: false,
+            return_text_idx: 0,
+            return_tune_idx: 0,
+            return_tune_tick: ClockTick::default(),
             pool_cupid_gate_flag: false, // u8,  DS:0553 — pool/cupid gating flag (to-verify)
             fishbowl_dive_flag: false,   // u8,  DS:0554
 
@@ -526,11 +546,7 @@ impl AlleyCat {
                         self.initialize_cat_state_2(gc);
                     }
 
-                    intro_reset(
-                        &mut self.startup_hold_flag,
-                        &mut self.cutscene_anchor_y,
-                        &mut self.dog,
-                    );
+                    self.dog.reset(); // CS:1E40
 
                     self.throw_controller.reset();
                     self.white_cat.reset();
@@ -577,8 +593,7 @@ impl AlleyCat {
                     // CS:0176
                     self.sync_and_poll_inputs(kb); // FUN_1723_1200
                     self.execute_animation_step(gc);
-                    // TODO:
-                    //self.dog.intro_update_tick();
+                    self.dog_intro_update_tick(gc); // CS:017C
 
                     // 0186..018F: when dog.flag_dir == 0, throttle heavy services (yard_tick_divider & 3)
                     if self.dog.flag_dir == HorizDirection::Still {
@@ -594,7 +609,7 @@ impl AlleyCat {
                         self.dog.flag_dir,
                         &mut self.dog.sound_params,
                         self.throw_controller.item(),
-                        self.startup_hold_flag,
+                        self.dog.on_screen,
                         self.animation_state_flag,
                     ); // 0191
 
@@ -890,7 +905,7 @@ impl AlleyCat {
             self.pool.draw_surface(gc); // CS:2790
             self.pool.init(self.cur_difficulty_level); // CS:35C9
             self.initialize_state(gc);
-            self.startup_hold_flag = false; // DS:1CBF
+            self.dog.on_screen = false; // DS:1CBF
             self.dog.flag_dir = Direction::Still; // DS:1CB8
             self.some_sound_related_init();
             return;
@@ -901,11 +916,7 @@ impl AlleyCat {
         self.active_room.draw(gc); // CS:2790
         self.initialize_state(gc);
         self.broom.reset(); // CS:3405
-        intro_reset(
-            &mut self.startup_hold_flag,
-            &mut self.cutscene_anchor_y,
-            &mut self.dog,
-        );
+        self.dog.reset(); // CS:1E40
         self.some_sound_related_init();
     }
 
@@ -920,7 +931,7 @@ impl AlleyCat {
             self.dog.flag_dir,
             &mut self.dog.sound_params,
             self.throw_controller.item(),
-            self.startup_hold_flag,
+            self.dog.on_screen,
             self.animation_state_flag,
         );
         self.execute_animation_step(gc);
@@ -977,11 +988,10 @@ impl AlleyCat {
         }
 
         // CS:21E0
-        if self.startup_hold_flag || self.dog.enter_countdown > 0 || self.dog.overlay_countdown > 0
-        {
+        if self.dog.on_screen || self.dog.enter_countdown > 0 || self.dog.exit_countdown > 0 {
             let dog = Point {
-                x: self.cutscene_anchor_x,
-                y: self.cutscene_anchor_y,
+                x: self.dog.x,
+                y: self.dog.y,
             };
             let bounds = Bounds {
                 right: 0x10,
@@ -1352,6 +1362,7 @@ impl AlleyCat {
         self.desired_vert_dir = VertDirection::Still;
         self.animation_state_flag = false;
         self.fishbowl_active_flag = false;
+        self.dog_threw_cat_out = false;
         self.fishbowl_dive_flag = false;
         self.pool_cupid_gate_flag = false;
         self.sound_service.set_enabled(false); // u8, DS:127c
@@ -1400,11 +1411,7 @@ impl AlleyCat {
         self.plot_title_screen(gc);
 
         // Dog intro + desired cat dirs
-        intro_reset(
-            &mut self.startup_hold_flag,
-            &mut self.cutscene_anchor_y,
-            &mut self.dog,
-        );
+        self.dog.reset(); // CS:1E40
         self.desired_horiz_dir = Direction::Still;
         self.desired_vert_dir = VertDirection::Still;
 
@@ -1920,7 +1927,7 @@ impl AlleyCat {
 
         if self.intro_anim_frames_remaining != 0 {
             if self.intro_anim_delay_frames != 0 {
-                if !self.startup_hold_flag {
+                if !self.dog.on_screen {
                     self.intro_anim_delay_frames = self.intro_anim_delay_frames.saturating_sub(1);
                 }
                 return;
@@ -2294,7 +2301,7 @@ impl AlleyCat {
 
     // CS:58f8
     fn service_armed_sound(&mut self) {
-        if !self.startup_hold_flag {
+        if !self.dog.on_screen {
             // PC-speaker tone: divisor 0x0390 (~758 Hz), duration 0x1800 units
             // self.play_sound(0x0390, 0x1800);
         }
@@ -2334,14 +2341,170 @@ impl AlleyCat {
     // CS:1e63
     /// Drives the “dog entering” intro & overlay each vblank; rate-limited.
     /// Returns nothing; mutates dog/intro/cutscene state and draws as needed.
+    /// CS:1E63 — move the dog one step: slide it in or out at the screen
+    /// edge, walk it along the bottom turning toward the cat, or run off
+    /// with the cat once caught.
     fn dog_intro_update_tick(&mut self, gc: &mut CGAEmulator) {
-        // 1) rate-limit by BIOS tick & v-retrace
-        // 2) if intro_flag_B > 0: decrement & handle zero case (sound stop, lives/cat pos reset cases)
-        // 3) else: decide dog appearance timing based on room, Y position, random vs difficulty
-        // 4) set dog_incoming_dir, dog_enter_pending/startup_hold_flag
-        // 5) compute some_x_thres (anchor), clamp based on approach, store to DS:1CC6
-        // 6) compute dog vmem offset (DS:1CCD), call prep (20E1) unless pending==3
-        // 7) maybe_trigger_cat_cutscene(); else stage blit state via 209B
+        let now = ClockTick::now();
+        let wait = u32::from(self.dog.step_counter & 1) + 1;
+        if u32::from(now.since(self.dog.last_vtick)) < wait {
+            return;
+        }
+        if !is_in_vertical_retrace() {
+            return; // CS:1E7B: try again next time
+        }
+        self.dog.last_vtick = now;
+        self.dog.step_counter = self.dog.step_counter.wrapping_add(1);
+
+        if self.dog.exit_countdown != 0 {
+            // CS:1E8F: sliding out.
+            self.dog.exit_countdown -= 1;
+            if self.dog.exit_countdown == 0 {
+                self.sound_service.stop_player(); // CS:5B21
+                if self.dog.carrying() {
+                    if self.room != RoomId::MainOutside {
+                        // CS:1EA6: carried out of the room (DS:0552 = 0xDD).
+                        self.fishbowl_active_flag = true;
+                        self.dog_threw_cat_out = true;
+                        self.cat.x = 0xA0;
+                        self.cat.y = 0x60;
+                        return;
+                    }
+                    if self.max_lives > 0 {
+                        self.max_lives -= 1; // CS:1EBE
+                    }
+                }
+                self.dog.restore(gc); // CS:20E1
+                self.dog.reset(); // CS:1E40
+                return;
+            }
+            self.dog.next_frame();
+            let hidden = DOG_SLIDE_FRAMES - self.dog.exit_countdown;
+            let right_edge = self.dog.facing != HorizDirection::Leftward;
+            self.dog.clip(hidden, right_edge);
+            self.dog_draw_step(gc);
+            return;
+        }
+
+        let x = if self.dog.carrying() {
+            // CS:1EE2: zig-zag for a while, then run off to the near side.
+            let mut dir = self.dog.flag_dir;
+            if self.dog.random_window_ticks != 0 {
+                self.dog.random_window_ticks -= 1;
+                dir = if random() & 1 != 0 {
+                    HorizDirection::Rightward
+                } else {
+                    HorizDirection::Leftward
+                };
+            }
+            self.dog.facing = dir;
+            self.dog.x
+        } else if !self.dog.on_screen {
+            if self.dog.enter_countdown == 0 {
+                // CS:1F1A: show up when the white cat is hit, or at random
+                // while the cat is on the ground.
+                if !self.white_cat.take_hit_latch() {
+                    if (self.cat.y as u8) < 0xB4 || self.intro_anim_frames_remaining != 0 {
+                        return;
+                    }
+                    let threshold = ds()[DOG_APPEAR_CHANCE + self.cur_difficulty_level];
+                    if random() as u8 >= threshold {
+                        return;
+                    }
+                }
+                // CS:1F3D
+                self.sound_service.sfx_mut().seq_index_3step = 0; // DS:59BA
+                self.dog.facing = if self.cat.x >= 0xA0 {
+                    HorizDirection::Rightward
+                } else {
+                    HorizDirection::Leftward
+                };
+                self.dog.enter_countdown = DOG_SLIDE_FRAMES;
+            }
+            // CS:1F57: sliding in.
+            self.dog.enter_countdown -= 1;
+            if self.dog.enter_countdown != 0 {
+                self.dog.next_frame();
+                let hidden = self.dog.enter_countdown;
+                let right_edge = self.dog.facing == HorizDirection::Leftward;
+                self.dog.clip(hidden, right_edge);
+                self.dog_draw_step(gc);
+                return;
+            }
+            self.dog.on_screen = true;
+            self.dog_walk_turn()
+        } else {
+            self.dog_walk_turn()
+        };
+
+        // CS:1FAB: step.
+        let mut x = x;
+        let mut at_edge = false;
+        match self.dog.facing {
+            HorizDirection::Rightward => {
+                x += DOG_STEP;
+                if x >= DOG_MAX_X {
+                    x = DOG_MAX_X;
+                    at_edge = true;
+                }
+            }
+            HorizDirection::Leftward => {
+                if x < DOG_STEP {
+                    x = 0;
+                    at_edge = true;
+                } else {
+                    x -= DOG_STEP;
+                }
+            }
+            HorizDirection::Still => {}
+        }
+        if at_edge {
+            // CS:1FBB: leave once done zig-zagging with the cat, or when
+            // the cat is out of reach.
+            let leave = if self.dog.carrying() {
+                self.dog.random_window_ticks == 0
+            } else {
+                (self.cat.y as u8) < 0xB4 || self.intro_anim_frames_remaining != 0
+            };
+            if leave {
+                self.dog.exit_countdown = DOG_SLIDE_FRAMES;
+            }
+        }
+        self.dog.x = x;
+        self.dog.next_frame();
+        self.dog.unclip();
+        self.dog_draw_step(gc);
+    }
+
+    /// CS:1F75 — the dog is on screen: sometimes turn toward the cat.
+    fn dog_walk_turn(&mut self) -> u32 {
+        self.white_cat.take_hit_latch(); // DS:1D58 := 0
+        let x = self.dog.x;
+        if (self.cat.y as u8) >= 0xB4 && self.intro_anim_frames_remaining == 0 {
+            let threshold = ds()[DOG_TURN_CHANCE + self.cur_difficulty_level];
+            if random() as u8 <= threshold {
+                self.dog.facing = if x > self.cat.x {
+                    HorizDirection::Leftward
+                } else {
+                    HorizDirection::Rightward
+                };
+            }
+        }
+        x
+    }
+
+    /// CS:1FFB — move the dog's picture to its new place, unless it just
+    /// caught the cat.
+    fn dog_draw_step(&mut self, gc: &mut CGAEmulator) {
+        self.dog.place();
+        if self.dog.enter_countdown != DOG_SLIDE_FRAMES - 1 {
+            self.dog.restore(gc); // CS:20E1
+        }
+        if self.maybe_trigger_dog(gc) {
+            return;
+        }
+        self.dog.active_rect_offset = self.dog.new_offset();
+        self.dog.draw(gc); // CS:209B
     }
 
     // CS:1B7A
@@ -2388,90 +2551,61 @@ impl AlleyCat {
         true
     }
 
-    // CS:20f5
+    /// CS:20F5 — does the dog catch the cat? The cat must be on the ground
+    /// within reach of the dog.
     fn maybe_trigger_dog(&mut self, gc: &mut CGAEmulator) -> bool {
-        self.dog.flag_dir != Direction::Still
-            && (self.startup_hold_flag
-                | (self.dog.enter_countdown > 0)
-                | (self.dog.overlay_countdown > 0))
-            && (self.cat.y >= GAMEPLAY.dog_trigger_min_y)
-            && (self.intro_anim_delay_frames == 0)
-            && {
-                let lo = self
-                    .cutscene_anchor_x
-                    .saturating_sub(GAMEPLAY.cutscene_anchor_window_left);
-                let hi = self
-                    .cutscene_anchor_x
-                    .saturating_add(GAMEPLAY.cutscene_anchor_window_right);
-                (lo..=hi).contains(&self.cat.x)
-            }
-            && self.prepare_room_transition_cutscene(gc)
+        if self.dog.carrying() || !self.dog.present() {
+            return false;
+        }
+        if (self.cat.y as u8) < 0xA3 || self.intro_anim_frames_remaining != 0 {
+            return false;
+        }
+        let reach_right = self.dog.x + 0x20;
+        if reach_right < self.cat.x {
+            return false;
+        }
+        if reach_right.saturating_sub(0x38) > self.cat.x {
+            return false;
+        }
+        self.dog_catch_cat(gc);
+        true
     }
 
-    fn prepare_room_transition_cutscene(&mut self, gc: &mut CGAEmulator) -> bool {
-        // If we're in SleepingDogsRoom (asm checked room == 6), snapshot cat pos
+    /// CS:2136 — the dog grabs the cat and runs off with it.
+    fn dog_catch_cat(&mut self, gc: &mut CGAEmulator) {
         if self.room == RoomId::SleepingDogsRoom {
-            self.cutscene_anchor_y = self.cat.y; // DS:1CC8
-            self.cutscene_anchor_x = self.cat.x; // DS:1CC6
+            // The sleeping dog wakes up where the cat is.
+            self.dog.y = self.cat.y;
+            self.dog.x = self.cat.x;
         }
-
-        self.cutscene_anchor_x =
-            ((self.cutscene_anchor_x + self.cat.x) >> 1).min(GAMEPLAY.cutscene_max_anchor_x);
-
-        // Direction sign (relative to center 0xA0) and distance
-        // BL := +1 if right side, 0xFF (-1) if left side
-        let (dir_sign, mut dist) = if self.cutscene_anchor_x > SCREEN.center_x as u32 {
-            (
-                Direction::RightOrDown,
-                self.cutscene_anchor_x - SCREEN.center_x as u32 + 1,
-            )
+        let x = ((self.dog.x + self.cat.x) >> 1).min(0x117);
+        self.dog.x = x;
+        let (dir, dist) = if x > 0xA0 {
+            (HorizDirection::Rightward, x - 0x9F)
         } else {
-            (
-                Direction::LeftOrUp,
-                (SCREEN.center_x as u32 + 1) - self.cutscene_anchor_x,
-            )
+            (HorizDirection::Leftward, 0xA1 - x)
         };
-
-        self.dog.flag_dir = dir_sign; // DS:1CB8
-        self.startup_hold_flag = true; // DS:1CBF := 1
-        self.dog.overlay_countdown = 0; // DS:1CC1 := 0
-        dist >>= 3;
-        self.dog.random_window_ticks = dist; // DS:1CB9 := DX >> 3
+        self.dog.flag_dir = dir;
+        self.dog.on_screen = true;
+        self.dog.exit_countdown = 0;
+        self.dog.random_window_ticks = dist >> 3;
 
         if self.room == RoomId::SleepingDogsRoom {
-            // Prep & stage plane A (FUN_1723_209B)
+            // CS:2190
             self.cat.restore_background(gc);
-
-            let saved_sign = self.dog.flag_dir;
-            self.dog.flag_dir = Direction::Still; // DS:1CB8 := 0 (temporary)
-
-            self.dog.overlay_sprite_desc = BlockDesc::new(0x0F, 0x04); // DS:1CC4 (to-verify meaning)
-            self.cut_wait_tick = GAMEPLAY.cutscene_wait_ticks; // DS:1CBB (to-verify source)
-
-            let off = compute_offset(self.cutscene_anchor_x, self.cutscene_anchor_y);
-            self.dog.active_rect_offset = off; // DS:1CBD
-
-            self.dog.overlay_commit(gc, self.cut_wait_tick); // FUN_1723_209B
-
-            self.dog.flag_dir = saved_sign; // restore
+            self.dog.flag_dir = HorizDirection::Still;
+            self.dog.first_frame();
+            self.dog.active_rect_offset = compute_offset(self.dog.x, self.dog.y);
+            self.dog.draw(gc); // CS:209B
+            self.dog.flag_dir = dir;
         }
-
-        // Stage plane B and clean background
-        self.dog.overlay_present_from_stage(gc); // FUN_1723_20E1
+        self.dog.restore(gc); // CS:20E1
         self.cat.restore_background(gc);
 
-        // Place cat at edge depending on side
-        self.cat.x = if self.cat.x < SCREEN.center_x as u32 {
-            GAMEPLAY.cutscene_right_off_x
-        } else {
-            0
-        };
-
-        // If we’re in MainOutside (asm checked room == 0), run the initializer
+        self.cat.x = if self.cat.x >= 0xA0 { 0 } else { 0x122 };
         if self.room == RoomId::MainOutside {
-            self.initialize_cat_state_2(gc);
+            self.initialize_cat_state_2(gc); // CS:070D
         }
-        true
     }
 
     /// CS:1657
@@ -2689,7 +2823,148 @@ impl AlleyCat {
 
     fn show_room_banner_and_jingle(&mut self, _gc: &mut CGAEmulator) {}
 
-    fn cupid_room_wipe_intro(&mut self, _gc: &mut CGAEmulator) {}
+    /// CS:1D76 — back in the alley from a room: "OOPS!" fades in to a tune.
+    /// A cat thrown out of the room loses a life and gets one of the
+    /// "OUCH!"-like texts and a sadder tune instead, or, when the dog carried
+    /// it out, the dog's own scene.
+    fn cupid_room_wipe_intro(&mut self, gc: &mut CGAEmulator) {
+        if self.cached_room == RoomId::CupidLoveRoom {
+            // CS:6040 — Cupid's room has its own return (not ported yet).
+            return;
+        }
+        self.start_return_tune(); // CS:57D5
+
+        let mut text = OOPS_TEXT;
+        if self.fishbowl_active_flag {
+            let bx = self.return_text_idx;
+            self.return_text_idx = self.return_text_idx.wrapping_add(2);
+            text = THROWN_OUT_TEXTS.get(usize::from((bx & 6) / 2));
+            if self.max_lives > 0 {
+                self.max_lives -= 1;
+            }
+            if self.dog_threw_cat_out && self.cur_difficulty_level != 0 && self.max_lives >= 1 {
+                self.dog_carries_cat_out(gc); // CS:5BE0
+                self.stop_pc_speaker();
+                return;
+            }
+        }
+
+        // CS:1DC6: fade the text in over 0x1C ticks.
+        let mut mask: u16 = 0x8080;
+        for counter in (1..=0x1Cu8).rev() {
+            // CS:1E17
+            let words: Vec<u16> = ds()
+                .words(usize::from(text), TEXT_WORDS)
+                .iter()
+                .map(|w| w & mask)
+                .collect();
+            memcpy_to_vmem(
+                gc,
+                TEXT_OFFSET,
+                &words,
+                TEXT_DESC.height() as u32,
+                TEXT_DESC.width(),
+            );
+            gc.set_needs_redraw();
+
+            self.wait_next_tick_with_tune();
+
+            mask = if counter <= 0x14 {
+                TEXT_FLICKER.get(usize::from((counter & 6) / 2))
+            } else {
+                let al = ((mask as u8) >> 1) | 0x80;
+                u16::from_le_bytes([al, al])
+            };
+        }
+        self.stop_pc_speaker();
+    }
+
+    /// CS:57D5
+    fn start_return_tune(&mut self) {
+        self.return_tune_idx = 0;
+        self.return_tune_tick = ClockTick::now();
+    }
+
+    /// CS:57E4 — play the next note of the return tune every 2 ticks.
+    fn step_return_tune(&mut self) {
+        if !self.sound_service.player_enabled() {
+            return;
+        }
+        let now = ClockTick::now();
+        if u32::from(now.since(self.return_tune_tick)) < 2 {
+            return;
+        }
+        self.return_tune_tick = now;
+        let i = self.return_tune_idx;
+        self.return_tune_idx += 1;
+        let divisor = if self.fishbowl_active_flag {
+            let d = THROWN_OUT_TUNE.get(i);
+            if d == 0 {
+                self.stop_pc_speaker();
+                return;
+            }
+            d
+        } else {
+            RETURN_TUNE.get(i)
+        };
+        self.sound_service.play_divisor(Divisor(divisor.into()));
+    }
+
+    /// Wait for the next clock tick, keeping the return tune going.
+    fn wait_next_tick_with_tune(&mut self) {
+        let start = ClockTick::now();
+        loop {
+            self.step_return_tune();
+            if ClockTick::now() != start {
+                return;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// CS:5BE0 — the bulldog calls "HERE KITTY KITTY KITTY".
+    fn dog_carries_cat_out(&mut self, gc: &mut CGAEmulator) {
+        let mut tick = ClockTick::now();
+        let mut frame: usize = 0;
+        loop {
+            let bx = frame;
+            frame += 2;
+            let sprite = DOG_OUT_FRAMES.get((bx & 2) / 2);
+            bitblt_blocks(
+                gc,
+                0x0A74,
+                &MemoryReference::from_addr(sprite, BlockDesc::new(0x44, 4)),
+            );
+            loop {
+                self.step_return_tune();
+                let now = ClockTick::now();
+                if u32::from(now.since(tick)) >= 4 {
+                    tick = now;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+            if frame == 4 {
+                bitblt_blocks(
+                    gc,
+                    0x0668,
+                    &MemoryReference::from_addr(0x5F68, BlockDesc::new(0x10, 4)),
+                );
+            }
+            if (8..14).contains(&frame) {
+                let dest = DOG_OUT_KITTY.get((frame - 8) / 2);
+                bitblt_blocks(
+                    gc,
+                    usize::from(dest),
+                    &MemoryReference::from_addr(0x5FE8, BlockDesc::new(0x15, 6)),
+                );
+            }
+            if frame >= 0x10 {
+                break;
+            }
+        }
+        self.stop_pc_speaker();
+    }
 
     // Drawing the updated sprite happens next...
     fn plot_num_lives(&mut self, gc: &mut CGAEmulator) {
@@ -2919,6 +3194,7 @@ impl AlleyCat {
         self.cupid_event_trigger = false;
         self.animation_state_flag = false;
         self.fishbowl_active_flag = false; // DS:0552
+        self.dog_threw_cat_out = false;
         self.fishbowl_dive_flag = false; // DS:0554
         self.pool_cupid_gate_flag = false; // DS:0553
         self.sound_service.set_enabled(false); // u8, DS:127c
