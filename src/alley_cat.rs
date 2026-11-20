@@ -2417,7 +2417,16 @@ impl AlleyCat {
         self.sound_service.sfx_mut().reset();
     }
 
-    fn enter_room_transition(&mut self) {}
+    /// CS:59CB — the thump of the cat dropping back into the alley from a
+    /// window. The original busy-waits its 7 ticks.
+    fn enter_room_transition(&mut self) {
+        self.sound_service.play_thud();
+        let start = ClockTick::now();
+        while u32::from(ClockTick::now().since(start)) < 7 {
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.sound_service.stop_player();
+    }
 
     fn play_impact_chirp(&mut self) {}
 

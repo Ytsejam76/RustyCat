@@ -74,6 +74,12 @@ impl SoundService {
         self.player.play_crackle(duration_secs, pattern);
     }
 
+    /// CS:59CB — start the thump; the caller waits its 7 ticks.
+    #[inline]
+    pub(crate) fn play_thud(&mut self) {
+        self.player.play_thud();
+    }
+
     #[inline]
     pub(crate) fn player_enabled(&self) -> bool {
         self.player.enabled()

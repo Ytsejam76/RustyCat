@@ -140,6 +140,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn thud_starts_silent_then_sounds() {
+        let samples: Vec<f32> = Thud::new(44_100).collect();
+        assert_eq!(
+            samples.len(),
+            (7.0 * TICK_SECS * 44_100.0_f64).ceil() as usize
+        );
+        assert!(samples[..4000].iter().all(|s| *s == 0.0));
+        assert!(samples[5000..].iter().any(|s| s.abs() > 0.1));
+    }
+
+    #[test]
     fn buzz_is_audible_and_finite() {
         for style in [BuzzStyle::Smooth, BuzzStyle::Original] {
             let samples: Vec<f32> = Buzz::new(44_100, 0.5, style).collect();
@@ -220,6 +231,92 @@ impl Iterator for Crackle {
             } else {
                 acc += self.level * rem;
                 self.until_call -= rem;
+                rem = 0.0;
+            }
+        }
+        let x = acc / self.dt;
+        let y = x - self.dc_prev_x + 0.995 * self.dc_prev_y;
+        self.dc_prev_x = x;
+        self.dc_prev_y = y;
+        Some(y as f32)
+    }
+}
+
+/// CS:59CB — the thump of the cat dropping back into the alley.
+///
+/// After 2 silent ticks, the busy loop reads the clock (INT 1Ah) `n / 64`
+/// times (at least once) and then flips the speaker bit at random; `n` grows
+/// by 7 each flip, so the noise thins out and drops. It stops at 7 ticks.
+pub struct Thud {
+    dt: f64,
+    remaining_samples: u32,
+    silent_samples: u32,
+    until_flip: f64,
+    n: u32,
+    rng: u16,
+    level: f64,
+    dc_prev_x: f64,
+    dc_prev_y: f64,
+}
+
+/// Approximate time of one turn of the CS:59EB loop: an INT 1Ah call plus
+/// the LOOP (~200 cycles).
+const THUD_TURN_SECS: f64 = 200.0 / 4_772_727.0;
+const TICK_SECS: f64 = 1.0 / 18.2065;
+
+impl Thud {
+    pub fn new(sample_rate: u32) -> Self {
+        let rate = f64::from(sample_rate);
+        Self {
+            dt: 1.0 / rate,
+            remaining_samples: (7.0 * TICK_SECS * rate).ceil() as u32,
+            silent_samples: (2.0 * TICK_SECS * rate).ceil() as u32,
+            until_flip: THUD_TURN_SECS,
+            n: 0,
+            rng: 0xFA59,
+            level: -AMPLITUDE,
+            dc_prev_x: 0.0,
+            dc_prev_y: 0.0,
+        }
+    }
+
+    /// CS:5A01 — flip the speaker bit, or not, at random (CS:2DFD).
+    fn flip(&mut self) {
+        let t = self.rng;
+        let bit = (((t & 0xFF) ^ (t >> 8)) >> 1) & 1;
+        self.rng = (t >> 1) | (bit << 15);
+        if self.rng & 2 != 0 {
+            self.level = -self.level;
+        }
+        self.n += 7;
+        let turns = (self.n >> 6).max(1);
+        self.until_flip = f64::from(turns) * THUD_TURN_SECS;
+    }
+}
+
+impl Iterator for Thud {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.remaining_samples == 0 {
+            return None;
+        }
+        self.remaining_samples -= 1;
+        if self.silent_samples > 0 {
+            self.silent_samples -= 1;
+            return Some(0.0);
+        }
+
+        let mut rem = self.dt;
+        let mut acc = 0.0;
+        while rem > 0.0 {
+            if self.until_flip <= rem {
+                acc += self.level * self.until_flip;
+                rem -= self.until_flip;
+                self.flip();
+            } else {
+                acc += self.level * rem;
+                self.until_flip -= rem;
                 rem = 0.0;
             }
         }

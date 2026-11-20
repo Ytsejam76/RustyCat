@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use crate::clock_tick::ClockTick;
 use crate::config::{BuzzStyle, Config, SoundBackend};
 use crate::music::{NOTE_END_MARKER, note_divisor};
-use crate::sound::buzz::{Buzz, Crackle};
+use crate::sound::buzz::{Buzz, Crackle, Thud};
 use crate::sound::midi_player::MidiSpeaker;
 use crate::sound::pcspeaker::PcSpeaker;
 use crate::sound_effects::{Divisor, Frequency};
@@ -272,6 +272,17 @@ impl SoundPlayer {
         }
         let wave: Box<dyn Iterator<Item = f32> + Send> =
             Box::new(Crackle::new(self.sample_rate, duration_secs, pattern));
+        if let Ok(mut g) = self.generator.lock() {
+            *g = Some(wave);
+        }
+    }
+
+    /// CS:59CB — the bit-banged thump of the cat dropping into the alley.
+    pub fn play_thud(&mut self) {
+        if !self.enabled {
+            return;
+        }
+        let wave: Box<dyn Iterator<Item = f32> + Send> = Box::new(Thud::new(self.sample_rate));
         if let Ok(mut g) = self.generator.lock() {
             *g = Some(wave);
         }
