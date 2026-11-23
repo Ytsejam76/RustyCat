@@ -104,8 +104,13 @@ pub struct ModernRenderer {
     walked: f32,
     /// How far the leaping cat is tilted, in degrees, nose up positive.
     tilt: f32,
-    /// Since when the cat has been standing still, for the idle cycle.
+    /// Since when the cat has been standing still, and its idle animations.
     standing_since: Option<Instant>,
+    idler: cat::Idler,
+    /// The cat's pose when last drawn, and since when a falling cat that
+    /// didn't jump (it dropped or was knocked off) has been tumbling.
+    last_pose: Option<CatPose>,
+    tumbling_since: Option<Instant>,
     last_drawn: Option<(f32, f32)>,
     /// The way the cat last moved, which it keeps facing when it stops.
     facing_left: bool,
@@ -138,6 +143,9 @@ impl ModernRenderer {
             walked: 0.0,
             tilt: 0.0,
             standing_since: None,
+            idler: cat::Idler::new(1),
+            last_pose: None,
+            tumbling_since: None,
             last_drawn: None,
             facing_left: false,
         }
@@ -251,14 +259,33 @@ impl ModernRenderer {
         }
         let flip = self.facing_left;
 
-        // How long the cat has stood still: after a while it sits to wash.
+        // How long the cat has stood still, for its idle animations; each
+        // stop picks them afresh.
         let standing = if cat.pose == CatPose::Stand {
-            now.duration_since(*self.standing_since.get_or_insert(now))
-                .as_secs_f32()
+            let since = *self.standing_since.get_or_insert_with(|| {
+                self.idler = cat::Idler::new(seed_from_clock());
+                now
+            });
+            now.duration_since(since).as_secs_f32()
         } else {
             self.standing_since = None;
             0.0
         };
+        // A fall that doesn't follow a jump is a tumble.
+        if cat.pose == CatPose::Fall {
+            if self.tumbling_since.is_none()
+                && self.last_pose != Some(CatPose::Jump)
+                && self.last_pose != Some(CatPose::Fall)
+            {
+                self.tumbling_since = Some(now);
+            }
+        } else {
+            self.tumbling_since = None;
+        }
+        self.last_pose = Some(cat.pose);
+        let tumbling = self
+            .tumbling_since
+            .map(|t| now.duration_since(t).as_secs_f32());
 
         let (sx, sy) = (view.x(at.x), view.y(at.y));
         let (pixmap, x, y) = match cat.pose {
@@ -274,7 +301,15 @@ impl ModernRenderer {
                 };
                 self.tilt += (target - self.tilt) * TILT_EASE;
                 let angle = if flip { self.tilt } else { -self.tilt };
-                let art = cat::frame_for(cat, self.stride, standing);
+                let art = cat::frame_for(
+                    cat,
+                    cat::Moment {
+                        stride: self.stride,
+                        standing,
+                        idler: &mut self.idler,
+                        tumbling,
+                    },
+                );
                 let p = rotated(self.art_pixmap(art, flip, view)?, angle)?;
                 let x = sx.round() as i32 - p.width() as i32 / 2;
                 let y = sy.round() as i32 - p.height() as i32 / 2;
@@ -282,7 +317,15 @@ impl ModernRenderer {
             }
             CatPose::Walk | CatPose::Hang | CatPose::Stand => {
                 self.tilt = 0.0;
-                let art = cat::frame_for(cat, self.stride, standing);
+                let art = cat::frame_for(
+                    cat,
+                    cat::Moment {
+                        stride: self.stride,
+                        standing,
+                        idler: &mut self.idler,
+                        tumbling,
+                    },
+                );
                 let p = self.art_pixmap(art, flip, view)?.clone();
                 let x = sx.round() as i32 - p.width() as i32 / 2;
                 let y = match cat.pose {
@@ -312,6 +355,13 @@ impl ModernRenderer {
         }
         self.cache.get(&key)
     }
+}
+
+/// A seed for the idle animations' picks, from the clock.
+fn seed_from_clock() -> u32 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.subsec_nanos())
 }
 
 /// `pixmap` turned `degrees` clockwise about its centre, on a canvas big

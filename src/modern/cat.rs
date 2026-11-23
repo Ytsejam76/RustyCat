@@ -2,9 +2,10 @@
 //!
 //! The walk and run cycles are the rigged cat's, exported from Blender as one
 //! SVG per frame (`assets/modern/cat/cycles/`): the walk is one 32-frame
-//! stride; the run is four 16-frame strides, each a little different; the
-//! idle cycle is six drawn frames of the sitting cat washing. Every frame of a
-//! cycle shares one page, its bottom on the ground.
+//! stride; the run is four 16-frame strides, each a little different. A
+//! stopped cat sits and plays idle animations, one after another: blinking,
+//! washing (six drawn frames) and waving its tail (rigged, 24 frames). Every
+//! frame of a cycle shares one page, its bottom on the ground.
 
 use std::f32::consts::TAU;
 
@@ -139,13 +140,44 @@ const RUN_FRAMES: &[(&str, &str)] = cycle!(
 );
 const IDLE_FRAMES: &[(&str, &str)] =
     cycle!("idle", "cat_idle_cycle", "01", "02", "03", "04", "05", "06",);
+const SIT_TAIL_FRAMES: &[(&str, &str)] = cycle!(
+    "sit_tail",
+    "cat_sit_tail_cycle",
+    "01",
+    "02",
+    "03",
+    "04",
+    "05",
+    "06",
+    "07",
+    "08",
+    "09",
+    "10",
+    "11",
+    "12",
+    "13",
+    "14",
+    "15",
+    "16",
+    "17",
+    "18",
+    "19",
+    "20",
+    "21",
+    "22",
+    "23",
+    "24",
+);
 
-/// Every piece of art, in one list: the poses, the walk, the run, the idle.
-pub(super) static FRAMES: std::sync::LazyLock<Vec<(&str, &str)>> =
-    std::sync::LazyLock::new(|| [POSES, WALK_FRAMES, RUN_FRAMES, IDLE_FRAMES].concat());
+/// Every piece of art, in one list: the poses, the walk, the run, then the
+/// idle animations' frames.
+pub(super) static FRAMES: std::sync::LazyLock<Vec<(&str, &str)>> = std::sync::LazyLock::new(|| {
+    [POSES, WALK_FRAMES, RUN_FRAMES, IDLE_FRAMES, SIT_TAIL_FRAMES].concat()
+});
 
 const JUMP_UP: usize = 1;
 const JUMP_DOWN: usize = 2;
+const TUMBLE: [usize; 2] = [3, 4];
 const SIT: usize = 5;
 const SIT_BLINK: usize = 6;
 const HANG: usize = 7;
@@ -158,27 +190,119 @@ const RUN_CYCLE: usize = 16 * RUN_STRIDES;
 const IDLE: usize = RUN + RUN_CYCLE;
 const IDLE_CYCLE: usize = 6;
 const _: () = assert!(IDLE_FRAMES.len() == IDLE_CYCLE);
+const SIT_TAIL: usize = IDLE + IDLE_CYCLE;
+const SIT_TAIL_CYCLE: usize = 24;
+const _: () = assert!(SIT_TAIL_FRAMES.len() == SIT_TAIL_CYCLE);
 
-/// The washing, as (idle frame, seconds shown), at a steady pace: paw up, to
-/// the mouth, two licks, a wipe over the face, paw back.
-const WASH: &[(usize, f32)] = &[
-    (0, 0.5),
-    (1, 0.35),
-    (2, 0.35),
-    (3, 0.35),
-    (2, 0.35),
-    (3, 0.35),
-    (4, 0.5),
-    (5, 0.4),
-];
-/// How long the cat sits looking about before washing, in seconds, and how
-/// many times it washes before it sits again.
-const SIT_TIME: f32 = 4.5;
-/// While sitting it blinks: when, in seconds after sitting down (once, then
-/// twice quickly), and how long its eyes stay shut.
-const BLINKS: &[f32] = &[1.2, 3.0, 3.3];
-const BLINK: f32 = 0.15;
-const WASHES: usize = 2;
+/// An idle animation: art (an index into `FRAMES`) and seconds shown, from
+/// and back to the sitting cat.
+type Idle = Vec<(usize, f32)>;
+
+/// The idle animations, and how often each is picked (relative weights).
+/// The first is the one a cat starts with when it stops.
+static IDLES: std::sync::LazyLock<Vec<(Idle, u32)>> = std::sync::LazyLock::new(|| {
+    let blink = 0.15;
+    let wash = [
+        (0, 0.5),
+        (1, 0.35),
+        (2, 0.35),
+        (3, 0.35),
+        (2, 0.35),
+        (3, 0.35),
+        (4, 0.5),
+        (5, 0.4),
+    ]
+    .map(|(f, d)| (IDLE + f, d));
+    let tail = (0..SIT_TAIL_CYCLE).map(|f| (SIT_TAIL + f, 1.0 / 12.0));
+    vec![
+        // Sitting, looking about.
+        (vec![(SIT, 2.0)], 2),
+        // A blink.
+        (vec![(SIT, 1.2), (SIT_BLINK, blink), (SIT, 1.0)], 3),
+        // Two quick blinks.
+        (
+            vec![
+                (SIT, 0.8),
+                (SIT_BLINK, blink),
+                (SIT, 0.15),
+                (SIT_BLINK, blink),
+                (SIT, 1.0),
+            ],
+            1,
+        ),
+        // Washing a paw, twice.
+        (
+            wash.iter()
+                .chain(&wash)
+                .copied()
+                .chain([(SIT, 0.5)])
+                .collect(),
+            2,
+        ),
+        // Waving the tail, twice.
+        (tail.clone().chain(tail).chain([(SIT, 0.5)]).collect(), 2),
+    ]
+});
+
+/// Plays idle animations one after another, picked at random, while the cat
+/// stays stopped.
+pub(super) struct Idler {
+    rng: u32,
+    /// The animation playing and when (seconds stopped) it started.
+    playing: usize,
+    started: f32,
+}
+
+impl Idler {
+    /// A cat that has just stopped; `seed` varies the picks.
+    pub(super) fn new(seed: u32) -> Self {
+        Self {
+            rng: seed | 1,
+            playing: 0,
+            started: 0.0,
+        }
+    }
+
+    /// The art `t` seconds after the cat stopped.
+    fn art(&mut self, t: f32) -> usize {
+        loop {
+            let idle = &IDLES[self.playing].0;
+            let mut at = t - self.started;
+            for &(art, d) in idle {
+                if at < d {
+                    return art;
+                }
+                at -= d;
+            }
+            self.started += idle.iter().map(|(_, d)| d).sum::<f32>();
+            self.playing = self.pick();
+        }
+    }
+
+    /// The next animation: weighted at random, never washing or waving twice
+    /// in a row.
+    fn pick(&mut self) -> usize {
+        let total: u32 = IDLES.iter().map(|(_, w)| w).sum();
+        loop {
+            // xorshift
+            self.rng ^= self.rng << 13;
+            self.rng ^= self.rng >> 17;
+            self.rng ^= self.rng << 5;
+            let mut r = self.rng % total;
+            let next = IDLES
+                .iter()
+                .position(|(_, w)| {
+                    let hit = r < *w;
+                    r = r.saturating_sub(*w);
+                    hit
+                })
+                .expect("within the total");
+            if next != self.playing || next < 3 {
+                return next;
+            }
+        }
+    }
+}
 
 /// Pixels covered by one pass through a cycle's frames: one walking stride,
 /// and the run clip's four strides. The game moves the cat much faster than
@@ -195,10 +319,24 @@ pub(super) fn running(cat: CatInfo) -> bool {
     cat.speed >= RUN_SPEED
 }
 
-/// The piece of art for the cat as the game last drew it; `stride` is how
-/// far through its stride a walking cat is, in radians, and `standing` how
-/// long a standing cat has stood, in seconds.
-pub(super) fn frame_for(cat: CatInfo, stride: f32, standing: f32) -> usize {
+/// How long the cat has been in its pose, as the renderer saw it.
+pub(super) struct Moment<'a> {
+    /// How far through its stride a walking cat is, in radians.
+    pub stride: f32,
+    /// How long a standing cat has stood, in seconds, and its idle player.
+    pub standing: f32,
+    pub idler: &'a mut Idler,
+    /// For a falling cat that didn't jump (it dropped or was knocked off):
+    /// how long it has been falling, in seconds.
+    pub tumbling: Option<f32>,
+}
+
+/// The tumbling cat turns over every this many seconds.
+const TUMBLE_TIME: f32 = 0.15;
+
+/// The piece of art for the cat as the game last drew it.
+pub(super) fn frame_for(cat: CatInfo, m: Moment) -> usize {
+    let stride = m.stride;
     match cat.pose {
         CatPose::Walk => {
             let (first, frames) = if running(cat) {
@@ -209,35 +347,33 @@ pub(super) fn frame_for(cat: CatInfo, stride: f32, standing: f32) -> usize {
             first + ((stride / TAU * frames as f32) as usize).min(frames - 1)
         }
         CatPose::Jump => JUMP_UP,
-        CatPose::Fall => JUMP_DOWN,
+        CatPose::Fall => match m.tumbling {
+            Some(t) => TUMBLE[(t / TUMBLE_TIME) as usize % TUMBLE.len()],
+            None => JUMP_DOWN,
+        },
         CatPose::Hang => HANG,
-        // A cat that stops sits down, then washes now and then.
-        CatPose::Stand => idle_art(standing),
+        // A cat that stops sits down and plays idle animations.
+        CatPose::Stand => m.idler.art(m.standing),
     }
-}
-
-/// The art `t` seconds after the cat stopped: it sits a while, washes a few
-/// times, and sits again.
-fn idle_art(t: f32) -> usize {
-    let wash: f32 = WASH.iter().map(|(_, d)| d).sum();
-    let mut t = t % (SIT_TIME + wash * WASHES as f32);
-    if t < SIT_TIME {
-        let blinking = BLINKS.iter().any(|&b| (b..b + BLINK).contains(&t));
-        return if blinking { SIT_BLINK } else { SIT };
-    }
-    t = (t - SIT_TIME) % wash;
-    for &(frame, d) in WASH {
-        if t < d {
-            return IDLE + frame;
-        }
-        t -= d;
-    }
-    SIT
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn walk_frame(cat: CatInfo, stride: f32) -> &'static str {
+        let mut idler = Idler::new(1);
+        FRAMES[frame_for(
+            cat,
+            Moment {
+                stride,
+                standing: 0.0,
+                idler: &mut idler,
+                tumbling: None,
+            },
+        )]
+        .0
+    }
 
     fn cat(pose: CatPose, speed: u32) -> CatInfo {
         CatInfo {
@@ -255,6 +391,9 @@ mod tests {
         assert_eq!(FRAMES[JUMP_DOWN].0, "jump_3");
         assert_eq!(FRAMES[SIT].0, "cat_sitting");
         assert_eq!(FRAMES[SIT_BLINK].0, "cat_sitting_blink");
+        assert_eq!(FRAMES[TUMBLE[0]].0, "fall_1");
+        assert_eq!(FRAMES[TUMBLE[1]].0, "fall_2");
+        assert_eq!(FRAMES[SIT_TAIL].0, "cycles/sit_tail/cat_sit_tail_cycle_01");
         assert_eq!(FRAMES[HANG].0, "hang_1");
         for i in 0..WALK_CYCLE {
             assert_eq!(
@@ -274,41 +413,87 @@ mod tests {
                 format!("cycles/idle/cat_idle_cycle_{:02}", i + 1)
             );
         }
-        assert_eq!(FRAMES.len(), IDLE + IDLE_CYCLE);
+        assert_eq!(FRAMES.len(), SIT_TAIL + SIT_TAIL_CYCLE);
     }
 
     #[test]
     fn stride_picks_the_frame() {
         assert_eq!(
-            FRAMES[frame_for(cat(CatPose::Walk, 2), 0.0, 0.0)].0,
+            walk_frame(cat(CatPose::Walk, 2), 0.0),
             "cycles/walk/cat_walk_cycle_01"
         );
         assert_eq!(
-            FRAMES[frame_for(cat(CatPose::Walk, 4), TAU / 2.0, 0.0)].0,
+            walk_frame(cat(CatPose::Walk, 4), TAU / 2.0),
             "cycles/walk/cat_walk_cycle_17"
         );
         assert_eq!(
-            FRAMES[frame_for(cat(CatPose::Walk, 5), 0.0, 0.0)].0,
+            walk_frame(cat(CatPose::Walk, 5), 0.0),
             "cycles/run/cat_run_cycle_01"
         );
         assert_eq!(
-            FRAMES[frame_for(cat(CatPose::Walk, 6), TAU - 0.001, 0.0)].0,
+            walk_frame(cat(CatPose::Walk, 6), TAU - 0.001),
             "cycles/run/cat_run_cycle_64"
         );
     }
 
     #[test]
-    fn a_stopped_cat_sits_then_washes() {
-        let stand = cat(CatPose::Stand, 2);
-        let at = |t: f32| FRAMES[frame_for(stand, 0.0, t)].0;
-        assert_eq!(at(0.0), "cat_sitting");
-        assert_eq!(at(BLINKS[0] + 0.05), "cat_sitting_blink");
-        assert_eq!(at(BLINKS[0] + BLINK + 0.05), "cat_sitting");
-        assert_eq!(at(SIT_TIME + 0.1), "cycles/idle/cat_idle_cycle_01");
-        // The tongue a little later, then washing again, then sitting again.
-        assert_eq!(at(SIT_TIME + 1.0), "cycles/idle/cat_idle_cycle_03");
-        let wash: f32 = WASH.iter().map(|(_, d)| d).sum();
-        assert_eq!(at(SIT_TIME + wash + 0.1), "cycles/idle/cat_idle_cycle_01");
-        assert_eq!(at(SIT_TIME + 2.0 * wash + 0.1), "cat_sitting");
+    fn a_stopped_cat_sits_then_plays_idle_animations() {
+        let mut idler = Idler::new(7);
+        let mut seen = std::collections::BTreeSet::new();
+        // It starts sitting; over a few minutes every animation comes up.
+        assert_eq!(idler.art(0.0), SIT);
+        let mut t = 0.0;
+        while t < 300.0 {
+            seen.insert(
+                FRAMES[idler.art(t)]
+                    .0
+                    .split('_')
+                    .next()
+                    .unwrap()
+                    .to_string(),
+            );
+            t += 1.0 / 30.0;
+        }
+        for name in ["cat", "cycles/idle/cat", "cycles/sit"] {
+            assert!(
+                seen.iter().any(|s| s.starts_with(name)),
+                "{name} in {seen:?}"
+            );
+        }
+        assert!(seen.contains("cat") && (0..IDLES.len()).all(|i| !IDLES[i].0.is_empty()));
+    }
+
+    #[test]
+    fn every_idle_animation_starts_and_ends_sitting() {
+        for (idle, _) in IDLES.iter() {
+            let (first, last) = (idle[0].0, idle[idle.len() - 1].0);
+            assert!(
+                matches!(first, SIT | IDLE) || first == SIT_TAIL,
+                "starts at {}",
+                FRAMES[first].0
+            );
+            assert_eq!(last, SIT, "ends at {}", FRAMES[last].0);
+        }
+    }
+
+    #[test]
+    fn a_dropped_cat_tumbles_and_a_jumping_one_lands() {
+        let fall = cat(CatPose::Fall, 2);
+        let mut idler = Idler::new(1);
+        let mut at = |tumbling| {
+            FRAMES[frame_for(
+                fall,
+                Moment {
+                    stride: 0.0,
+                    standing: 0.0,
+                    idler: &mut idler,
+                    tumbling,
+                },
+            )]
+            .0
+        };
+        assert_eq!(at(None), "jump_3");
+        assert_eq!(at(Some(0.0)), "fall_1");
+        assert_eq!(at(Some(TUMBLE_TIME + 0.01)), "fall_2");
     }
 }
