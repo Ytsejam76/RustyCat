@@ -9,7 +9,7 @@ history of src/modern/cat.rs): the poses were sized against the old walk,
 then everything grew so the walking cat's body is as long as the original
 sprite's; the run matches the walk's head; the washing cat and the sitting cat
 match the standing and walking cats' ink area; the hanging cat is sized to
-28 game pixels tall. Run once: running it again would scale again.
+32 game pixels tall. Run once: running it again would scale again.
 """
 import re
 from pathlib import Path
@@ -22,7 +22,7 @@ FACTORS = {
     "jump_*.svg": GROW, "fall_*.svg": GROW,
     "stand.svg": GROW * 0.78,
     "cat_sitting.svg": 0.22 * 1.15,
-    "hang_*.svg": 28.0 / 32.5,
+    "hang_*.svg": 32.0 / 32.5,
     "cycles/walk/*.svg": GROW * WALK,
     "cycles/run/*.svg": GROW * WALK * 76.2 / 62.8,
     "cycles/idle/*.svg": GROW * 1.2 * 12.8 / (776.6 * CAT_SCALE),

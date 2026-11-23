@@ -43,6 +43,16 @@ fn shoot(fb: &Framebuffer, renderer: &mut ModernRenderer, dir: &Path, name: &str
         HEIGHT,
     );
 
+    // The screen the modern look draws over: the original without its cat.
+    let mut under = vec![0u8; WIDTH * HEIGHT * 4];
+    convert_cga_to_rgba(&frame.vram[..], &mut under, frame.palette, frame.background);
+    save_ppm(
+        &dir.join(format!("{name}_under.ppm")),
+        &under,
+        WIDTH,
+        HEIGHT,
+    );
+
     let (w, h) = (WIDTH * scale as usize, HEIGHT * scale as usize);
     let mut big = vec![0u8; w * h * 4];
     renderer.render(&frame, &mut big, &View::fit(w as u32, h as u32));
@@ -103,6 +113,18 @@ fn main() {
     shoot(&fb, &mut renderer, &dir, "2_idle_sit", scale);
     sleep(Duration::from_millis(3700));
     shoot(&fb, &mut renderer, &dir, "2_idle_wash", scale);
+    if std::env::var_os("SHOT_BURST").is_some() {
+        for i in 0..30 {
+            sleep(Duration::from_millis(200));
+            shoot(
+                &fb,
+                &mut renderer,
+                &dir,
+                &format!("2_idle_burst{i:02}"),
+                scale,
+            );
+        }
+    }
 
     kb.handle_key_event(KeyCode::ArrowUp, true);
     for i in 0..4 {
