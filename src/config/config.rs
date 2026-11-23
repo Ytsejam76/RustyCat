@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::{env, fs, io, path::PathBuf};
 
-use crate::config::{LoggingConfig, MusicConfig, init_logging};
+use crate::config::{GraphicsConfig, LoggingConfig, MusicConfig, init_logging};
 
 const CONFIG_DIR_NAME: &str = "RustyCat";
 const CONFIG_FILE_NAME: &str = "config.toml";
@@ -16,6 +16,9 @@ pub struct Config {
 
     #[serde(default)]
     pub music: MusicConfig,
+
+    #[serde(default)]
+    pub graphics: GraphicsConfig,
 
     #[serde(default)]
     pub(crate) logging: LoggingConfig,
@@ -35,6 +38,7 @@ impl Default for Config {
             fullscreen: false,
             window_scale: default_window_scale(),
             music: MusicConfig::default(),
+            graphics: GraphicsConfig::default(),
             logging: LoggingConfig::default(),
             game_exe: None,
         }

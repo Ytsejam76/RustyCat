@@ -6,6 +6,7 @@ use bytemuck::{cast_slice, cast_slice_mut};
 use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
+use crate::scene::{CatInfo, CatPatch, Rect, SceneState};
 use crate::screen_metrics::SCREEN;
 
 // --- Geometry & CGA layout ---
@@ -134,6 +135,22 @@ pub struct Framebuffer {
     /// What the window shows: VRAM, palette and background of the last
     /// frame presented, to skip presenting an identical one.
     shown: Mutex<Option<ShownFrame>>,
+    /// Where the cat is, for the modern look.
+    scene: Mutex<SceneState>,
+    /// The window shows the modern look: the game caps the cat's speed.
+    modern_look: AtomicBool,
+    /// The title screen is up: the modern look draws its own backdrop.
+    title: AtomicBool,
+}
+
+/// What the modern look draws from: the screen without the cat, and the cat.
+pub struct ModernFrame {
+    pub vram: Box<[u8; FRAMEBUFFER_SIZE]>,
+    pub palette: u8,
+    pub background: u8,
+    pub cat: Option<(CatInfo, Rect)>,
+    /// The game is on its title screen.
+    pub title: bool,
 }
 
 impl Default for Framebuffer {
@@ -150,6 +167,61 @@ impl Framebuffer {
             current_palette: AtomicU8::new(0),
             background: AtomicU8::new(0),
             shown: Mutex::new(None),
+            scene: Mutex::new(SceneState::default()),
+            modern_look: AtomicBool::new(false),
+            title: AtomicBool::new(false),
+        }
+    }
+
+    /// Set by the window when the look changes.
+    pub fn set_modern_look(&self, modern: bool) {
+        self.modern_look.store(modern, Ordering::Release);
+    }
+
+    pub fn modern_look(&self) -> bool {
+        self.modern_look.load(Ordering::Acquire)
+    }
+
+    /// Set by the game while its title screen is up.
+    pub fn set_title(&self, title: bool) {
+        self.title.store(title, Ordering::Release);
+    }
+
+    fn scene(&self) -> MutexGuard<'_, SceneState> {
+        self.scene.lock().expect("scene mutex poisoned")
+    }
+
+    /// The game drew the cat with this blit.
+    pub fn cat_drawn(&self, patch: CatPatch, info: CatInfo) {
+        self.scene().cat_drawn(patch, info);
+    }
+
+    /// The game put the background back over the cat.
+    pub fn cat_erased(&self) {
+        self.scene().cat_erased();
+    }
+
+    /// Whether the modern look may replace the cat on this screen.
+    pub fn set_cat_replaceable(&self, replaceable: bool) {
+        self.scene().cat_replaceable = replaceable;
+    }
+
+    /// The screen without the cat, and where the cat was. VRAM and the cat's
+    /// blits are read under the same lock the game writes with, so they
+    /// match.
+    pub fn modern_frame(&self) -> ModernFrame {
+        let mut vram = Box::new([0u8; FRAMEBUFFER_SIZE]);
+        let cat = {
+            let g = self.buf.lock().expect("framebuffer mutex poisoned");
+            vram.copy_from_slice(g.as_ref().as_ref());
+            self.scene().remove_cat(&mut vram)
+        };
+        ModernFrame {
+            vram,
+            palette: self.current_palette.load(Ordering::Acquire),
+            background: self.background.load(Ordering::Acquire),
+            cat,
+            title: self.title.load(Ordering::Acquire),
         }
     }
 
@@ -308,6 +380,10 @@ impl CGAEmulator {
     #[inline]
     pub fn framebuffer(&self) -> Arc<Framebuffer> {
         Arc::clone(&self.fb)
+    }
+
+    pub fn framebuffer_ref(&self) -> &Framebuffer {
+        &self.fb
     }
 
     // --- geometry/cursor ---
@@ -559,7 +635,7 @@ impl CGAEmulator {
     }
 }
 
-fn convert_cga_to_rgba(src_cga: &[u8], out_rgba: &mut [u8], palette_idx: u8, background: u8) {
+pub fn convert_cga_to_rgba(src_cga: &[u8], out_rgba: &mut [u8], palette_idx: u8, background: u8) {
     debug_assert_eq!(src_cga.len(), FRAMEBUFFER_SIZE);
     debug_assert!(out_rgba.len() >= WIDTH * HEIGHT * 4);
 

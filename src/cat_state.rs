@@ -6,12 +6,13 @@ use serde::de::Expected;
 use crate::collidable::{Bounds, Collidable};
 
 use crate::blitting::{
-    allocate_slot, blit_cat_slot, global_back_buffer, plot_cat_and_bg, restore_background_slot,
+    allocate_slot, blit_cat_slot, global_back_buffer, plot_the_cat, restore_background_slot,
     save_background_slot,
 };
 use crate::cga::cga_emu::CGAEmulator;
 use crate::random::random_masked;
 use crate::room::RoomId;
+use crate::scene::{CatInfo, CatPose};
 use crate::screen_elements::{CAT_STANDING_SPRITES_A, CAT_STANDING_SPRITES_B};
 use crate::types::{BlockDesc, HorizDirection, MemoryReference, VertDirection};
 
@@ -122,22 +123,28 @@ impl Cat {
         self.back_buffer_desc = BlockDesc::new(12, 2);
 
         let cur_offset = self.cur_offset;
-        plot_cat_and_bg(
+        let info = CatInfo {
+            pose: CatPose::Stand,
+            ..self.modern_info()
+        };
+        plot_the_cat(
             gc,
             cur_offset,
             self.back_buffer.with_desc(sprite.desc()),
             sprite,
+            info,
         );
 
         let idx: usize = random_masked(0x03).into(); // even indices 0..3
         let sprite = CAT_STANDING_SPRITES_B[idx];
 
         // Place at cur_offset + 0xF0; use back_buffer + 12 words (BP=0x0612)
-        plot_cat_and_bg(
+        plot_the_cat(
             gc,
             cur_offset + 0xF0,
             self.back_buffer.with_desc(sprite.desc()).with_offset(12),
             sprite,
+            info,
         );
 
         *no_bg_avail = false; // DS:0583 ← 0
@@ -274,6 +281,30 @@ impl Cat {
         self.standing_phase
     }
 
+    /// The cat's pose and place, for the modern look.
+    pub fn modern_info(&self) -> CatInfo {
+        let pose = if self.dangling == DanglingState::Dangling {
+            CatPose::Hang
+        } else {
+            match self.vert_dir {
+                VertDirection::Upward => CatPose::Jump,
+                VertDirection::Downward => CatPose::Fall,
+                VertDirection::Still if self.horiz_dir != HorizDirection::Still => CatPose::Walk,
+                VertDirection::Still => CatPose::Stand,
+            }
+        };
+        CatInfo {
+            pose,
+            facing_left: match self.horiz_dir {
+                HorizDirection::Still => None,
+                dir => Some(dir == HorizDirection::Leftward),
+            },
+            x: self.x,
+            y: self.y,
+            speed: self.speed,
+        }
+    }
+
     pub fn moving(&self) -> bool {
         self.horiz_dir != HorizDirection::Still || self.vert_dir != VertDirection::Still
     }
@@ -316,6 +347,7 @@ impl Cat {
             self.back_buffer_desc,
             self.cur_offset,
         );
+        gc.framebuffer_ref().cat_erased();
     }
 }
 

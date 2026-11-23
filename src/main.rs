@@ -1,5 +1,7 @@
 use log::{info, trace};
 use pixels::{Pixels, SurfaceTexture};
+use rusty_cat::config::Look;
+use rusty_cat::modern::{ModernRenderer, View};
 use rusty_cat::sprite_display::{SpriteDisplay, redraw_with_custom_bg};
 use rusty_cat::{config, game_data};
 use std::path::PathBuf;
@@ -50,6 +52,15 @@ struct App {
     ctrl_down: bool,
     fullscreen: bool,
     pause_flag: Arc<AtomicBool>,
+
+    look: Look,
+    /// The modern look's renderer, once its art is loaded.
+    modern: Option<ModernRenderer>,
+    /// Loads it in the background, from startup: parsing and rasterising
+    /// the art takes a while, and the window mustn't freeze.
+    modern_loading: Option<std::thread::JoinHandle<ModernRenderer>>,
+    /// Size of the pixel buffer.
+    canvas: (u32, u32),
 }
 
 fn run_game(
@@ -69,8 +80,7 @@ impl App {
         keyboard_handler: KeyboardHandler,
         width: u32,
         height: u32,
-        window_scale: u32,
-        fullscreen: bool,
+        config: &config::Config,
         pause_flag: Arc<AtomicBool>,
     ) -> Self {
         Self {
@@ -82,7 +92,7 @@ impl App {
 
             initial_width: width,
             initial_height: height,
-            window_scale,
+            window_scale: config.window_scale,
 
             game_fb: Arc::clone(&game_fb),
             fb: game_fb,
@@ -90,8 +100,13 @@ impl App {
             pixels: None,
             sprite_display: None,
             ctrl_down: false,
-            fullscreen,
+            fullscreen: config.fullscreen,
             pause_flag,
+
+            look: config.graphics.look,
+            modern: None,
+            modern_loading: None,
+            canvas: (width, height),
         }
     }
 
@@ -179,6 +194,61 @@ impl App {
         }
     }
 
+    /// Start loading the modern look's art for `view`.
+    fn load_modern(&mut self, view: View) {
+        self.modern_loading = Some(std::thread::spawn(move || {
+            let started = Instant::now();
+            let mut renderer = ModernRenderer::new();
+            renderer.prepare(&view);
+            info!("modern look ready in {:?}", started.elapsed());
+            renderer
+        }));
+    }
+
+    /// The modern renderer, if its art has finished loading.
+    fn modern_ready(&mut self) -> bool {
+        if self.modern.is_none()
+            && self
+                .modern_loading
+                .as_ref()
+                .is_some_and(std::thread::JoinHandle::is_finished)
+        {
+            let loader = self.modern_loading.take().expect("checked");
+            self.modern = loader.join().ok();
+        }
+        self.modern.is_some()
+    }
+
+    fn toggle_look(&mut self) {
+        self.look = self.look.toggled();
+        self.game_fb.set_modern_look(self.look == Look::Modern);
+        info!("look: {:?}", self.look);
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    /// Size the pixel buffer for what's about to be drawn; true if it
+    /// changed, so the frame must be drawn in full.
+    fn fit_canvas(&mut self, modern: bool) -> bool {
+        let wanted = match (&self.window, modern) {
+            (Some(window), true) => {
+                let size = window.inner_size();
+                (size.width.max(1), size.height.max(1))
+            }
+            _ => (self.initial_width, self.initial_height),
+        };
+        if wanted == self.canvas {
+            return false;
+        }
+        let pixels = self.pixels.as_mut().expect("pixels not initialized");
+        pixels
+            .resize_buffer(wanted.0, wanted.1)
+            .expect("resize_buffer failed");
+        self.canvas = wanted;
+        true
+    }
+
     fn toggle_fullscreen(&mut self) {
         self.fullscreen = !self.fullscreen;
         if let Some(window) = &self.window {
@@ -199,7 +269,10 @@ impl App {
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none() {
-            self.window = Some(self.init_screen(event_loop));
+            let window = self.init_screen(event_loop);
+            let size = window.inner_size();
+            self.load_modern(View::fit(size.width, size.height));
+            self.window = Some(window);
             info!("window created, entering main loop");
         }
     }
@@ -275,6 +348,11 @@ impl ApplicationHandler for App {
                     return;
                 }
 
+                if state == ElementState::Pressed && key_code == winit::keyboard::KeyCode::F10 {
+                    self.toggle_look();
+                    return;
+                }
+
                 if state == ElementState::Pressed
                     && self.ctrl_down
                     && matches!(
@@ -320,13 +398,23 @@ impl ApplicationHandler for App {
                 let asked = self.fb.needs_redraw();
                 self.fb.clear_needs_redraw();
 
+                // Until its art is loaded, the modern look shows the original.
+                let modern = self.look == Look::Modern
+                    && self.sprite_display.is_none()
+                    && self.modern_ready();
+                let resized = self.fit_canvas(modern);
+                let view = View::fit(self.canvas.0, self.canvas.1);
                 let pixels = self.pixels.as_mut().expect("pixels not initialized");
 
                 if let Some(view) = &self.sprite_display {
                     redraw_with_custom_bg(&self.fb, pixels, view.viewer.mask());
                     let _ = pixels.render();
+                } else if modern {
+                    let renderer = self.modern.as_mut().expect("ready");
+                    renderer.render(&self.fb.modern_frame(), pixels.frame_mut(), &view);
+                    let _ = pixels.render();
                 } else {
-                    self.fb.redraw(pixels, !asked);
+                    self.fb.redraw(pixels, !asked || resized);
                 }
             }
 
@@ -337,6 +425,9 @@ impl ApplicationHandler for App {
                     pixels
                         .resize_surface(size.width, size.height)
                         .expect("resize_surface failed");
+                    if let Some(window) = &self.window {
+                        window.request_redraw();
+                    }
                 }
             }
 
@@ -363,8 +454,14 @@ impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // The game runs on its own thread; check for a new frame about 60
         // times a second and only render when it drew something.
+        // The modern look also draws between the game's frames, while things
+        // glide from one position to the next.
+        let gliding = self.look == Look::Modern
+            && self.sprite_display.is_none()
+            && (self.modern.as_ref().is_some_and(ModernRenderer::animating)
+                || (self.modern.is_none() && self.modern_ready()));
         if let Some(ref window) = self.window
-            && self.fb.needs_redraw()
+            && (self.fb.needs_redraw() || gliding)
         {
             window.request_redraw();
         }
@@ -414,11 +511,11 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         keyboard_handler.clone(),
         gc.width() as u32,
         gc.height() as u32,
-        config.window_scale,
-        config.fullscreen,
+        &config,
         Arc::clone(&pause_flag),
     );
 
+    game_fb.set_modern_look(config.graphics.look == Look::Modern);
     let game_config = config.clone();
     let pause_flag_thread = Arc::clone(&pause_flag);
     let _ = std::thread::spawn(move || {

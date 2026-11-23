@@ -1,6 +1,7 @@
 use crate::cat_state::Cat;
 use crate::cga::cga_emu::*;
 use crate::game_data::ds;
+use crate::scene::{CatInfo, CatPatch};
 use crate::screen_elements::ScreenElement;
 use crate::screen_metrics::SCREEN;
 use crate::sprite_mapping_iter::{SpriteMapping, SpriteMappingIter};
@@ -210,6 +211,28 @@ pub(crate) fn plot_cat_and_bg(
     backbuf: MemoryReference, // BP: cat background save buffer
     sprite: MemoryReference,  // SI: cat sprite data
 ) {
+    plot_and_save(gc, offset, backbuf, sprite, None);
+}
+
+/// [`plot_cat_and_bg`] for the cat itself: also notes the blit for the
+/// modern look, which draws its own cat in its place.
+pub(crate) fn plot_the_cat(
+    gc: &mut CGAEmulator,
+    offset: usize,
+    backbuf: MemoryReference,
+    sprite: MemoryReference,
+    info: CatInfo,
+) {
+    plot_and_save(gc, offset, backbuf, sprite, Some(info));
+}
+
+fn plot_and_save(
+    gc: &mut CGAEmulator,
+    offset: usize,
+    backbuf: MemoryReference,
+    sprite: MemoryReference,
+    cat: Option<CatInfo>,
+) {
     let desc = sprite.desc();
     let block_count = desc.height() as u32;
     let block_size = desc.width(); // in words (visible)
@@ -234,6 +257,7 @@ pub(crate) fn plot_cat_and_bg(
     let background = writable(bank, backbuf, bg_words);
 
     debug!("plot_cat_and_bg: offset={offset:04x}, block_size={block_size}");
+    let start = offset;
 
     if offset & 1 == 0 {
         // Aligned path unchanged: word-based mask blit.
@@ -257,6 +281,9 @@ pub(crate) fn plot_cat_and_bg(
             if offset & PLANE_OFFSET_W == 0 {
                 offset += WORDS_PER_LINE;
             }
+        }
+        if let Some(info) = cat {
+            note_cat(gc, start, block_size, sprite, row_stride, background, info);
         }
     } else {
         // Misaligned path: operate byte-wise to mimic 8088 unaligned word accesses.
@@ -289,8 +316,39 @@ pub(crate) fn plot_cat_and_bg(
             }
             debug_assert_eq!(dest & 1, 1);
         }
+        if let Some(info) = cat {
+            note_cat(gc, start, block_size, sprite, row_stride, background, info);
+        }
     }
     gc.set_needs_redraw();
+}
+
+/// Tell the framebuffer where the cat went. Called with VRAM still locked,
+/// so the window never sees the blit without the note.
+fn note_cat(
+    gc: &CGAEmulator,
+    offset: usize,
+    width_words: usize,
+    sprite: &[u16],
+    row_stride: usize,
+    background: &[u16],
+    info: CatInfo,
+) {
+    let rows = background.len() / width_words.max(1);
+    let mask = (0..rows)
+        .flat_map(|row| &sprite[row * row_stride..row * row_stride + width_words])
+        .copied()
+        .collect();
+    gc.framebuffer_ref().cat_drawn(
+        CatPatch {
+            offset,
+            width_words,
+            rows,
+            saved: background.to_vec(),
+            mask,
+        },
+        info,
+    );
 }
 
 /// CS:1723:2D70 — “blit_cat” using a slot id
@@ -327,7 +385,8 @@ pub(crate) fn save_bg_and_blit(gc: &mut CGAEmulator, cat: &mut Cat, no_bg_avail:
 
     let backbuf = cat.back_buffer.with_desc(cat.back_buffer_desc);
 
-    plot_cat_and_bg(gc, cat.cur_offset, backbuf, cat.sprite);
+    let info = cat.modern_info();
+    plot_the_cat(gc, cat.cur_offset, backbuf, cat.sprite, info);
 }
 
 /// Copy a VRAM window into a registered back buffer slot.

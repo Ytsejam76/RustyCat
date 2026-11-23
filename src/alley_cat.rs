@@ -156,6 +156,10 @@ struct ControlFlags {
 }
 
 #[allow(unused)]
+/// The cat's top speed in the modern look, in pixels per step (the
+/// original's is 8). It walks up to 4 and runs at 5 and 6.
+const MODERN_TOP_SPEED: u32 = 6;
+
 pub struct AlleyCat {
     current_timer_value: u16, // DS:2AE5   scratch
     loop_counter: u16,        // DS:?   main loop counter
@@ -184,7 +188,9 @@ pub struct AlleyCat {
     main_screen_initial_x: u32, // u16, DS:0001 — initial X for main screen
     main_screen_initial_y: u32, // u8, DS:0003 — initial Y for main screen
     room: RoomId,               // u16, DS:0004
-    cached_room: RoomId,        // u16, DS:0006
+    /// The modern look is showing: the cat moves at most MODERN_TOP_SPEED.
+    modern_look: bool,
+    cached_room: RoomId, // u16, DS:0006
     active_room: Box<dyn RoomTrait>,
 
     collision: bool, // u8, DS:055A — becomes 1 on impact (finish_throw_redraw)
@@ -337,6 +343,7 @@ impl AlleyCat {
             sound_service: SoundService::new(config),
 
             frame_update_timer: now, // u16, DS:057D    — BIOS tick snapshot
+            modern_look: false,
             some_animation_frame: 0, // u16, DS:057F    — per-frame cadence value
             delay_timer_cat_anim_frame: 0, // u16, DS:0684    — cat frame delay timer
 
@@ -1555,7 +1562,9 @@ impl AlleyCat {
         self.sound_service.set_player_enabled(true);
         self.sound_service.set_music_sheet(main_melody());
 
+        gc.framebuffer_ref().set_title(true);
         self.main_screen_loop(gc, kb);
+        gc.framebuffer_ref().set_title(false);
     }
 
     fn main_screen_tick(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) {
@@ -2006,6 +2015,10 @@ impl AlleyCat {
     // CS:08e5
     fn execute_animation_step(&mut self, gc: &mut CGAEmulator) {
         let now = ClockTick::now();
+        // The modern look has art for the cat in the alley only, so far.
+        gc.framebuffer_ref()
+            .set_cat_replaceable(self.room == RoomId::MainOutside);
+        self.modern_look = gc.framebuffer_ref().modern_look();
 
         // INT 1Ah tick pacing (08E5..091B)
         if self.frame_update_timer == now {
@@ -2957,8 +2970,18 @@ impl AlleyCat {
             self.cat.set_speed(2); // DS:0572
         }
 
-        // ramp speed up to 8 using vert_accum/4 divider
-        if self.cat.speed() < 8 {
+        // ramp speed up to 8 using vert_accum/4 divider. The original's top
+        // speed comes from its few, byte-aligned frames; the modern look,
+        // with smooth movement, keeps the cat slower.
+        let top = if self.modern_look {
+            MODERN_TOP_SPEED
+        } else {
+            8
+        };
+        if self.cat.speed() > top {
+            self.cat.set_speed(top);
+        }
+        if self.cat.speed() < top {
             self.cat.vert_accum = self.cat.vert_accum.wrapping_sub(1); // DS:0577
 
             if (self.cat.vert_accum & 0b11) == 0 {
