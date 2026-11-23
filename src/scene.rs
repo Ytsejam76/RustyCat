@@ -85,6 +85,37 @@ impl CatPatch {
         }
     }
 
+    /// How much of the blit is still on `vram` as drawn, from 0 to 1.
+    pub fn intact(&self, vram: &[u8]) -> f32 {
+        let words = self.saved.len().max(1);
+        let same = self
+            .word_offsets()
+            .zip(self.saved.iter().zip(&self.mask))
+            .filter(|&(at, (&bg, &mask))| {
+                at + 1 < vram.len() && u16::from_le_bytes([vram[at], vram[at + 1]]) == bg & mask
+            })
+            .count();
+        same as f32 / words as f32
+    }
+
+    /// Take the cat's pixels off `vram`, putting the background back where
+    /// they are still the cat's (black, where the mask cleared them), and
+    /// leaving whatever was drawn over them since.
+    pub fn erase_cat_pixels(&self, vram: &mut [u8]) {
+        for (at, (&bg, &mask)) in self.word_offsets().zip(self.saved.iter().zip(&self.mask)) {
+            if at + 1 >= vram.len() {
+                continue;
+            }
+            let now = u16::from_le_bytes([vram[at], vram[at + 1]]);
+            // Two bits a pixel: the pixels still black (00)...
+            let black = !(now | (now >> 1)) & 0x5555;
+            let black = black | (black << 1);
+            // ...where the cat was drawn.
+            let cat = !mask & black;
+            [vram[at], vram[at + 1]] = ((now & !cat) | (bg & cat)).to_le_bytes();
+        }
+    }
+
     /// The pixels the cat actually covers: the AND mask clears them.
     pub fn visible_rect(&self) -> Option<Rect> {
         let r = self.rect();
@@ -139,6 +170,10 @@ pub struct SceneState {
 /// the oldest are dropped.
 const MAX_PATCHES: usize = 4;
 
+/// The cat's last blit must be at least this much intact for the modern look
+/// to replace it; less means the game has moved on without saying so.
+const MIN_INTACT: f32 = 0.5;
+
 impl SceneState {
     pub fn cat_drawn(&mut self, patch: CatPatch, info: CatInfo) {
         if self.patches.len() == MAX_PATCHES {
@@ -152,19 +187,21 @@ impl SceneState {
         self.patches.clear();
     }
 
-    /// Take the cat off `vram`, if the game says it can be replaced and every
-    /// blit of it is still intact. Returns where it was.
+    /// Take the cat off `vram`, if the game says it can be replaced and its
+    /// last blit is still there (things drawn over part of it, a thrown
+    /// object, a mouse, stay). Returns where it was.
     pub fn remove_cat(&self, vram: &mut [u8; FRAMEBUFFER_SIZE]) -> Option<(CatInfo, Rect)> {
         let info = self.cat?;
-        if !self.cat_replaceable || self.patches.is_empty() {
-            return None;
-        }
-        if !self.patches.iter().all(|p| p.is_on(&vram[..])) {
+        if !self.cat_replaceable || self.patches.last()?.intact(&vram[..]) < MIN_INTACT {
             return None;
         }
         // Newest first: an older blit's background lies under a newer one.
         for patch in self.patches.iter().rev() {
-            patch.erase_from(&mut vram[..]);
+            if patch.is_on(&vram[..]) {
+                patch.erase_from(&mut vram[..]);
+            } else {
+                patch.erase_cat_pixels(&mut vram[..]);
+            }
         }
         let rect = self
             .patches
@@ -245,12 +282,7 @@ mod tests {
         assert_eq!(u16::from_le_bytes([vram[at[1]], vram[at[1] + 1]]), 0xFFFF);
     }
 
-    #[test]
-    fn leaves_a_cat_drawn_over() {
-        let p = patch(0x124);
-        let mut vram = drawn(&p);
-        let first = p.word_offsets().next().unwrap();
-        vram[first] ^= 0x01;
+    fn state_with(p: CatPatch) -> SceneState {
         let mut state = SceneState {
             cat_replaceable: true,
             ..Default::default()
@@ -265,6 +297,35 @@ mod tests {
                 speed: 2,
             },
         );
+        state
+    }
+
+    #[test]
+    fn removes_a_cat_partly_drawn_over_and_keeps_what_covers_it() {
+        let p = patch(0x124);
+        let mut vram = drawn(&p);
+        let at: Vec<usize> = p.word_offsets().collect();
+        // Something drew over the fourth word, all cat (mask 0x0000), with
+        // pixels 11, 01, 00, 11, then four left black.
+        [vram[at[3]], vram[at[3] + 1]] = 0b1101_0011_0000_0000u16.to_le_bytes();
+        let state = state_with(p.clone());
+        assert!(state.remove_cat(&mut vram).is_some());
+        // Elsewhere the background is back.
+        assert_eq!(u16::from_le_bytes([vram[at[1]], vram[at[1] + 1]]), 0xFFFF);
+        // In the overdrawn word, the new pixels stay and the cat's still
+        // black ones get the background (10 each, from 0xAAAA) back.
+        let w = u16::from_le_bytes([vram[at[3]], vram[at[3] + 1]]);
+        assert_eq!(w, 0b11_01_10_11_10_10_10_10);
+    }
+
+    #[test]
+    fn leaves_a_cat_mostly_drawn_over() {
+        let p = patch(0x124);
+        let mut vram = drawn(&p);
+        for at in p.word_offsets().take(4) {
+            vram[at] ^= 0x41;
+        }
+        let state = state_with(p);
         let before = vram.clone();
         assert!(state.remove_cat(&mut vram).is_none());
         assert_eq!(vram, before);

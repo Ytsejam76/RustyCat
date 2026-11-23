@@ -20,7 +20,6 @@ GROW = 18.0 / 14.6
 WALK = 0.78 * 175.5 / 746.0
 FACTORS = {
     "jump_*.svg": GROW, "fall_*.svg": GROW,
-    "stand.svg": GROW * 0.78,
     "cat_sitting.svg": 0.22 * 1.15,
     "hang_*.svg": 32.0 / 32.5,
     "cycles/walk/*.svg": GROW * WALK,

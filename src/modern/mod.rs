@@ -193,10 +193,10 @@ impl ModernRenderer {
             Some((cat, rect)) => {
                 self.draw_cat(out, view, cat, rect, Instant::now());
             }
-            None => {
-                self.motion = None;
-                self.standing_since = None;
-            }
+            // The cat isn't shown (a room without its art, a cutscene): it
+            // starts afresh when it's back. A standing cat keeps its idle
+            // timer, so a frame without it doesn't restart the washing.
+            None => self.motion = None,
         }
     }
 

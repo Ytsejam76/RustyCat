@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum Look {
     /// The original CGA screen.
-    #[default]
     Original,
     /// The original screen with vector art drawn over it.
+    #[default]
     Modern,
 }
 

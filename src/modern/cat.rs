@@ -29,7 +29,7 @@ const POSES: &[(&str, &str)] = art!(
     "fall_1",
     "fall_2",
     "cat_sitting",
-    "stand",
+    "cat_sitting_blink",
     "hang_1",
     "hang_2",
 );
@@ -147,7 +147,7 @@ pub(super) static FRAMES: std::sync::LazyLock<Vec<(&str, &str)>> =
 const JUMP_UP: usize = 1;
 const JUMP_DOWN: usize = 2;
 const SIT: usize = 5;
-const STAND: usize = 6;
+const SIT_BLINK: usize = 6;
 const HANG: usize = 7;
 const WALK: usize = 9;
 const WALK_CYCLE: usize = 32;
@@ -159,28 +159,32 @@ const IDLE: usize = RUN + RUN_CYCLE;
 const IDLE_CYCLE: usize = 6;
 const _: () = assert!(IDLE_FRAMES.len() == IDLE_CYCLE);
 
-/// How long the cat stands before it sits down, in seconds.
-const IDLE_DELAY: f32 = 1.0;
-/// The washing, as (idle frame, seconds shown): paw up, to the mouth, two
-/// licks, a wipe over the face, paw back.
+/// The washing, as (idle frame, seconds shown), at a steady pace: paw up, to
+/// the mouth, two licks, a wipe over the face, paw back.
 const WASH: &[(usize, f32)] = &[
-    (0, 0.8),
-    (1, 0.25),
-    (2, 0.2),
-    (3, 0.2),
-    (2, 0.2),
-    (3, 0.2),
-    (4, 0.4),
-    (5, 0.3),
+    (0, 0.5),
+    (1, 0.35),
+    (2, 0.35),
+    (3, 0.35),
+    (2, 0.35),
+    (3, 0.35),
+    (4, 0.5),
+    (5, 0.4),
 ];
 /// How long the cat sits looking about before washing, in seconds, and how
 /// many times it washes before it sits again.
-const SIT_TIME: f32 = 3.0;
+const SIT_TIME: f32 = 4.5;
+/// While sitting it blinks: when, in seconds after sitting down (once, then
+/// twice quickly), and how long its eyes stay shut.
+const BLINKS: &[f32] = &[1.2, 3.0, 3.3];
+const BLINK: f32 = 0.15;
 const WASHES: usize = 2;
 
 /// Pixels covered by one pass through a cycle's frames: one walking stride,
-/// and the run clip's four strides.
-pub(super) const WALK_STRIDE: f32 = 112.0;
+/// and the run clip's four strides. The game moves the cat much faster than
+/// its legs would carry it, so these set how lively the legs look rather than
+/// matching the ground: the walk is about two-thirds of a stride a second.
+pub(super) const WALK_STRIDE: f32 = 168.0;
 pub(super) const RUN_STRIDE: f32 = 160.0 * RUN_STRIDES as f32;
 
 /// From this speed (pixels per game step; in the modern look the cat speeds
@@ -207,18 +211,19 @@ pub(super) fn frame_for(cat: CatInfo, stride: f32, standing: f32) -> usize {
         CatPose::Jump => JUMP_UP,
         CatPose::Fall => JUMP_DOWN,
         CatPose::Hang => HANG,
-        CatPose::Stand if standing < IDLE_DELAY => STAND,
-        CatPose::Stand => idle_art(standing - IDLE_DELAY),
+        // A cat that stops sits down, then washes now and then.
+        CatPose::Stand => idle_art(standing),
     }
 }
 
-/// The art `t` seconds after the cat sat down: it sits a while, washes a few
+/// The art `t` seconds after the cat stopped: it sits a while, washes a few
 /// times, and sits again.
 fn idle_art(t: f32) -> usize {
     let wash: f32 = WASH.iter().map(|(_, d)| d).sum();
     let mut t = t % (SIT_TIME + wash * WASHES as f32);
     if t < SIT_TIME {
-        return SIT;
+        let blinking = BLINKS.iter().any(|&b| (b..b + BLINK).contains(&t));
+        return if blinking { SIT_BLINK } else { SIT };
     }
     t = (t - SIT_TIME) % wash;
     for &(frame, d) in WASH {
@@ -248,8 +253,8 @@ mod tests {
     fn indices_name_the_right_art() {
         assert_eq!(FRAMES[JUMP_UP].0, "jump_2");
         assert_eq!(FRAMES[JUMP_DOWN].0, "jump_3");
-        assert_eq!(FRAMES[STAND].0, "stand");
         assert_eq!(FRAMES[SIT].0, "cat_sitting");
+        assert_eq!(FRAMES[SIT_BLINK].0, "cat_sitting_blink");
         assert_eq!(FRAMES[HANG].0, "hang_1");
         for i in 0..WALK_CYCLE {
             assert_eq!(
@@ -293,25 +298,17 @@ mod tests {
     }
 
     #[test]
-    fn a_standing_cat_sits_down_then_washes() {
+    fn a_stopped_cat_sits_then_washes() {
         let stand = cat(CatPose::Stand, 2);
         let at = |t: f32| FRAMES[frame_for(stand, 0.0, t)].0;
-        assert_eq!(at(0.5), "stand");
-        assert_eq!(at(IDLE_DELAY + 0.1), "cat_sitting");
-        assert_eq!(
-            at(IDLE_DELAY + SIT_TIME + 0.1),
-            "cycles/idle/cat_idle_cycle_01"
-        );
+        assert_eq!(at(0.0), "cat_sitting");
+        assert_eq!(at(BLINKS[0] + 0.05), "cat_sitting_blink");
+        assert_eq!(at(BLINKS[0] + BLINK + 0.05), "cat_sitting");
+        assert_eq!(at(SIT_TIME + 0.1), "cycles/idle/cat_idle_cycle_01");
         // The tongue a little later, then washing again, then sitting again.
-        assert_eq!(
-            at(IDLE_DELAY + SIT_TIME + 1.1),
-            "cycles/idle/cat_idle_cycle_03"
-        );
+        assert_eq!(at(SIT_TIME + 1.0), "cycles/idle/cat_idle_cycle_03");
         let wash: f32 = WASH.iter().map(|(_, d)| d).sum();
-        assert_eq!(
-            at(IDLE_DELAY + SIT_TIME + wash + 0.1),
-            "cycles/idle/cat_idle_cycle_01"
-        );
-        assert_eq!(at(IDLE_DELAY + SIT_TIME + 2.0 * wash + 0.1), "cat_sitting");
+        assert_eq!(at(SIT_TIME + wash + 0.1), "cycles/idle/cat_idle_cycle_01");
+        assert_eq!(at(SIT_TIME + 2.0 * wash + 0.1), "cat_sitting");
     }
 }

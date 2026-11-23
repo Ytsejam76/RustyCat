@@ -60,6 +60,24 @@ fn shoot(fb: &Framebuffer, renderer: &mut ModernRenderer, dir: &Path, name: &str
     println!("{name}: cat {:?}", frame.cat);
 }
 
+/// How often the modern look finds the cat, polled every 5 ms for `secs`:
+/// a frame without it shows the original sprite.
+fn poll(fb: &Framebuffer, what: &str, secs: f32) {
+    let (mut found, mut lost, mut poses) = (0, 0, std::collections::BTreeMap::new());
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs_f32() < secs {
+        match fb.modern_frame().cat {
+            Some((cat, _)) => {
+                found += 1;
+                *poses.entry(format!("{:?}", cat.pose)).or_insert(0) += 1;
+            }
+            None => lost += 1,
+        }
+        sleep(Duration::from_millis(5));
+    }
+    println!("poll {what}: cat found {found}, lost {lost}, poses {poses:?}");
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let dir = PathBuf::from(args.next().expect("output directory"));
@@ -73,6 +91,8 @@ fn main() {
     let kb = KeyboardHandler::new();
     let mut gc = CGAEmulator::new();
     let fb: Arc<Framebuffer> = gc.framebuffer();
+    // The game caps the cat's speed in the modern look, as the window does.
+    fb.set_modern_look(true);
     let game_kb = kb.clone();
     let mut game_config = config.clone();
     game_config.music.enabled = false;
@@ -113,6 +133,55 @@ fn main() {
     shoot(&fb, &mut renderer, &dir, "2_idle_sit", scale);
     sleep(Duration::from_millis(3700));
     shoot(&fb, &mut renderer, &dir, "2_idle_wash", scale);
+    if std::env::var_os("SHOT_STRIDE").is_some() {
+        // Render at 60 fps while walking; report the leg cycles per second
+        // and the ground covered.
+        let view = View::fit(960, 600);
+        let mut out = vec![0u8; 960 * 600 * 4];
+        kb.handle_key_event(KeyCode::ArrowLeft, true);
+        let (mut turns, mut last, mut x0, mut x1) = (0.0f32, None::<f32>, None, None);
+        let mut walk_time = 0.0f32;
+        let start = std::time::Instant::now();
+        let mut speeds = std::collections::BTreeMap::new();
+        while start.elapsed().as_secs_f32() < 3.0 {
+            let frame = fb.modern_frame();
+            renderer.render(&frame, &mut out, &view);
+            let walking = frame
+                .cat
+                .is_some_and(|(c, _)| c.pose == rusty_cat::scene::CatPose::Walk && c.speed < 5);
+            if let Some((cat, _)) = frame.cat {
+                *speeds.entry(cat.speed).or_insert(0) += 1;
+                if walking {
+                    x0.get_or_insert(cat.x);
+                    x1 = Some(cat.x);
+                }
+            }
+            let s = renderer.stride();
+            if let (Some(l), true) = (last, walking) {
+                let d = (s - l).rem_euclid(std::f32::consts::TAU);
+                turns += d / std::f32::consts::TAU;
+                walk_time += 0.016;
+            }
+            last = Some(s);
+            sleep(Duration::from_millis(16));
+        }
+        kb.handle_key_event(KeyCode::ArrowLeft, false);
+        let t = start.elapsed().as_secs_f32();
+        println!(
+            "stride: walking {walk_time:.2} s of {t:.1}: {:.2} cycles ({:.2}/s); cat x {:?} -> {:?}; speeds {speeds:?}",
+            turns,
+            turns / walk_time.max(0.01),
+            x0,
+            x1
+        );
+    }
+    if std::env::var_os("SHOT_POLL").is_some() {
+        poll(&fb, "standing", 6.0);
+        kb.handle_key_event(KeyCode::ArrowLeft, true);
+        poll(&fb, "walking", 3.0);
+        kb.handle_key_event(KeyCode::ArrowLeft, false);
+        poll(&fb, "stopped", 6.0);
+    }
     if std::env::var_os("SHOT_BURST").is_some() {
         for i in 0..30 {
             sleep(Duration::from_millis(200));
