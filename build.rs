@@ -3,7 +3,10 @@
 use std::env;
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+#[path = "src/ds_image.rs"]
+mod ds_image;
 
 const ICON_W: i32 = 64;
 const ICON_H: i32 = 64;
@@ -13,6 +16,10 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR not set");
+
+    if env::var_os("CARGO_FEATURE_EMBED_GAME_DATA").is_some() {
+        embed_game_data(Path::new(&out_dir));
+    }
     let dest = PathBuf::from(out_dir).join("icon.rs");
 
     let bytes = generate_icon_bytes();
@@ -156,4 +163,28 @@ fn fill_circle(buf: &mut [u8], cx: i32, cy: i32, r: i32, c: [u8; 4]) {
             }
         }
     }
+}
+
+/// `embed-game-data`: extract the data segment from the original `cat.exe`
+/// ($RUSTYCAT_EXE, else the crate root's) into OUT_DIR, for `game_data` to
+/// include. Fails the build if there is no supported `cat.exe`.
+fn embed_game_data(out_dir: &Path) {
+    println!("cargo:rerun-if-changed=src/ds_image.rs");
+    println!("cargo:rerun-if-env-changed=RUSTYCAT_EXE");
+    let exe = match env::var_os("RUSTYCAT_EXE") {
+        Some(p) => PathBuf::from(p),
+        None => PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set"))
+            .join("cat.exe"),
+    };
+    println!("cargo:rerun-if-changed={}", exe.display());
+    let contents = std::fs::read(&exe).unwrap_or_else(|e| {
+        panic!(
+            "the embed-game-data feature needs your own copy of the original cat.exe: \
+             put it in the crate root or set RUSTYCAT_EXE to its path ({}: {e})",
+            exe.display()
+        )
+    });
+    let ds = ds_image::extract(&contents)
+        .unwrap_or_else(|e| panic!("embed-game-data: {}: {e}", exe.display()));
+    std::fs::write(out_dir.join("cat_ds.bin"), ds).expect("failed to write cat_ds.bin");
 }

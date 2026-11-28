@@ -1,5 +1,5 @@
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use bytemuck::{cast_slice, cast_slice_mut};
@@ -141,6 +141,9 @@ pub struct Framebuffer {
     modern_look: AtomicBool,
     /// The title screen is up: the modern look draws its own backdrop.
     title: AtomicBool,
+    /// How many fences the game has built: the modern look shuffles its
+    /// planks anew for each.
+    fence: AtomicU32,
 }
 
 /// What the modern look draws from: the screen without the cat, and the cat.
@@ -151,6 +154,8 @@ pub struct ModernFrame {
     pub cat: Option<(CatInfo, Rect)>,
     /// The game is on its title screen.
     pub title: bool,
+    /// Which fence the game built last (a count): a new one means new planks.
+    pub fence: u32,
 }
 
 impl Default for Framebuffer {
@@ -170,6 +175,7 @@ impl Framebuffer {
             scene: Mutex::new(SceneState::default()),
             modern_look: AtomicBool::new(false),
             title: AtomicBool::new(false),
+            fence: AtomicU32::new(0),
         }
     }
 
@@ -180,6 +186,11 @@ impl Framebuffer {
 
     pub fn modern_look(&self) -> bool {
         self.modern_look.load(Ordering::Acquire)
+    }
+
+    /// Called by the game each time it builds a fence.
+    pub fn new_fence(&self) {
+        self.fence.fetch_add(1, Ordering::AcqRel);
     }
 
     /// Set by the game while its title screen is up.
@@ -222,6 +233,7 @@ impl Framebuffer {
             background: self.background.load(Ordering::Acquire),
             cat,
             title: self.title.load(Ordering::Acquire),
+            fence: self.fence.load(Ordering::Acquire),
         }
     }
 

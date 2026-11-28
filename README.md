@@ -29,6 +29,25 @@ Only the known release of `cat.exe` is accepted: its data segment is checked
 against a hash, and RustyCat exits with an error listing the paths it tried if
 none of them works.
 
+### Embedding the data in your own build
+
+If you'd rather not keep `cat.exe` next to the game, you can build RustyCat
+with the data built in. It is taken at compile time from your own copy:
+
+```sh
+cargo build --release --features embed-game-data
+# or, with cat.exe elsewhere than the crate root:
+RUSTYCAT_EXE=/path/to/cat.exe cargo build --release --features embed-game-data
+```
+
+The build fails if `cat.exe` is missing or not the known release. The binary
+then runs without it; `--exe` or `game_exe` still take precedence when they
+point to an existing file.
+
+**A binary built this way contains the original game's data.** It is for your
+own use only: don't distribute it. Builds without the feature (the default,
+and what CI builds) contain none.
+
 Alley Cat is the property of its respective rights holders. This project is not
 affiliated with or endorsed by them; please don't open issues or pull requests
 containing the original files or data extracted from them.

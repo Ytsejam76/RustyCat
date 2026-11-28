@@ -180,6 +180,8 @@ pub struct ModernRenderer {
     /// Where the cat is in each piece of art, as shares of its page.
     anchors: Vec<Anchor>,
     title: title::Title,
+    /// The fence the game built last, as the title draws it.
+    fence: u32,
     /// The art rasterised for the current view's scale only: every piece is
     /// drawn from its SVG at the size the window shows it.
     cache: HashMap<Key, Pixmap>,
@@ -241,6 +243,7 @@ impl ModernRenderer {
             art,
             anchors,
             title: title::Title::new(),
+            fence: 0,
             cache: HashMap::new(),
             scale_key: 0,
             scale_since: Instant::now(),
@@ -335,7 +338,7 @@ impl ModernRenderer {
                 self.art_pixmap(art, flip, view);
             }
         }
-        self.title.prepare(view);
+        self.title.prepare(view, self.fence);
     }
 
     /// Where the cat was last drawn, in world units, for checking motion.
@@ -368,7 +371,8 @@ impl ModernRenderer {
             frame.background,
         );
         if frame.title {
-            self.title.draw(&frame.vram[..], &self.small, out, view);
+            self.fence = frame.fence;
+            self.title.draw(out, view, frame.fence);
         } else {
             stretch(&self.small, out, view);
         }

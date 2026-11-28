@@ -148,7 +148,13 @@ fn main() {
         tap(&kb, key, 150);
         if std::env::var_os("SHOT_PROMPTS").is_some() {
             sleep(Duration::from_millis(600));
-            shoot(&fb, &mut renderer, &dir, &format!("0_prompt_{key:?}"), scale);
+            shoot(
+                &fb,
+                &mut renderer,
+                &dir,
+                &format!("0_prompt_{key:?}"),
+                scale,
+            );
         }
     }
     sleep(Duration::from_millis(3000));
@@ -204,6 +210,7 @@ fn main() {
                     background: frame.background,
                     cat: None,
                     title: frame.title,
+                    fence: frame.fence,
                 };
                 bare_renderer.render(&bare, &mut under, &view);
                 let mask: Vec<u8> = out

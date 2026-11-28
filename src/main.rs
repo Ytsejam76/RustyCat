@@ -492,7 +492,7 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     let mut exe_paths: Vec<PathBuf> = exe_arg().into_iter().collect();
     exe_paths.extend(config.game_exe.clone());
     match game_data::init_from_candidates(&exe_paths) {
-        Ok(path) => info!("game data loaded from {}", path.display()),
+        Ok(source) => info!("game data loaded from {source}"),
         Err(err) => {
             eprintln!("{err:#}");
             std::process::exit(1);

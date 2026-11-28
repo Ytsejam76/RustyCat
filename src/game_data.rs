@@ -4,20 +4,25 @@
 //! are read at startup from the user's own copy of `cat.exe` and exposed through
 //! [`ds()`], addressed by the same `DS:xxxx` offsets used in the disassembly
 //! (see `MEMORY_MAP.md`).
+//!
+//! Built with the `embed-game-data` feature, the binary carries the data
+//! segment itself, taken from `cat.exe` at compile time by `build.rs`. Such a
+//! binary contains the original data and must not be distributed.
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail};
+use std::fmt;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Size of the data segment image, in bytes.
-pub const DS_SIZE: usize = 0x7130;
+#[path = "ds_image.rs"]
+mod ds_image;
 
-/// DS is loaded 0x10 paragraphs (0x100 bytes) past the start of the load image.
-const DS_IMAGE_OFFSET: usize = 0x100;
+pub use ds_image::DS_SIZE;
 
-/// FNV-1a 64 of the data segment of the supported `cat.exe`.
-const DS_FNV1A64: u64 = 0x55fa_c9b4_9760_244f;
+/// The data segment embedded at compile time (`embed-game-data` feature).
+#[cfg(feature = "embed-game-data")]
+static EMBEDDED_DS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cat_ds.bin"));
 
 /// Conventional file name of the original executable.
 pub const EXE_NAME: &str = "cat.exe";
@@ -37,23 +42,7 @@ pub struct DataSegment {
 impl DataSegment {
     /// Extract and validate the data segment from the contents of `cat.exe`.
     pub fn from_exe(exe: &[u8]) -> Result<Self> {
-        ensure!(exe.len() >= 0x1C && &exe[..2] == b"MZ", "not an MZ executable");
-
-        let header_paragraphs = u16::from_le_bytes([exe[0x08], exe[0x09]]) as usize;
-        let start = header_paragraphs * 16 + DS_IMAGE_OFFSET;
-        let end = start + DS_SIZE;
-        ensure!(
-            exe.len() >= end,
-            "executable too short ({} bytes, need at least {end})",
-            exe.len()
-        );
-
-        let bytes = exe[start..end].to_vec();
-        let hash = fnv1a64(&bytes);
-        if hash != DS_FNV1A64 {
-            bail!("unsupported cat.exe version (data segment hash {hash:#018x})");
-        }
-
+        let bytes = ds_image::extract(exe).map_err(|e| anyhow!(e))?;
         Ok(Self::from_bytes(bytes))
     }
 
@@ -157,6 +146,39 @@ pub fn init(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Where the game data came from.
+#[derive(Debug, Clone)]
+pub enum DataSource {
+    /// Read at startup from this `cat.exe`.
+    File(PathBuf),
+    /// Embedded in the binary at compile time.
+    Embedded,
+}
+
+impl fmt::Display for DataSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DataSource::File(path) => write!(f, "{}", path.display()),
+            DataSource::Embedded => write!(f, "the data embedded in this build"),
+        }
+    }
+}
+
+/// Load the data segment embedded at compile time, if this build has one.
+/// Later calls are no-ops.
+pub fn init_embedded() -> Result<bool> {
+    #[cfg(feature = "embed-game-data")]
+    {
+        if !is_loaded() {
+            ds_image::check(EMBEDDED_DS).map_err(|e| anyhow!("embedded game data: {e}"))?;
+            let _ = DS.set(DataSegment::from_bytes(EMBEDDED_DS.to_vec()));
+        }
+        Ok(true)
+    }
+    #[cfg(not(feature = "embed-game-data"))]
+    Ok(false)
+}
+
 /// Candidate locations for `cat.exe`, in priority order: the explicit path
 /// (CLI or config), `$RUSTYCAT_EXE`, the working directory, and next to the
 /// running binary.
@@ -166,20 +188,31 @@ pub fn candidate_paths(explicit: &[PathBuf]) -> Vec<PathBuf> {
         paths.push(p.into());
     }
     paths.push(PathBuf::from(EXE_NAME));
-    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
     {
         paths.push(dir.join(EXE_NAME));
     }
     paths
 }
 
-/// Try each candidate path in turn and load the first one that exists.
-pub fn init_from_candidates(explicit: &[PathBuf]) -> Result<PathBuf> {
+/// Load the game data: from an explicitly given `cat.exe` (CLI or config) if
+/// it exists, else from the data embedded in this build if it has some, else
+/// from the first candidate path that exists.
+pub fn init_from_candidates(explicit: &[PathBuf]) -> Result<DataSource> {
+    if let Some(path) = explicit.iter().find(|p| p.is_file()) {
+        init(path)?;
+        return Ok(DataSource::File(path.clone()));
+    }
+    if init_embedded()? {
+        return Ok(DataSource::Embedded);
+    }
     let candidates = candidate_paths(explicit);
     for path in &candidates {
         if path.is_file() {
             init(path)?;
-            return Ok(path.clone());
+            return Ok(DataSource::File(path.clone()));
         }
     }
     let tried = candidates
@@ -194,17 +227,12 @@ pub fn init_from_candidates(explicit: &[PathBuf]) -> Result<PathBuf> {
     )
 }
 
-fn fnv1a64(data: &[u8]) -> u64 {
-    data.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
-/// Test helper: load `cat.exe` from the crate root if present.
+/// Test helper: load `cat.exe` from the crate root if present, or the data
+/// embedded in this build.
 #[cfg(test)]
 pub(crate) fn load_for_tests() -> bool {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(EXE_NAME);
-    path.is_file() && init(&path).is_ok()
+    (path.is_file() && init(&path).is_ok()) || init_embedded().unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -222,6 +250,14 @@ mod tests {
     #[test]
     fn rejects_non_mz() {
         assert!(DataSegment::from_exe(&[0u8; 64]).is_err());
+    }
+
+    #[cfg(feature = "embed-game-data")]
+    #[test]
+    fn embedded_data_is_the_supported_release() {
+        assert!(ds_image::check(EMBEDDED_DS).is_ok());
+        assert!(init_embedded().unwrap());
+        assert_eq!(ds().len(), DS_SIZE);
     }
 
     #[test]

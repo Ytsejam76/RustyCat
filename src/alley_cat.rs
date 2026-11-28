@@ -1354,6 +1354,9 @@ impl AlleyCat {
             );
         }
 
+        // A new fence: the modern look deals its planks anew.
+        gc.framebuffer_ref().new_fence();
+
         // Draw the fence
         let fence_words = SCREEN.words_per_line * 32;
         fill_linear_w(gc, SCREEN.mid_plane_0, fence_words, 0x5655);
