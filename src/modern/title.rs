@@ -212,6 +212,17 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "timing only"]
+    fn time_scene() {
+        let mut t = Title::new();
+        for (w, h) in [(960, 600), (1920, 1080), (3840, 2160)] {
+            let start = std::time::Instant::now();
+            t.scene(&View::fit(w, h));
+            eprintln!("title scene at {w}x{h}: {:?}", start.elapsed());
+        }
+    }
+
+    #[test]
     fn the_scene_fills_the_world_height() {
         let mut t = Title::new();
         let view = View::fit(320, 200);

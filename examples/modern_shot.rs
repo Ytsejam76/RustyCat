@@ -104,6 +104,38 @@ fn main() {
     let mut renderer = ModernRenderer::new();
     sleep(Duration::from_millis(2000));
     shoot(&fb, &mut renderer, &dir, "0_title", scale);
+    if std::env::var_os("SHOT_TITLE").is_some() {
+        // The title cat, drawn 30 times a second: how often its gait flips.
+        let view = View::fit(960, 600);
+        let mut out = vec![0u8; 960 * 600 * 4];
+        let (mut flips, mut last, mut frames) = (0, None, 0);
+        let mut trace = Vec::new();
+        let start = std::time::Instant::now();
+        while start.elapsed().as_secs_f32() < 3.0 {
+            renderer.render(&fb.modern_frame(), &mut out, &view);
+            let r = renderer.shown_running();
+            if let (Some((dx, _)), Some((c, _))) = (renderer.cat_drawn_at(), fb.modern_frame().cat)
+            {
+                trace.push((
+                    start.elapsed().as_secs_f32(),
+                    dx,
+                    c.x,
+                    c.speed,
+                    format!("{:?}", c.pose),
+                ));
+            }
+            if last.is_some_and(|l| l != r) {
+                flips += 1;
+            }
+            last = Some(r);
+            frames += 1;
+            sleep(Duration::from_millis(33));
+        }
+        println!("title: {frames} frames, gait flips {flips}");
+        for (t, dx, gx, speed, pose) in trace {
+            println!("trace {t:.3} drawn {dx:.1} game {gx} speed {speed} {pose}");
+        }
+    }
 
     // Title, no joystick, Kid level, go.
     for key in [
@@ -114,6 +146,10 @@ fn main() {
     ] {
         sleep(Duration::from_millis(2500));
         tap(&kb, key, 150);
+        if std::env::var_os("SHOT_PROMPTS").is_some() {
+            sleep(Duration::from_millis(600));
+            shoot(&fb, &mut renderer, &dir, &format!("0_prompt_{key:?}"), scale);
+        }
     }
     sleep(Duration::from_millis(3000));
 
@@ -138,14 +174,55 @@ fn main() {
         // and the ground covered.
         let view = View::fit(960, 600);
         let mut out = vec![0u8; 960 * 600 * 4];
-        kb.handle_key_event(KeyCode::ArrowLeft, true);
+        // SHOT_RIGHT: from the left edge, across to the right (room to run).
+        let key = if std::env::var_os("SHOT_RIGHT").is_some() {
+            kb.handle_key_event(KeyCode::ArrowLeft, true);
+            sleep(Duration::from_millis(4000));
+            kb.handle_key_event(KeyCode::ArrowLeft, false);
+            sleep(Duration::from_millis(1500));
+            KeyCode::ArrowRight
+        } else {
+            KeyCode::ArrowLeft
+        };
+        kb.handle_key_event(key, true);
         let (mut turns, mut last, mut x0, mut x1) = (0.0f32, None::<f32>, None, None);
         let mut walk_time = 0.0f32;
+        let mut saved = 0;
+        let mut bare_renderer = ModernRenderer::new();
+        let mut under = vec![0u8; 960 * 600 * 4];
         let start = std::time::Instant::now();
         let mut speeds = std::collections::BTreeMap::new();
         while start.elapsed().as_secs_f32() < 3.0 {
             let frame = fb.modern_frame();
             renderer.render(&frame, &mut out, &view);
+            if std::env::var_os("SHOT_CATONLY").is_some() && saved < 150 {
+                // The same frame without the cat, from a second renderer (so
+                // the first keeps its motion): the difference is the cat alone.
+                let bare = rusty_cat::cga::cga_emu::ModernFrame {
+                    vram: frame.vram.clone(),
+                    palette: frame.palette,
+                    background: frame.background,
+                    cat: None,
+                    title: frame.title,
+                };
+                bare_renderer.render(&bare, &mut under, &view);
+                let mask: Vec<u8> = out
+                    .chunks_exact(4)
+                    .zip(under.chunks_exact(4))
+                    .flat_map(|(a, b)| {
+                        let v = if a[..3] != b[..3] { 255 } else { 0 };
+                        [v, v, v, 255]
+                    })
+                    .collect();
+                save_ppm(&dir.join(format!("cat_{saved:03}.ppm")), &mask, 960, 600);
+                println!(
+                    "catframe {saved} t {:.3} art {:?} x {:?}",
+                    start.elapsed().as_secs_f32(),
+                    renderer.shown_art(),
+                    renderer.cat_drawn_at().map(|(x, _)| x)
+                );
+                saved += 1;
+            }
             let walking = frame
                 .cat
                 .is_some_and(|(c, _)| c.pose == rusty_cat::scene::CatPose::Walk && c.speed < 5);
@@ -156,6 +233,21 @@ fn main() {
                     x1 = Some(cat.x);
                 }
             }
+            if std::env::var_os("SHOT_FRAMES").is_some() && saved < 90 {
+                save_ppm(&dir.join(format!("seq_{saved:03}.ppm")), &out, 960, 600);
+                saved += 1;
+            }
+            if std::env::var_os("SHOT_FRAMES").is_some() {
+                println!(
+                    "frame {:.2}s x {:?} speed {:?} running {} stride {:.2} art {:?}",
+                    start.elapsed().as_secs_f32(),
+                    renderer.cat_drawn_at().map(|(x, _)| x),
+                    frame.cat.map(|(c, _)| c.speed),
+                    renderer.shown_running(),
+                    renderer.stride(),
+                    renderer.shown_art()
+                );
+            }
             let s = renderer.stride();
             if let (Some(l), true) = (last, walking) {
                 let d = (s - l).rem_euclid(std::f32::consts::TAU);
@@ -165,7 +257,7 @@ fn main() {
             last = Some(s);
             sleep(Duration::from_millis(16));
         }
-        kb.handle_key_event(KeyCode::ArrowLeft, false);
+        kb.handle_key_event(key, false);
         let t = start.elapsed().as_secs_f32();
         println!(
             "stride: walking {walk_time:.2} s of {t:.1}: {:.2} cycles ({:.2}/s); cat x {:?} -> {:?}; speeds {speeds:?}",

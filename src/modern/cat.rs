@@ -304,25 +304,48 @@ impl Idler {
     }
 }
 
-/// Pixels covered by one pass through a cycle's frames: one walking stride,
-/// and the run clip's four strides. The game moves the cat much faster than
-/// its legs would carry it, so these set how lively the legs look rather than
-/// matching the ground: the walk is about two-thirds of a stride a second.
-pub(super) const WALK_STRIDE: f32 = 168.0;
-pub(super) const RUN_STRIDE: f32 = 160.0 * RUN_STRIDES as f32;
+/// World units covered by one pass through a cycle's frames. The walk:
+/// the ground its planted paws cover in the art, 460 drawing units
+/// (each drawn at `WALK_ART_SCALE` user units), so its feet never slide; the
+/// game walks the cat at a pace its legs can carry. The run clip: four
+/// strides, its feet locked to the ground the same way.
+pub(super) const WALK_STRIDE: f32 = 460.0 * WALK_ART_SCALE * super::CAT_SCALE * WALK_LEGS_SLOWER;
+/// The legs cycle this many times slower than the paws' ground would need:
+/// a calmer step for a cat that covers more ground (its feet slide a little).
+/// (Set with the rigged walk's 460-unit stride so the legs keep the cadence
+/// they had with the old 280-unit art: 460 x 2.92 = 280 x 4.8.)
+const WALK_LEGS_SLOWER: f32 = 2.92;
+/// The walk frames' user units per drawing unit (their width over viewBox).
+const WALK_ART_SCALE: f32 = 0.226_231_2;
+pub(super) const RUN_STRIDE: f32 =
+    256.0 * RUN_ART_SCALE * super::CAT_SCALE * RUN_STRIDES as f32 * RUN_LEGS_SLOWER;
+/// The gallop's legs cycle this much slower than its paws' ground would need,
+/// so a faster run doesn't whirl its legs (they slide a little).
+const RUN_LEGS_SLOWER: f32 = 5.2;
+/// The run frames' user units per drawing unit (their width over viewBox);
+/// a gallop stride covers 256 drawing units of ground.
+const RUN_ART_SCALE: f32 = 0.274_503;
 
-/// From this speed (pixels per game step; in the modern look the cat speeds
-/// up from 2 to 6) the cat runs.
-const RUN_SPEED: u32 = 5;
-
-pub(super) fn running(cat: CatInfo) -> bool {
-    cat.speed >= RUN_SPEED
+/// The art placed as one: a cycle's frames, or the sitting cat with its
+/// blink and tail wave, share where the cat stands in them, so it doesn't
+/// shift when the frame changes. Single poses are their own group.
+pub(super) fn group_of(art: usize) -> usize {
+    match art {
+        SIT | SIT_BLINK => usize::MAX,
+        a if a >= SIT_TAIL => usize::MAX,
+        a if a >= IDLE => usize::MAX - 1,
+        a if a >= RUN => usize::MAX - 2,
+        a if a >= WALK => usize::MAX - 3,
+        a => a,
+    }
 }
 
 /// How long the cat has been in its pose, as the renderer saw it.
 pub(super) struct Moment<'a> {
-    /// How far through its stride a walking cat is, in radians.
+    /// How far through its stride a walking cat is, in radians, and whether
+    /// it is shown running.
     pub stride: f32,
+    pub running: bool,
     /// How long a standing cat has stood, in seconds, and its idle player.
     pub standing: f32,
     pub idler: &'a mut Idler,
@@ -339,7 +362,7 @@ pub(super) fn frame_for(cat: CatInfo, m: Moment) -> usize {
     let stride = m.stride;
     match cat.pose {
         CatPose::Walk => {
-            let (first, frames) = if running(cat) {
+            let (first, frames) = if m.running {
                 (RUN, RUN_CYCLE)
             } else {
                 (WALK, WALK_CYCLE)
@@ -367,6 +390,7 @@ mod tests {
             cat,
             Moment {
                 stride,
+                running: cat.running,
                 standing: 0.0,
                 idler: &mut idler,
                 tumbling: None,
@@ -382,6 +406,7 @@ mod tests {
             x: 0,
             y: 0,
             speed,
+            running: speed >= crate::cat_state::MODERN_RUN_SPEED,
         }
     }
 
@@ -485,6 +510,7 @@ mod tests {
                 fall,
                 Moment {
                     stride: 0.0,
+                    running: false,
                     standing: 0.0,
                     idler: &mut idler,
                     tumbling,

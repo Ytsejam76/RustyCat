@@ -39,6 +39,91 @@ const MAX_DIVE: f32 = 40.0;
 /// How quickly the tilt follows the direction of the leap, per frame drawn.
 const TILT_EASE: f32 = 0.3;
 
+/// How long a cat that has just been in the air keeps its airborne art when
+/// the game says it stands (it does, briefly, at the top of a leap).
+const AIR_HOLD: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Where the cat is in a piece of art, as shares of its page (0 to 1 across
+/// and down), so placing it works at any size: the middle of its paws on
+/// the ground, and the middle of its top.
+#[derive(Clone, Copy, Debug, Default)]
+struct Anchor {
+    foot_x: f32,
+    foot_y: f32,
+    top_x: f32,
+    top_y: f32,
+}
+
+/// Each piece's anchor, measured from its ink and shared by its group (see
+/// `cat::group_of`), so a cycle doesn't jitter: across, the average; down,
+/// the group's floor, the lowest any frame reaches (a galloping cat's flight
+/// lifts it off the ground, it doesn't sink it).
+fn anchors_of(art: &[usvg::Tree]) -> Vec<Anchor> {
+    let measured: Vec<Anchor> = art.iter().map(measure).collect();
+    let mut groups: HashMap<usize, (Anchor, f32)> = HashMap::new();
+    for (i, m) in measured.iter().enumerate() {
+        let (sum, n) = groups.entry(cat::group_of(i)).or_default();
+        sum.foot_x += m.foot_x;
+        sum.foot_y = sum.foot_y.max(m.foot_y);
+        sum.top_x += m.top_x;
+        sum.top_y += m.top_y;
+        *n += 1.0;
+    }
+    (0..art.len())
+        .map(|i| {
+            let (sum, n) = groups[&cat::group_of(i)];
+            Anchor {
+                foot_x: sum.foot_x / n,
+                foot_y: sum.foot_y,
+                top_x: sum.top_x / n,
+                top_y: sum.top_y / n,
+            }
+        })
+        .collect()
+}
+
+/// A piece's anchor, from its ink rasterised small: the bottom row with ink
+/// and the middle of the ink just above it; the same at the top.
+fn measure(tree: &usvg::Tree) -> Anchor {
+    let scale = 200.0 / tree.size().width();
+    let Some(p) = rasterise(tree, scale, false) else {
+        return Anchor {
+            foot_x: 0.5,
+            foot_y: 1.0,
+            top_x: 0.5,
+            top_y: 0.0,
+        };
+    };
+    let (w, h) = (p.width() as usize, p.height() as usize);
+    let ink = |x: usize, y: usize| p.data()[(y * w + x) * 4 + 3] > 64;
+    let rows: Vec<usize> = (0..h).filter(|&y| (0..w).any(|x| ink(x, y))).collect();
+    let (Some(&top), Some(&bottom)) = (rows.first(), rows.last()) else {
+        return Anchor {
+            foot_x: 0.5,
+            foot_y: 1.0,
+            top_x: 0.5,
+            top_y: 0.0,
+        };
+    };
+    let band = (h / 25).max(1);
+    let middle = |ys: std::ops::RangeInclusive<usize>| {
+        let xs: Vec<usize> = ys
+            .flat_map(|y| (0..w).filter(move |&x| ink(x, y)))
+            .collect();
+        xs.iter().sum::<usize>() as f32 / xs.len().max(1) as f32
+    };
+    Anchor {
+        foot_x: middle(bottom.saturating_sub(band)..=bottom) / w as f32,
+        foot_y: (bottom + 1) as f32 / h as f32,
+        top_x: middle(top..=(top + band).min(h - 1)) / w as f32,
+        top_y: top as f32 / h as f32,
+    }
+}
+
+/// How long the window must keep a size before all the art is rasterised at
+/// it (dragging a window edge passes through many sizes).
+const RESCALE_SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
+
 /// The world as the window shows it: fitted inside, centred, at whatever
 /// scale fits.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -91,9 +176,20 @@ struct Key {
 }
 
 pub struct ModernRenderer {
-    art: Vec<usvg::Tree>,
+    art: std::sync::Arc<Vec<usvg::Tree>>,
+    /// Where the cat is in each piece of art, as shares of its page.
+    anchors: Vec<Anchor>,
     title: title::Title,
+    /// The art rasterised for the current view's scale only: every piece is
+    /// drawn from its SVG at the size the window shows it.
     cache: HashMap<Key, Pixmap>,
+    /// The scale the cache is for, since when, and whether all the art has
+    /// been rasterised at it yet.
+    scale_key: u32,
+    scale_since: Instant,
+    prepared: bool,
+    /// All the art being rasterised at a new scale, off the window's thread.
+    rescaling: Option<std::thread::JoinHandle<HashMap<Key, Pixmap>>>,
     /// The original screen at its own size.
     small: Vec<u8>,
     /// Where the cat is drawn, between the game's steps.
@@ -107,9 +203,15 @@ pub struct ModernRenderer {
     /// Since when the cat has been standing still, and its idle animations.
     standing_since: Option<Instant>,
     idler: cat::Idler,
+    /// Whether the cat was last shown running.
+    shown_running: bool,
     /// The cat's pose when last drawn, and since when a falling cat that
     /// didn't jump (it dropped or was knocked off) has been tumbling.
     last_pose: Option<CatPose>,
+    /// When the cat was last in the air, and how.
+    airborne: Option<(Instant, CatPose)>,
+    /// The piece of art last drawn.
+    shown: Option<usize>,
     tumbling_since: Option<Instant>,
     last_drawn: Option<(f32, f32)>,
     /// The way the cat last moved, which it keeps facing when it stops.
@@ -131,12 +233,19 @@ impl ModernRenderer {
                 usvg::Tree::from_str(svg, &options)
                     .unwrap_or_else(|e| panic!("cat art {name} doesn't parse: {e}"))
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let anchors = anchors_of(&art);
+        let art = art.into();
         info!("modern look: {} pieces of art loaded", cat::FRAMES.len());
         Self {
             art,
+            anchors,
             title: title::Title::new(),
             cache: HashMap::new(),
+            scale_key: 0,
+            scale_since: Instant::now(),
+            prepared: false,
+            rescaling: None,
             small: vec![0; WIDTH * HEIGHT * 4],
             motion: None,
             stride: 0.0,
@@ -144,7 +253,10 @@ impl ModernRenderer {
             tilt: 0.0,
             standing_since: None,
             idler: cat::Idler::new(1),
+            shown_running: false,
             last_pose: None,
+            airborne: None,
+            shown: None,
             tumbling_since: None,
             last_drawn: None,
             facing_left: false,
@@ -162,9 +274,62 @@ impl ModernRenderer {
                 .is_some_and(|(_, m)| m.moving(Instant::now()))
     }
 
+    /// Keep the art at the window's scale: when it changes, drop the art
+    /// rasterised at the old one; once it has held for a moment (not while a
+    /// window edge is being dragged), rasterise all the art at the new one,
+    /// so drawing doesn't stall on a piece seen for the first time. Until
+    /// then each piece is rasterised when first drawn.
+    fn follow_scale(&mut self, view: &View, now: Instant) {
+        let key = view.key();
+        if key != self.scale_key {
+            self.cache.retain(|k, _| k.scale == key);
+            self.scale_key = key;
+            self.scale_since = now;
+            self.prepared = false;
+        } else if !self.prepared && now.duration_since(self.scale_since) >= RESCALE_SETTLE {
+            // Rasterise the lot in the background: the game keeps drawing,
+            // a piece at a time, meanwhile.
+            self.prepared = true;
+            let (art, units) = (self.art.clone(), CAT_SCALE * view.scale);
+            self.rescaling = Some(std::thread::spawn(move || {
+                let mut all = HashMap::new();
+                for (i, tree) in art.iter().enumerate() {
+                    for flip in [false, true] {
+                        if let Some(p) = rasterise(tree, units, flip) {
+                            all.insert(
+                                Key {
+                                    art: i,
+                                    flip,
+                                    scale: key,
+                                },
+                                p,
+                            );
+                        }
+                    }
+                }
+                all
+            }));
+        }
+        if self
+            .rescaling
+            .as_ref()
+            .is_some_and(std::thread::JoinHandle::is_finished)
+        {
+            let done = self.rescaling.take().expect("checked");
+            if let Ok(all) = done.join() {
+                // Only if the window hasn't changed size again meanwhile.
+                self.cache
+                    .extend(all.into_iter().filter(|(k, _)| k.scale == self.scale_key));
+            }
+        }
+    }
+
     /// Rasterise every piece of art for `view`, so drawing never waits for
     /// it.
     pub fn prepare(&mut self, view: &View) {
+        self.scale_key = view.key();
+        self.cache.retain(|k, _| k.scale == view.key());
+        self.prepared = true;
         for art in 0..cat::FRAMES.len() {
             for flip in [false, true] {
                 self.art_pixmap(art, flip, view);
@@ -178,6 +343,16 @@ impl ModernRenderer {
         self.last_drawn
     }
 
+    /// The name of the piece of art the cat was last drawn with.
+    pub fn shown_art(&self) -> Option<&'static str> {
+        self.shown.map(|a| cat::FRAMES[a].0)
+    }
+
+    /// Whether the cat is shown running (rather than walking).
+    pub fn shown_running(&self) -> bool {
+        self.shown_running
+    }
+
     /// Where in its stride the walking cat is, in radians.
     pub fn stride(&self) -> f32 {
         self.stride
@@ -185,6 +360,7 @@ impl ModernRenderer {
 
     /// Draw `frame` into `out`, the canvas of `view`.
     pub fn render(&mut self, frame: &ModernFrame, out: &mut [u8], view: &View) {
+        self.follow_scale(view, Instant::now());
         convert_cga_to_rgba(
             &frame.vram[..],
             &mut self.small,
@@ -216,6 +392,19 @@ impl ModernRenderer {
         rect: Rect,
         now: Instant,
     ) -> Option<()> {
+        // At the top of a leap the game briefly has the cat standing: it
+        // stays in the air until it has been standing a moment.
+        let cat = match cat.pose {
+            CatPose::Jump | CatPose::Fall => {
+                self.airborne = Some((now, cat.pose));
+                cat
+            }
+            CatPose::Stand => match self.airborne {
+                Some((t, pose)) if now.duration_since(t) < AIR_HOLD => CatInfo { pose, ..cat },
+                _ => cat,
+            },
+            _ => cat,
+        };
         // Across, follow the game's own position, which moves evenly; the
         // original sprites sit at different offsets in their frames, so
         // their pixels wobble. Up and down, the art hangs from the sprite's
@@ -245,7 +434,10 @@ impl ModernRenderer {
 
         // The stride advances with the ground covered, at the length of the
         // gait for the cat's speed.
-        let length = if cat::running(cat) {
+        // Walking or running is the game's call (it also sets the pace).
+        let running = cat.running;
+        self.shown_running = running;
+        let length = if running {
             cat::RUN_STRIDE
         } else {
             cat::WALK_STRIDE
@@ -305,12 +497,14 @@ impl ModernRenderer {
                     cat,
                     cat::Moment {
                         stride: self.stride,
+                        running,
                         standing,
                         idler: &mut self.idler,
                         tumbling,
                     },
                 );
-                let p = rotated(self.art_pixmap(art, flip, view)?, angle)?;
+                // Drawn from its SVG at this angle, not a turned bitmap.
+                let p = rasterise_turned(&self.art[art], CAT_SCALE * view.scale, flip, angle)?;
                 let x = sx.round() as i32 - p.width() as i32 / 2;
                 let y = sy.round() as i32 - p.height() as i32 / 2;
                 (p, x, y)
@@ -321,17 +515,24 @@ impl ModernRenderer {
                     cat,
                     cat::Moment {
                         stride: self.stride,
+                        running,
                         standing,
                         idler: &mut self.idler,
                         tumbling,
                     },
                 );
+                self.shown = Some(art);
                 let p = self.art_pixmap(art, flip, view)?.clone();
-                let x = sx.round() as i32 - p.width() as i32 / 2;
-                let y = match cat.pose {
-                    CatPose::Hang => sy.round() as i32,
-                    _ => sy.round() as i32 - p.height() as i32,
+                // The art's own paws (or, hanging, its top) go on the anchor,
+                // wherever they are on its page and at any size.
+                let a = &self.anchors[art];
+                let (ax, ay) = match cat.pose {
+                    CatPose::Hang => (a.top_x, a.top_y),
+                    _ => (a.foot_x, a.foot_y),
                 };
+                let ax = if flip { 1.0 - ax } else { ax };
+                let x = (sx - ax * p.width() as f32).round() as i32;
+                let y = (sy - ay * p.height() as f32).round() as i32;
                 (p, x, y)
             }
         };
@@ -364,20 +565,24 @@ fn seed_from_clock() -> u32 {
         .map_or(1, |d| d.subsec_nanos())
 }
 
-/// `pixmap` turned `degrees` clockwise about its centre, on a canvas big
-/// enough to hold it.
-fn rotated(pixmap: &Pixmap, degrees: f32) -> Option<Pixmap> {
-    let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
+/// `tree` drawn at `scale`, mirrored if `flip`, and turned `degrees`
+/// clockwise about its centre, on a canvas big enough to hold it: rendered
+/// from the vectors at that angle, so the art stays as sharp as when upright.
+fn rasterise_turned(tree: &usvg::Tree, scale: f32, flip: bool, degrees: f32) -> Option<Pixmap> {
+    let size = tree.size();
+    let (w, h) = (size.width() * scale, size.height() * scale);
     let side = (w * w + h * h).sqrt().ceil() as u32;
-    let mut out = Pixmap::new(side, side)?;
+    let mut out = Pixmap::new(side.max(1), side.max(1))?;
     let c = side as f32 / 2.0;
-    let t = Transform::from_translate(c - w / 2.0, c - h / 2.0)
-        .post_concat(Transform::from_rotate_at(degrees, c, c));
-    let paint = resvg::tiny_skia::PixmapPaint {
-        quality: resvg::tiny_skia::FilterQuality::Bilinear,
-        ..Default::default()
+    let upright = if flip {
+        Transform::from_row(-scale, 0.0, 0.0, scale, w, 0.0)
+    } else {
+        Transform::from_scale(scale, scale)
     };
-    out.draw_pixmap(0, 0, pixmap.as_ref(), &paint, t, None);
+    let t = upright
+        .post_translate(c - w / 2.0, c - h / 2.0)
+        .post_concat(Transform::from_rotate_at(degrees, c, c));
+    resvg::render(tree, t, &mut out.as_mut());
     Some(out)
 }
 
@@ -476,7 +681,53 @@ mod tests {
         eprintln!("parse: {:?}", t.elapsed());
         let t = std::time::Instant::now();
         r.prepare(&View::fit(960, 600));
-        eprintln!("rasterise at x3, both ways: {:?}", t.elapsed());
+        eprintln!("rasterise at 960x600, both ways: {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        r.prepare(&View::fit(1920, 1080));
+        eprintln!("rasterise at 1920x1080, both ways: {:?}", t.elapsed());
+    }
+
+    #[test]
+    fn every_piece_is_anchored_on_its_own_paws() {
+        let r = ModernRenderer::new();
+        for (i, a) in r.anchors.iter().enumerate() {
+            let name = cat::FRAMES[i].0;
+            assert!(
+                (0.0..=1.0).contains(&a.foot_x) && (0.5..=1.0).contains(&a.foot_y),
+                "{name}: {a:?}"
+            );
+            assert!(a.top_y < a.foot_y, "{name}: {a:?}");
+            // A cycle's frames share one anchor.
+            if i > 0 && cat::group_of(i) == cat::group_of(i - 1) {
+                assert_eq!(a.foot_x, r.anchors[i - 1].foot_x, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_art_follows_the_window_size() {
+        let mut r = ModernRenderer::new();
+        let small = View::fit(640, 400);
+        r.prepare(&small);
+        let n = r.cache.len();
+        let w_small = r.cache.values().map(Pixmap::width).max().unwrap();
+        // A bigger window: the old size is dropped, and once the size holds,
+        // every piece is drawn again from its SVG at the new size.
+        let big = View::fit(1920, 1200);
+        let t = Instant::now();
+        r.follow_scale(&big, t);
+        assert!(r.cache.is_empty());
+        r.follow_scale(&big, t + RESCALE_SETTLE);
+        r.rescaling
+            .take()
+            .expect("started")
+            .join()
+            .map(|all| r.cache.extend(all))
+            .unwrap();
+        assert_eq!(r.cache.len(), n);
+        assert!(r.cache.keys().all(|k| k.scale == big.key()));
+        let w_big = r.cache.values().map(Pixmap::width).max().unwrap();
+        assert!(w_big >= w_small * 3 - 2, "{w_small} -> {w_big}");
     }
 
     #[test]

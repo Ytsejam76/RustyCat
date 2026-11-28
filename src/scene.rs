@@ -29,6 +29,9 @@ pub struct CatInfo {
     pub y: u32,
     /// Pixels per step: the cat speeds up from 2 to 8 as it keeps going.
     pub speed: u32,
+    /// Shown running rather than walking (the modern look's gait, decided by
+    /// the game, held against one-step speed wobbles).
+    pub running: bool,
 }
 
 /// One AND-masked blit of the cat: where it went, the background it saved
@@ -275,6 +278,7 @@ mod tests {
             x: 0,
             y: 0,
             speed: 2,
+            running: false,
         };
         state.cat_drawn(p.clone(), info);
         assert!(state.remove_cat(&mut vram).is_some());
@@ -295,6 +299,7 @@ mod tests {
                 x: 0,
                 y: 0,
                 speed: 2,
+                running: false,
             },
         );
         state
