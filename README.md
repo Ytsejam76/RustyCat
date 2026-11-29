@@ -86,6 +86,7 @@ RustyCat adds a few of its own:
 | Key | Action |
 |---|---|
 | Ctrl+Enter | Toggle fullscreen |
+| F10 | Switch between the modern and the classic look |
 | F1–F7 | Jump straight to scene 1–7 (debugging aid) |
 | F8 | Back to the alley |
 | F9 | Sprite viewer (←/→ to change page) |
@@ -107,7 +108,13 @@ backend = "pc_speaker"          # or "midi"
 midi_port = 0                   # midi backend only
 midi_program = 11               # midi backend only
 eel_buzz = "smooth"             # or "original", harsher like the DOS game
+
+[graphics]
+look = "modern"                 # or "classic", the original CGA screen
 ```
+
+The game starts in the look set by `look` (the modern one if it's not set);
+F10 switches between the two at any time.
 
 ## Status
 
