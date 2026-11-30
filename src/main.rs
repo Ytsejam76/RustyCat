@@ -59,6 +59,10 @@ struct App {
     /// Loads it in the background, from startup: parsing and rasterising
     /// the art takes a while, and the window mustn't freeze.
     modern_loading: Option<std::thread::JoinHandle<ModernRenderer>>,
+    /// Set once the game may start: at once in the classic look; in the
+    /// modern one when its art is loaded, so the game opens in it rather
+    /// than showing the classic screen meanwhile.
+    start_game: Arc<AtomicBool>,
     /// Size of the pixel buffer.
     canvas: (u32, u32),
 }
@@ -82,6 +86,7 @@ impl App {
         height: u32,
         config: &config::Config,
         pause_flag: Arc<AtomicBool>,
+        start_game: Arc<AtomicBool>,
     ) -> Self {
         Self {
             window: None,
@@ -106,6 +111,7 @@ impl App {
             look: config.graphics.look,
             modern: None,
             modern_loading: None,
+            start_game,
             canvas: (width, height),
         }
     }
@@ -215,6 +221,8 @@ impl App {
         {
             let loader = self.modern_loading.take().expect("checked");
             self.modern = loader.join().ok();
+            // Even if it failed: the game then shows in the classic look.
+            self.start_game.store(true, Ordering::Release);
         }
         self.modern.is_some()
     }
@@ -272,6 +280,9 @@ impl ApplicationHandler for App {
             let window = self.init_screen(event_loop);
             let size = window.inner_size();
             self.load_modern(View::fit(size.width, size.height));
+            if self.look == Look::Original {
+                self.start_game.store(true, Ordering::Release);
+            }
             self.window = Some(window);
             info!("window created, entering main loop");
         }
@@ -452,14 +463,16 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // Picks up the art when loaded (and so starts the game), whatever
+        // the look by then.
+        let just_loaded = self.modern.is_none() && self.modern_ready();
         // The game runs on its own thread; check for a new frame about 60
         // times a second and only render when it drew something.
         // The modern look also draws between the game's frames, while things
         // glide from one position to the next.
         let gliding = self.look == Look::Modern
             && self.sprite_display.is_none()
-            && (self.modern.as_ref().is_some_and(ModernRenderer::animating)
-                || (self.modern.is_none() && self.modern_ready()));
+            && (just_loaded || self.modern.as_ref().is_some_and(ModernRenderer::animating));
         if let Some(ref window) = self.window
             && (self.fb.needs_redraw() || gliding)
         {
@@ -503,6 +516,7 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     let event_loop = EventLoop::new()?;
     let keyboard_handler = KeyboardHandler::new();
     let pause_flag = Arc::new(AtomicBool::new(false));
+    let start_game = Arc::new(AtomicBool::new(false));
     let mut gc = CGAEmulator::new();
     let game_fb = gc.framebuffer();
 
@@ -513,12 +527,17 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         gc.height() as u32,
         &config,
         Arc::clone(&pause_flag),
+        Arc::clone(&start_game),
     );
 
     game_fb.set_modern_look(config.graphics.look == Look::Modern);
     let game_config = config.clone();
     let pause_flag_thread = Arc::clone(&pause_flag);
     let _ = std::thread::spawn(move || {
+        while !start_game.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        info!("game starting");
         run_game(&mut gc, keyboard_handler, game_config, pause_flag_thread);
         info!("game thread exiting");
     });
