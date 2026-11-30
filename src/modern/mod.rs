@@ -20,6 +20,7 @@ use crate::scene::{CatInfo, CatPose, Rect};
 
 mod cat;
 mod motion;
+mod mouse;
 mod title;
 
 use motion::{Motion, Point};
@@ -180,6 +181,7 @@ pub struct ModernRenderer {
     /// Where the cat is in each piece of art, as shares of its page.
     anchors: Vec<Anchor>,
     title: title::Title,
+    mice: mouse::Mice,
     /// The fence the game built last, as the title draws it.
     fence: u32,
     /// The art rasterised for the current view's scale only: every piece is
@@ -243,6 +245,7 @@ impl ModernRenderer {
             art,
             anchors,
             title: title::Title::new(),
+            mice: mouse::Mice::new(),
             fence: 0,
             cache: HashMap::new(),
             scale_key: 0,
@@ -271,6 +274,7 @@ impl ModernRenderer {
     pub fn animating(&self) -> bool {
         // A standing cat sits down to wash after a while: keep drawing.
         self.standing_since.is_some()
+            || self.mice.animating()
             || self
                 .motion
                 .as_ref()
@@ -339,6 +343,7 @@ impl ModernRenderer {
             }
         }
         self.title.prepare(view, self.fence);
+        self.mice.prepare(view);
     }
 
     /// Where the cat was last drawn, in world units, for checking motion.
@@ -376,6 +381,7 @@ impl ModernRenderer {
         } else {
             stretch(&self.small, out, view);
         }
+        self.mice.draw(out, view, &frame.mice, Instant::now());
 
         match frame.cat {
             Some((cat, rect)) => {

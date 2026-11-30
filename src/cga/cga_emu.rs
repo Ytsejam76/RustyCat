@@ -6,7 +6,7 @@ use bytemuck::{cast_slice, cast_slice_mut};
 use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
-use crate::scene::{CatInfo, CatPatch, Rect, SceneState};
+use crate::scene::{CatInfo, CatPatch, MouseInfo, Rect, SceneState};
 use crate::screen_metrics::SCREEN;
 
 // --- Geometry & CGA layout ---
@@ -152,6 +152,8 @@ pub struct ModernFrame {
     pub palette: u8,
     pub background: u8,
     pub cat: Option<(CatInfo, Rect)>,
+    /// The clothesline mice, where the modern look replaces them.
+    pub mice: Vec<(MouseInfo, Rect)>,
     /// The game is on its title screen.
     pub title: bool,
     /// Which fence the game built last (a count): a new one means new planks.
@@ -188,9 +190,11 @@ impl Framebuffer {
         self.modern_look.load(Ordering::Acquire)
     }
 
-    /// Called by the game each time it builds a fence.
+    /// Called by the game each time it builds a fence (and so draws the
+    /// alley afresh, without mice).
     pub fn new_fence(&self) {
         self.fence.fetch_add(1, Ordering::AcqRel);
+        self.scene().mice_gone();
     }
 
     /// Set by the game while its title screen is up.
@@ -212,26 +216,37 @@ impl Framebuffer {
         self.scene().cat_erased();
     }
 
+    /// The game drew a clothesline mouse with this blit.
+    pub fn mouse_drawn(&self, patch: CatPatch, info: MouseInfo) {
+        self.scene().mouse_drawn(patch, info);
+    }
+
+    /// The game put the background back over a line's mouse.
+    pub fn mouse_erased(&self, line: usize) {
+        self.scene().mouse_erased(line);
+    }
+
     /// Whether the modern look may replace the cat on this screen.
     pub fn set_cat_replaceable(&self, replaceable: bool) {
         self.scene().cat_replaceable = replaceable;
     }
 
-    /// The screen without the cat, and where the cat was. VRAM and the cat's
-    /// blits are read under the same lock the game writes with, so they
-    /// match.
+    /// The screen without the cat and the mice, and where they were. VRAM
+    /// and their blits are read under the same lock the game writes with, so
+    /// they match.
     pub fn modern_frame(&self) -> ModernFrame {
         let mut vram = Box::new([0u8; FRAMEBUFFER_SIZE]);
-        let cat = {
+        let replaced = {
             let g = self.buf.lock().expect("framebuffer mutex poisoned");
             vram.copy_from_slice(g.as_ref().as_ref());
-            self.scene().remove_cat(&mut vram)
+            self.scene().remove(&mut vram)
         };
         ModernFrame {
             vram,
             palette: self.current_palette.load(Ordering::Acquire),
             background: self.background.load(Ordering::Acquire),
-            cat,
+            cat: replaced.cat,
+            mice: replaced.mice,
             title: self.title.load(Ordering::Acquire),
             fence: self.fence.load(Ordering::Acquire),
         }

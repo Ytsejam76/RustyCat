@@ -1,9 +1,10 @@
 //! What the modern look needs to know about the screen beyond its pixels.
 //!
 //! The game keeps drawing into the emulated CGA screen exactly as before.
-//! Alongside, it notes where it drew the cat, the background it saved under
-//! it, and the cat's pose. The modern look uses that to take the original
-//! cat out of the picture and draw its own in the same place.
+//! Alongside, it notes where it drew the cat and the clothesline mice, the
+//! background it saved under them, and what they were doing. The modern look
+//! uses that to take the original sprites out of the picture and draw its
+//! own in the same place.
 
 use crate::cga::cga_emu::{BYTES_PER_LINE, FRAMEBUFFER_SIZE, PLANE_OFFSET};
 
@@ -32,6 +33,16 @@ pub struct CatInfo {
     /// Shown running rather than walking (the modern look's gait, decided by
     /// the game, held against one-step speed wobbles).
     pub running: bool,
+}
+
+/// A clothesline mouse as the game last drew it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MouseInfo {
+    /// Which line it runs on, from the top.
+    pub line: usize,
+    /// Running along the line, rather than stopped facing out.
+    pub moving: bool,
+    pub facing_left: bool,
 }
 
 /// One AND-masked blit of the cat: where it went, the background it saved
@@ -85,6 +96,32 @@ impl CatPatch {
             if at + 1 < vram.len() {
                 [vram[at], vram[at + 1]] = bg.to_le_bytes();
             }
+        }
+    }
+
+    /// How much of what the blit drew (its words the mask touches) is still
+    /// on `vram`, from 0 to 1.
+    pub fn intact_drawn(&self, vram: &[u8]) -> f32 {
+        let (mut drawn, mut same) = (0, 0);
+        for (at, (&bg, &mask)) in self.word_offsets().zip(self.saved.iter().zip(&self.mask)) {
+            if mask == 0xFFFF {
+                continue;
+            }
+            drawn += 1;
+            if at + 1 < vram.len() && u16::from_le_bytes([vram[at], vram[at + 1]]) == bg & mask {
+                same += 1;
+            }
+        }
+        same as f32 / drawn.max(1) as f32
+    }
+
+    /// Take the blit off `vram`: the saved background back if it is all
+    /// still there, else only where its pixels are.
+    fn erase(&self, vram: &mut [u8]) {
+        if self.is_on(vram) {
+            self.erase_from(vram);
+        } else {
+            self.erase_cat_pixels(vram);
         }
     }
 
@@ -163,26 +200,44 @@ impl CatPatch {
 /// Kept by the framebuffer, written by the game thread.
 #[derive(Clone, Debug, Default)]
 pub struct SceneState {
-    /// The modern look only replaces the cat where it knows the poses.
+    /// The modern look only replaces the sprites where it has their art.
     pub cat_replaceable: bool,
     pub cat: Option<CatInfo>,
-    pub patches: Vec<CatPatch>,
+    /// The cat's blits not yet erased, each with when it was drawn (a count
+    /// shared with the mice's).
+    patches: Vec<(u64, CatPatch)>,
+    /// Each clothesline's mouse, if it is on the screen.
+    mice: [Option<(u64, CatPatch, MouseInfo)>; MICE],
+    drawn: u64,
 }
+
+/// The clotheslines, each with its mouse.
+pub const MICE: usize = 3;
 
 /// More blits than this means something drew the cat without erasing it;
 /// the oldest are dropped.
 const MAX_PATCHES: usize = 4;
 
 /// The cat's last blit must be at least this much intact for the modern look
-/// to replace it; less means the game has moved on without saying so.
+/// to replace it; less means the game has moved on without saying so. A
+/// mouse's, likewise.
 const MIN_INTACT: f32 = 0.5;
+
+/// What the modern look replaces on a screen, and where each one was.
+#[derive(Debug, Default)]
+pub struct Replaced {
+    pub cat: Option<(CatInfo, Rect)>,
+    /// Each mouse with its sprite's whole block (its feet on the bottom).
+    pub mice: Vec<(MouseInfo, Rect)>,
+}
 
 impl SceneState {
     pub fn cat_drawn(&mut self, patch: CatPatch, info: CatInfo) {
         if self.patches.len() == MAX_PATCHES {
             self.patches.remove(0);
         }
-        self.patches.push(patch);
+        self.drawn += 1;
+        self.patches.push((self.drawn, patch));
         self.cat = Some(info);
     }
 
@@ -190,26 +245,55 @@ impl SceneState {
         self.patches.clear();
     }
 
-    /// Take the cat off `vram`, if the game says it can be replaced and its
-    /// last blit is still there (things drawn over part of it, a thrown
-    /// object, a mouse, stay). Returns where it was.
-    pub fn remove_cat(&self, vram: &mut [u8; FRAMEBUFFER_SIZE]) -> Option<(CatInfo, Rect)> {
-        let info = self.cat?;
-        if !self.cat_replaceable || self.patches.last()?.intact(&vram[..]) < MIN_INTACT {
-            return None;
+    pub fn mouse_drawn(&mut self, patch: CatPatch, info: MouseInfo) {
+        if let Some(slot) = self.mice.get_mut(info.line) {
+            self.drawn += 1;
+            *slot = Some((self.drawn, patch, info));
         }
+    }
+
+    pub fn mouse_erased(&mut self, line: usize) {
+        if let Some(slot) = self.mice.get_mut(line) {
+            *slot = None;
+        }
+    }
+
+    /// The screen was drawn afresh: no mouse is on it.
+    pub fn mice_gone(&mut self) {
+        self.mice = Default::default();
+    }
+
+    /// Take the cat and the mice off `vram`, where the game says they can be
+    /// replaced and their last blits are still there (things drawn over part
+    /// of them, a thrown object, a mouse, stay). Returns where each was.
+    pub fn remove(&self, vram: &mut [u8; FRAMEBUFFER_SIZE]) -> Replaced {
+        if !self.cat_replaceable {
+            return Replaced::default();
+        }
+        let cat = self.cat.filter(|_| {
+            self.patches
+                .last()
+                .is_some_and(|(_, p)| p.intact(&vram[..]) >= MIN_INTACT)
+        });
+        let mice: Vec<_> = self
+            .mice
+            .iter()
+            .flatten()
+            .filter(|(_, p, _)| p.intact_drawn(&vram[..]) >= MIN_INTACT)
+            .collect();
         // Newest first: an older blit's background lies under a newer one.
-        for patch in self.patches.iter().rev() {
-            if patch.is_on(&vram[..]) {
-                patch.erase_from(&mut vram[..]);
-            } else {
-                patch.erase_cat_pixels(&mut vram[..]);
-            }
+        let mut blits: Vec<(u64, &CatPatch)> = mice.iter().map(|(n, p, _)| (*n, p)).collect();
+        if cat.is_some() {
+            blits.extend(self.patches.iter().map(|(n, p)| (*n, p)));
         }
-        let rect = self
+        blits.sort_by_key(|&(n, _)| std::cmp::Reverse(n));
+        for (_, patch) in blits {
+            patch.erase(&mut vram[..]);
+        }
+        let cat_rect = self
             .patches
             .iter()
-            .filter_map(CatPatch::visible_rect)
+            .filter_map(|(_, p)| p.visible_rect())
             .reduce(|a, b| {
                 let x = a.x.min(b.x);
                 let y = a.y.min(b.y);
@@ -219,8 +303,11 @@ impl SceneState {
                     w: (a.x + a.w).max(b.x + b.w) - x,
                     h: (a.y + a.h).max(b.y + b.h) - y,
                 }
-            })?;
-        Some((info, rect))
+            });
+        Replaced {
+            cat: cat.zip(cat_rect),
+            mice: mice.iter().map(|(_, p, info)| (*info, p.rect())).collect(),
+        }
     }
 }
 
@@ -281,7 +368,7 @@ mod tests {
             running: false,
         };
         state.cat_drawn(p.clone(), info);
-        assert!(state.remove_cat(&mut vram).is_some());
+        assert!(state.remove(&mut vram).cat.is_some());
         let at: Vec<usize> = p.word_offsets().collect();
         assert_eq!(u16::from_le_bytes([vram[at[1]], vram[at[1] + 1]]), 0xFFFF);
     }
@@ -314,7 +401,7 @@ mod tests {
         // pixels 11, 01, 00, 11, then four left black.
         [vram[at[3]], vram[at[3] + 1]] = 0b1101_0011_0000_0000u16.to_le_bytes();
         let state = state_with(p.clone());
-        assert!(state.remove_cat(&mut vram).is_some());
+        assert!(state.remove(&mut vram).cat.is_some());
         // Elsewhere the background is back.
         assert_eq!(u16::from_le_bytes([vram[at[1]], vram[at[1] + 1]]), 0xFFFF);
         // In the overdrawn word, the new pixels stay and the cat's still
@@ -332,7 +419,28 @@ mod tests {
         }
         let state = state_with(p);
         let before = vram.clone();
-        assert!(state.remove_cat(&mut vram).is_none());
+        assert!(state.remove(&mut vram).cat.is_none());
         assert_eq!(vram, before);
+    }
+
+    #[test]
+    fn removes_the_mice_until_the_screen_is_drawn_afresh() {
+        let p = patch(0x124);
+        let mut vram = drawn(&p);
+        let mut state = SceneState {
+            cat_replaceable: true,
+            ..Default::default()
+        };
+        let info = MouseInfo {
+            line: 1,
+            moving: true,
+            facing_left: false,
+        };
+        state.mouse_drawn(p.clone(), info);
+        let replaced = state.remove(&mut vram.clone());
+        assert!(replaced.cat.is_none());
+        assert_eq!(replaced.mice, vec![(info, p.rect())]);
+        state.mice_gone();
+        assert!(state.remove(&mut vram).mice.is_empty());
     }
 }

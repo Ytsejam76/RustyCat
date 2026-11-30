@@ -1,7 +1,7 @@
 use crate::cat_state::Cat;
 use crate::cga::cga_emu::*;
 use crate::game_data::ds;
-use crate::scene::{CatInfo, CatPatch};
+use crate::scene::{CatInfo, CatPatch, MouseInfo};
 use crate::screen_elements::ScreenElement;
 use crate::screen_metrics::SCREEN;
 use crate::sprite_mapping_iter::{SpriteMapping, SpriteMappingIter};
@@ -223,7 +223,26 @@ pub(crate) fn plot_the_cat(
     sprite: MemoryReference,
     info: CatInfo,
 ) {
-    plot_and_save(gc, offset, backbuf, sprite, Some(info));
+    plot_and_save(gc, offset, backbuf, sprite, Some(Noted::Cat(info)));
+}
+
+/// [`plot_cat_and_bg`] for a clothesline mouse: also notes the blit for the
+/// modern look, which draws its own mouse in its place.
+pub(crate) fn plot_the_mouse(
+    gc: &mut CGAEmulator,
+    offset: usize,
+    backbuf: MemoryReference,
+    sprite: MemoryReference,
+    info: MouseInfo,
+) {
+    plot_and_save(gc, offset, backbuf, sprite, Some(Noted::Mouse(info)));
+}
+
+/// What a blit drew, for the modern look.
+#[derive(Clone, Copy)]
+enum Noted {
+    Cat(CatInfo),
+    Mouse(MouseInfo),
 }
 
 fn plot_and_save(
@@ -231,7 +250,7 @@ fn plot_and_save(
     offset: usize,
     backbuf: MemoryReference,
     sprite: MemoryReference,
-    cat: Option<CatInfo>,
+    noted: Option<Noted>,
 ) {
     let desc = sprite.desc();
     let block_count = desc.height() as u32;
@@ -282,8 +301,8 @@ fn plot_and_save(
                 offset += WORDS_PER_LINE;
             }
         }
-        if let Some(info) = cat {
-            note_cat(gc, start, block_size, sprite, row_stride, background, info);
+        if let Some(what) = noted {
+            note(gc, start, block_size, sprite, row_stride, background, what);
         }
     } else {
         // Misaligned path: operate byte-wise to mimic 8088 unaligned word accesses.
@@ -316,39 +335,40 @@ fn plot_and_save(
             }
             debug_assert_eq!(dest & 1, 1);
         }
-        if let Some(info) = cat {
-            note_cat(gc, start, block_size, sprite, row_stride, background, info);
+        if let Some(what) = noted {
+            note(gc, start, block_size, sprite, row_stride, background, what);
         }
     }
     gc.set_needs_redraw();
 }
 
-/// Tell the framebuffer where the cat went. Called with VRAM still locked,
-/// so the window never sees the blit without the note.
-fn note_cat(
+/// Tell the framebuffer where the cat or a mouse went. Called with VRAM
+/// still locked, so the window never sees the blit without the note.
+fn note(
     gc: &CGAEmulator,
     offset: usize,
     width_words: usize,
     sprite: &[u16],
     row_stride: usize,
     background: &[u16],
-    info: CatInfo,
+    what: Noted,
 ) {
     let rows = background.len() / width_words.max(1);
     let mask = (0..rows)
         .flat_map(|row| &sprite[row * row_stride..row * row_stride + width_words])
         .copied()
         .collect();
-    gc.framebuffer_ref().cat_drawn(
-        CatPatch {
-            offset,
-            width_words,
-            rows,
-            saved: background.to_vec(),
-            mask,
-        },
-        info,
-    );
+    let patch = CatPatch {
+        offset,
+        width_words,
+        rows,
+        saved: background.to_vec(),
+        mask,
+    };
+    match what {
+        Noted::Cat(info) => gc.framebuffer_ref().cat_drawn(patch, info),
+        Noted::Mouse(info) => gc.framebuffer_ref().mouse_drawn(patch, info),
+    }
 }
 
 /// CS:1723:2D70 — “blit_cat” using a slot id

@@ -10,6 +10,7 @@ use crate::game_data::{ByteTable, ds};
 use crate::gameplay_metrics::CLOTHESLINE;
 use crate::item::ThrownItem;
 use crate::random::{random, random_masked, random8};
+use crate::scene::MouseInfo;
 use crate::screen_elements::{
     BLURRY_CAT, BLURRY_CAT_DESC, CLOTHES_PATTERN_NARROW, CLOTHES_PATTERN_WIDE,
     CLOTHESLINES_MOUSE_SPRITES, CLOTHESLINES_SCORE_SPRITES, RANDOM_CLOTHES,
@@ -1057,11 +1058,18 @@ impl Clotheslines {
         let back_desc = BlockDesc::new(8, 2);
         line.screen_off = self.last_draw_dest;
 
-        plot_cat_and_bg(
+        // Sprite 0 is the mouse stopped, facing out; 1 and 2 run right, 3
+        // and 4 left.
+        plot_the_mouse(
             gc,
             line.screen_off,
             line.mouse_bg.with_desc(back_desc),
             CLOTHESLINES_MOUSE_SPRITES[sprite_idx],
+            MouseInfo {
+                line: line.idx,
+                moving: sprite_idx != 0,
+                facing_left: sprite_idx > 2,
+            },
         );
     }
 }
@@ -1203,6 +1211,7 @@ impl Clothesline {
     #[inline]
     fn restore_bg(&self, gc: &mut CGAEmulator) {
         bitblt_blocks(gc, self.screen_off, &self.mouse_bg);
+        gc.framebuffer_ref().mouse_erased(self.idx);
     }
 }
 

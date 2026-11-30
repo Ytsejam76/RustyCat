@@ -57,7 +57,7 @@ fn shoot(fb: &Framebuffer, renderer: &mut ModernRenderer, dir: &Path, name: &str
     let mut big = vec![0u8; w * h * 4];
     renderer.render(&frame, &mut big, &View::fit(w as u32, h as u32));
     save_ppm(&dir.join(format!("{name}_modern.ppm")), &big, w, h);
-    println!("{name}: cat {:?}", frame.cat);
+    println!("{name}: cat {:?} mice {:?}", frame.cat, frame.mice);
 }
 
 /// How often the modern look finds the cat, polled every 5 ms for `secs`:
@@ -209,6 +209,7 @@ fn main() {
                     palette: frame.palette,
                     background: frame.background,
                     cat: None,
+                    mice: frame.mice.clone(),
                     title: frame.title,
                     fence: frame.fence,
                 };
