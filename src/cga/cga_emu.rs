@@ -154,6 +154,8 @@ pub struct ModernFrame {
     pub cat: Option<(CatInfo, Rect)>,
     /// The clothesline mice, where the modern look replaces them.
     pub mice: Vec<(MouseInfo, Rect)>,
+    /// The game is in the alley (where the modern look has its art).
+    pub alley: bool,
     /// The game is on its title screen.
     pub title: bool,
     /// Which fence the game built last (a count): a new one means new planks.
@@ -236,10 +238,11 @@ impl Framebuffer {
     /// they match.
     pub fn modern_frame(&self) -> ModernFrame {
         let mut vram = Box::new([0u8; FRAMEBUFFER_SIZE]);
-        let replaced = {
+        let (replaced, alley) = {
             let g = self.buf.lock().expect("framebuffer mutex poisoned");
             vram.copy_from_slice(g.as_ref().as_ref());
-            self.scene().remove(&mut vram)
+            let scene = self.scene();
+            (scene.remove(&mut vram), scene.cat_replaceable)
         };
         ModernFrame {
             vram,
@@ -247,6 +250,7 @@ impl Framebuffer {
             background: self.background.load(Ordering::Acquire),
             cat: replaced.cat,
             mice: replaced.mice,
+            alley,
             title: self.title.load(Ordering::Acquire),
             fence: self.fence.load(Ordering::Acquire),
         }

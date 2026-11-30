@@ -210,6 +210,7 @@ fn main() {
                     background: frame.background,
                     cat: None,
                     mice: frame.mice.clone(),
+                    alley: frame.alley,
                     title: frame.title,
                     fence: frame.fence,
                 };

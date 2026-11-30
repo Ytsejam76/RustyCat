@@ -18,6 +18,7 @@ use resvg::usvg;
 use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, convert_cga_to_rgba};
 use crate::scene::{CatInfo, CatPose, Rect};
 
+mod alley;
 mod cat;
 mod motion;
 mod mouse;
@@ -182,6 +183,7 @@ pub struct ModernRenderer {
     anchors: Vec<Anchor>,
     title: title::Title,
     mice: mouse::Mice,
+    alley: alley::Alley,
     /// The fence the game built last, as the title draws it.
     fence: u32,
     /// The art rasterised for the current view's scale only: every piece is
@@ -246,6 +248,7 @@ impl ModernRenderer {
             anchors,
             title: title::Title::new(),
             mice: mouse::Mice::new(),
+            alley: alley::Alley::new(),
             fence: 0,
             cache: HashMap::new(),
             scale_key: 0,
@@ -344,6 +347,7 @@ impl ModernRenderer {
         }
         self.title.prepare(view, self.fence);
         self.mice.prepare(view);
+        self.alley.prepare(view);
     }
 
     /// Where the cat was last drawn, in world units, for checking motion.
@@ -378,7 +382,7 @@ impl ModernRenderer {
         if frame.title {
             self.fence = frame.fence;
             self.title.draw(out, view, frame.fence);
-        } else {
+        } else if !(frame.alley && self.alley.draw(out, view, &frame.vram[..], &self.small)) {
             stretch(&self.small, out, view);
         }
         self.mice.draw(out, view, &frame.mice, Instant::now());
