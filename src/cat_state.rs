@@ -19,11 +19,9 @@ use crate::types::{BlockDesc, HorizDirection, MemoryReference, VertDirection};
 pub(crate) const CAT_Y_THRES: u32 = 0x60;
 pub(crate) const BACK_BUFFER_BLOCKS: usize = 0xb;
 pub(crate) const BACK_BUFFER_BSIZE: usize = 3;
-/// From this speed (pixels per step) the cat runs, in the modern look.
-pub const MODERN_RUN_SPEED: u32 = 5;
-/// Steps the speed must ask for the other gait before the modern look changes
-/// (about two seconds of moving at running speed before the cat gallops).
-const MODERN_GAIT_HOLD: u32 = 70;
+/// At this speed (pixels per step), the top of the original's speed-up, the
+/// cat gallops in the modern look: about a second after it sets off.
+pub const MODERN_RUN_SPEED: u32 = 8;
 
 pub(crate) const CAT_BACK_BUFFER_DESC: BlockDesc = BlockDesc::new(14, 3);
 pub(crate) const CLOTHES_LINE_BLOCK_SRC_OFFSETS: [usize; 3] = [0x3BE, 0x641, 0xDBE]; // DS:0x0517 (u16[])
@@ -76,10 +74,8 @@ pub(crate) struct Cat {
     pub vert_step: u8,  // DS:577   u8,
 
     speed: u32, // DS:0572  u16, step size in pixels, usually 1
-    /// The modern look's gait: running or walking, and for how many steps the
-    /// speed has asked for the other one.
+    /// The modern look's gait: running or walking.
     modern_running: bool,
-    gait_steps: u32,
 
     pub back_buffer_desc: BlockDesc, // DS:0561, u16, background buffer count length
     pub back_buffer: MemoryReference,
@@ -96,7 +92,6 @@ impl Default for Cat {
             d_vert_dir: VertDirection::Still,
             speed: 1, // Default step size
             modern_running: false,
-            gait_steps: 0,
             cur_offset: 0,
             next_offset: 0,
             dangling: DanglingState::Normal,
@@ -318,24 +313,14 @@ impl Cat {
         }
     }
 
-    /// The modern look's gait after a step on the ground: it changes only
-    /// once the speed has asked for the other gait for `MODERN_GAIT_HOLD`
-    /// steps in a row (the title screen sets 4 every step and the speed-up
-    /// bumps it to 5 now and then). A stopped cat walks.
+    /// The modern look's gait after a step on the ground: a gallop at top
+    /// speed. The speed only climbs while the cat keeps going and drops back
+    /// to 2 when it turns (on this step, after the gait is picked) or stops,
+    /// so the gait needs no smoothing.
     pub fn update_modern_gait(&mut self) {
-        let wants = self.speed >= MODERN_RUN_SPEED;
-        if self.horiz_dir == HorizDirection::Still {
-            self.modern_running = false;
-            self.gait_steps = 0;
-        } else if wants == self.modern_running {
-            self.gait_steps = 0;
-        } else {
-            self.gait_steps += 1;
-            if self.gait_steps >= MODERN_GAIT_HOLD {
-                self.modern_running = wants;
-                self.gait_steps = 0;
-            }
-        }
+        self.modern_running = self.horiz_dir != HorizDirection::Still
+            && self.horiz_dir == self.d_horiz_dir
+            && self.speed >= MODERN_RUN_SPEED;
     }
 
     pub fn modern_running(&self) -> bool {

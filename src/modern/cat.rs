@@ -448,15 +448,15 @@ mod tests {
             "cycles/walk/cat_walk_cycle_01"
         );
         assert_eq!(
-            walk_frame(cat(CatPose::Walk, 4), TAU / 2.0),
+            walk_frame(cat(CatPose::Walk, 7), TAU / 2.0),
             "cycles/walk/cat_walk_cycle_17"
         );
         assert_eq!(
-            walk_frame(cat(CatPose::Walk, 5), 0.0),
+            walk_frame(cat(CatPose::Walk, 8), 0.0),
             "cycles/run/cat_run_cycle_01"
         );
         assert_eq!(
-            walk_frame(cat(CatPose::Walk, 6), TAU - 0.001),
+            walk_frame(cat(CatPose::Walk, 8), TAU - 0.001),
             "cycles/run/cat_run_cycle_64"
         );
     }

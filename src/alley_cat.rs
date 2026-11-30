@@ -155,20 +155,6 @@ struct ControlFlags {
     exit_requested: bool, // This was not present. Added to handle CRTL-Y
 }
 
-#[allow(unused)]
-/// The cat's top speed in the modern look, in pixels per step (the
-/// original's is 8). It walks up to 4 and runs at 5 and 6.
-const MODERN_TOP_SPEED: u32 = 6;
-/// In the modern look a cat on the ground covers this share of its speed
-/// each step (the rest carries over): walking, slowly enough that its legs
-/// carry it at a cat's walking cadence without sliding; running, a little
-/// less than the original. Jumps and falls keep the original's distances.
-const MODERN_WALK_PACE: f32 = 0.42;
-/// A walking cat moves at most as fast as at this speed, however far the
-/// game's speed-up has gone before it breaks into a run.
-const MODERN_WALK_TOP: u32 = 4;
-const MODERN_RUN_PACE: f32 = 0.6;
-
 pub struct AlleyCat {
     current_timer_value: u16, // DS:2AE5   scratch
     loop_counter: u16,        // DS:?   main loop counter
@@ -197,11 +183,7 @@ pub struct AlleyCat {
     main_screen_initial_x: u32, // u16, DS:0001 — initial X for main screen
     main_screen_initial_y: u32, // u8, DS:0003 — initial Y for main screen
     room: RoomId,               // u16, DS:0004
-    /// The modern look is showing: the cat moves at most MODERN_TOP_SPEED.
-    modern_look: bool,
-    /// The part of a pixel the walking cat is owed, in the modern look.
-    modern_walk_carry: f32,
-    cached_room: RoomId, // u16, DS:0006
+    cached_room: RoomId,        // u16, DS:0006
     active_room: Box<dyn RoomTrait>,
 
     collision: bool, // u8, DS:055A — becomes 1 on impact (finish_throw_redraw)
@@ -354,8 +336,6 @@ impl AlleyCat {
             sound_service: SoundService::new(config),
 
             frame_update_timer: now, // u16, DS:057D    — BIOS tick snapshot
-            modern_look: false,
-            modern_walk_carry: 0.0,
             some_animation_frame: 0, // u16, DS:057F    — per-frame cadence value
             delay_timer_cat_anim_frame: 0, // u16, DS:0684    — cat frame delay timer
 
@@ -2033,7 +2013,6 @@ impl AlleyCat {
         // The modern look has art for the cat in the alley only, so far.
         gc.framebuffer_ref()
             .set_cat_replaceable(self.room == RoomId::MainOutside);
-        self.modern_look = gc.framebuffer_ref().modern_look();
 
         // INT 1Ah tick pacing (08E5..091B)
         if self.frame_update_timer == now {
@@ -2365,27 +2344,9 @@ impl AlleyCat {
                 );
             }
 
-            if self.modern_look {
-                let speed = self.cat.speed();
-                self.cat.update_modern_gait();
-                let pace = if self.cat.modern_running() {
-                    MODERN_RUN_PACE
-                } else {
-                    MODERN_WALK_PACE
-                };
-                let paced = if self.cat.modern_running() {
-                    speed
-                } else {
-                    speed.min(MODERN_WALK_TOP)
-                };
-                let step = self.modern_walk_carry + paced as f32 * pace;
-                self.modern_walk_carry = step.fract();
-                self.cat.set_speed(step as u32);
-                self.cat.update_position(self.room);
-                self.cat.set_speed(speed);
-            } else {
-                self.cat.update_position(self.room);
-            }
+            // The modern look only draws the cat; it moves as in the original.
+            self.cat.update_modern_gait();
+            self.cat.update_position(self.room);
             let saved_off = compute_offset(self.cat.x, self.cat.y);
 
             if !self.cat.horiz_dir.is_still() || !self.cat.vert_dir.is_still() {
@@ -3005,18 +2966,8 @@ impl AlleyCat {
             self.cat.set_speed(2); // DS:0572
         }
 
-        // ramp speed up to 8 using vert_accum/4 divider. The original's top
-        // speed comes from its few, byte-aligned frames; the modern look,
-        // with smooth movement, keeps the cat slower.
-        let top = if self.modern_look {
-            MODERN_TOP_SPEED
-        } else {
-            8
-        };
-        if self.cat.speed() > top {
-            self.cat.set_speed(top);
-        }
-        if self.cat.speed() < top {
+        // ramp speed up to 8 using vert_accum/4 divider
+        if self.cat.speed() < 8 {
             self.cat.vert_accum = self.cat.vert_accum.wrapping_sub(1); // DS:0577
 
             if (self.cat.vert_accum & 0b11) == 0 {
