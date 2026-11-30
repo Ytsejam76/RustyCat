@@ -5,6 +5,11 @@
 //! edge above the fence, so a window frame's or a bin's pixels of the same
 //! colour stay) and lets the brick wall show there; everything else on the
 //! screen is still the original's, drawn over it.
+//!
+//! The windows are replaced the same way: where a window's pixels are still
+//! the original's closed window (or the black of it open), the modern
+//! window shows, as far open as the original's is; what is drawn over a
+//! window (a thrown object, a clothesline) stays.
 
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
@@ -14,6 +19,32 @@ use crate::cga::cga_emu::{BYTES_PER_LINE, HEIGHT, PLANE_OFFSET, WIDTH};
 
 const BRICK_WALL: &str = include_str!("../../assets/modern/alley/brick_wall.svg");
 
+/// A window closed, then opening: a quarter, two thirds, all the way.
+const WINDOW_STEPS: [&str; 4] = [
+    include_str!("../../assets/modern/alley/windows/window_cyan_open_step_1.svg"),
+    include_str!("../../assets/modern/alley/windows/window_cyan_open_step_2.svg"),
+    include_str!("../../assets/modern/alley/windows/window_cyan_open_step_3.svg"),
+    include_str!("../../assets/modern/alley/windows/window_cyan_open_step_4.svg"),
+];
+
+/// The original's windows: three rows of four, 40 by 16 pixels, their top
+/// left corners here (CS's window lines, DS:03C5, 08C5, 0DC5, 80 pixels
+/// apart).
+const WINDOW_SIZE: (usize, usize) = (40, 16);
+fn window_at(n: usize) -> (usize, usize) {
+    (20 + 80 * (n % 4), 24 + 32 * (n / 4))
+}
+const WINDOWS: usize = 12;
+
+/// The closed window tile (DS:2680): 16 rows of 5 words.
+const CLOSED_WINDOW: usize = 0x2680;
+
+/// The window art: its frame's middle, across (art units), and its opening's
+/// middle, down; and the world units its frame spans across.
+const WINDOW_ART_MIDDLE: (f32, f32) = (92.0, 46.5);
+const WINDOW_ART_FRAME: f32 = 166.0;
+const WINDOW_WIDTH: f32 = 46.0;
+
 /// The wall is looked for above this line (world units): the fence's top.
 const WALL_BOTTOM: usize = 112;
 
@@ -21,7 +52,14 @@ pub(super) struct Alley {
     wall: usvg::Tree,
     /// The wall rasterised for one view (its scale key).
     raster: Option<(u32, Pixmap)>,
-    /// Which of the original screen's pixels are open wall.
+    windows: Vec<usvg::Tree>,
+    /// The window steps rasterised for one view (its scale key).
+    window_raster: Option<(u32, Vec<Pixmap>)>,
+    /// The original's closed window, pixel by pixel (colour indices), if the
+    /// game's data is there to read it from.
+    closed: Option<Vec<u8>>,
+    /// Which of the original screen's pixels show the modern backdrop: open
+    /// wall, and the windows' own pixels.
     mask: Vec<bool>,
 }
 
@@ -29,9 +67,31 @@ impl Alley {
     pub(super) fn new() -> Self {
         let wall = usvg::Tree::from_str(BRICK_WALL, &usvg::Options::default())
             .unwrap_or_else(|e| panic!("brick wall doesn't parse: {e}"));
+        let windows = WINDOW_STEPS
+            .iter()
+            .map(|svg| {
+                usvg::Tree::from_str(svg, &usvg::Options::default())
+                    .unwrap_or_else(|e| panic!("window doesn't parse: {e}"))
+            })
+            .collect();
+        let closed = crate::game_data::is_loaded().then(|| {
+            let words = crate::game_data::ds().words(CLOSED_WINDOW, 16 * 5);
+            let mut px = Vec::with_capacity(WINDOW_SIZE.0 * WINDOW_SIZE.1);
+            for row in words.chunks_exact(5) {
+                for word in row {
+                    for byte in word.to_le_bytes() {
+                        px.extend((0..4).map(|p| (byte >> (6 - 2 * p)) & 0b11));
+                    }
+                }
+            }
+            px
+        });
         Self {
             wall,
             raster: None,
+            windows,
+            window_raster: None,
+            closed,
             mask: vec![false; WIDTH * HEIGHT],
         }
     }
@@ -55,8 +115,65 @@ impl Alley {
         self.raster.as_ref().map(|(_, p)| p)
     }
 
+    /// The window steps at `view`'s scale.
+    fn window_steps(&mut self, view: &View) -> Option<&Vec<Pixmap>> {
+        let key = view.key();
+        if !matches!(&self.window_raster, Some((k, _)) if *k == key) {
+            let scale = WINDOW_WIDTH / WINDOW_ART_FRAME * view.scale;
+            let steps = self
+                .windows
+                .iter()
+                .map(|tree| super::rasterise(tree, scale, false))
+                .collect::<Option<Vec<_>>>()?;
+            self.window_raster = Some((key, steps));
+        }
+        self.window_raster.as_ref().map(|(_, s)| s)
+    }
+
     pub(super) fn prepare(&mut self, view: &View) {
         self.wall(view);
+        self.window_steps(view);
+    }
+
+    /// Mark each window's own pixels in the mask; how far open each is, as a
+    /// step of the window art.
+    fn find_windows(&mut self, vram: &[u8]) -> [usize; WINDOWS] {
+        let mut steps = [0; WINDOWS];
+        let Some(closed) = &self.closed else {
+            return steps;
+        };
+        let (w, h) = WINDOW_SIZE;
+        for (n, step) in steps.iter_mut().enumerate() {
+            let (x0, y0) = window_at(n);
+            let mut open_rows = 0;
+            for y in 0..h {
+                let mut black = 0;
+                let mut closed_black = 0;
+                for x in 0..w {
+                    let now = pixel(vram, x0 + x, y0 + y);
+                    let was = closed[y * w + x];
+                    if now == was || now == 0 {
+                        self.mask[(y0 + y) * WIDTH + x0 + x] = true;
+                    }
+                    // The glass: the original opens the 32 pixels from 4 on.
+                    if (4..36).contains(&x) {
+                        black += usize::from(now == 0);
+                        closed_black += usize::from(was == 0);
+                    }
+                }
+                if black >= 24 && closed_black < 16 {
+                    open_rows += 1;
+                }
+            }
+            // The original opens 15 rows: closed, then the three open steps.
+            *step = match open_rows {
+                0 => 0,
+                1..=5 => 1,
+                6..=10 => 2,
+                _ => 3,
+            };
+        }
+        steps
     }
 
     /// Draw the original screen `small` (RGBA, from `vram`) over the brick
@@ -66,16 +183,54 @@ impl Alley {
         if !find_wall(vram, &mut self.mask) {
             return false;
         }
-        if self.wall(view).is_none() {
+        let steps = self.find_windows(vram);
+        if self.wall(view).is_none() || self.window_steps(view).is_none() {
             return false;
         }
-        let (Some((_, wall)), mask) = (&self.raster, &self.mask) else {
+        let (Some((_, wall)), Some((_, art)), mask) =
+            (&self.raster, &self.window_raster, &self.mask)
+        else {
             return false;
         };
         let w = view.width as usize;
         let (left, top) = (view.left as i64, view.top as i64);
         let (ww, wh) = (wall.width() as i64, wall.height() as i64);
         let data = wall.data();
+        // The backdrop: the wall, then the windows on it.
+        for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
+            let wy = y as i64 - top;
+            for (x, px) in row.chunks_exact_mut(4).enumerate() {
+                let wx = x as i64 - left;
+                if (0..ww).contains(&wx) && (0..wh).contains(&wy) {
+                    // The wall is opaque: no blending.
+                    let at = ((wy * ww + wx) * 4) as usize;
+                    px.copy_from_slice(&data[at..at + 4]);
+                    px[3] = 255;
+                } else {
+                    px.copy_from_slice(&[0, 0, 0, 255]);
+                }
+            }
+        }
+        if self.closed.is_some() {
+            let scale = WINDOW_WIDTH / WINDOW_ART_FRAME;
+            for (n, &step) in steps.iter().enumerate() {
+                let (x0, y0) = window_at(n);
+                let middle = (
+                    x0 as f32 + WINDOW_SIZE.0 as f32 / 2.0,
+                    y0 as f32 + WINDOW_SIZE.1 as f32 / 2.0,
+                );
+                let x = view.x(middle.0 - WINDOW_ART_MIDDLE.0 * scale);
+                let y = view.y(middle.1 - WINDOW_ART_MIDDLE.1 * scale);
+                super::blend(
+                    out,
+                    view.width,
+                    &art[step],
+                    x.round() as i32,
+                    y.round() as i32,
+                );
+            }
+        }
+        // The original screen over it, but for the backdrop's pixels.
         for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
             let world_y = (y as f32 + 0.5 - view.top) / view.scale;
             if !(0.0..HEIGHT as f32).contains(&world_y) {
@@ -83,7 +238,6 @@ impl Alley {
                 continue;
             }
             let sy = world_y as usize;
-            let wy = y as i64 - top;
             for (x, px) in row.chunks_exact_mut(4).enumerate() {
                 let world_x = (x as f32 + 0.5 - view.left) / view.scale;
                 if !(0.0..WIDTH as f32).contains(&world_x) {
@@ -91,13 +245,7 @@ impl Alley {
                     continue;
                 }
                 let sx = world_x as usize;
-                let wx = x as i64 - left;
-                if mask[sy * WIDTH + sx] && (0..ww).contains(&wx) && (0..wh).contains(&wy) {
-                    // The wall is opaque: no blending.
-                    let at = ((wy * ww + wx) * 4) as usize;
-                    px.copy_from_slice(&data[at..at + 4]);
-                    px[3] = 255;
-                } else {
+                if !mask[sy * WIDTH + sx] {
                     let at = (sy * WIDTH + sx) * 4;
                     px.copy_from_slice(&small[at..at + 4]);
                 }
@@ -152,4 +300,93 @@ fn find_wall(vram: &[u8], mask: &mut [bool]) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cga::cga_emu::{FRAMEBUFFER_SIZE, convert_cga_to_rgba};
+
+    fn set(vram: &mut [u8], x: usize, y: usize, c: u8) {
+        let at = (y & 1) * PLANE_OFFSET + (y >> 1) * BYTES_PER_LINE + x / 4;
+        let shift = 6 - 2 * (x % 4);
+        vram[at] = (vram[at] & !(0b11 << shift)) | (c << shift);
+    }
+
+    /// An alley: magenta wall, the twelve windows closed, but window 1 a
+    /// few rows open, 5 half open and 6 open with something (white) in it.
+    fn alley(closed: &[u8]) -> Vec<u8> {
+        let mut vram = vec![0u8; FRAMEBUFFER_SIZE];
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                set(&mut vram, x, y, 2);
+            }
+        }
+        let (w, h) = WINDOW_SIZE;
+        for n in 0..WINDOWS {
+            let (x0, y0) = window_at(n);
+            let open = match n {
+                1 => 3,
+                5 => 8,
+                6 => 15,
+                _ => 0,
+            };
+            for y in 0..h {
+                for x in 0..w {
+                    // The original blacks the glass rows out from the bottom.
+                    let c = if (4..36).contains(&x) && y >= h - 1 - open && y < h - 1 {
+                        0
+                    } else {
+                        closed[y * w + x]
+                    };
+                    set(&mut vram, x0 + x, y0 + y, c);
+                }
+            }
+        }
+        let (x0, y0) = window_at(6);
+        for y in 4..10 {
+            for x in 16..22 {
+                set(&mut vram, x0 + x, y0 + y, 3);
+            }
+        }
+        vram
+    }
+
+    #[test]
+    fn windows_open_as_the_originals_do() {
+        if !crate::game_data::load_for_tests() {
+            return;
+        }
+        let mut a = Alley::new();
+        let vram = alley(a.closed.as_ref().expect("loaded"));
+        assert!(find_wall(&vram, &mut a.mask));
+        let steps = a.find_windows(&vram);
+        assert_eq!(steps[0], 0);
+        assert_eq!(steps[1], 1);
+        assert_eq!(steps[5], 2);
+        assert_eq!(steps[6], 3);
+        // What is drawn in the open window stays the original's.
+        let (x0, y0) = window_at(6);
+        assert!(!a.mask[(y0 + 6) * WIDTH + x0 + 18]);
+        assert!(a.mask[(y0 + 12) * WIDTH + x0 + 30]);
+    }
+
+    #[test]
+    #[ignore = "writes an image to look at"]
+    fn save_alley() {
+        assert!(crate::game_data::load_for_tests());
+        let mut a = Alley::new();
+        let vram = alley(a.closed.as_ref().expect("loaded"));
+        let mut small = vec![0u8; WIDTH * HEIGHT * 4];
+        convert_cga_to_rgba(&vram, &mut small, 1, 0);
+        let view = View::fit(1280, 800);
+        let mut out = vec![0u8; 1280 * 800 * 4];
+        assert!(a.draw(&mut out, &view, &vram, &small));
+        let mut ppm = b"P6\n1280 800\n255\n".to_vec();
+        for px in out.chunks_exact(4) {
+            ppm.extend_from_slice(&px[..3]);
+        }
+        std::fs::create_dir_all("scratch/win").unwrap();
+        std::fs::write("scratch/win/alley_windows.ppm", ppm).unwrap();
+    }
 }
