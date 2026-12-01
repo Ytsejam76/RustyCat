@@ -18,16 +18,18 @@ macro_rules! laundry {
     };
 }
 
-/// The drawings: the shirt slot's (anything that fills it), then the socks.
+/// The drawings: the shirt slot's (anything that fills it), then the pants'
+/// and the socks'.
 const ART: &[&str] = laundry!(
     "tshirt_cyan",
     "dress_coral",
-    "jeans_blue",
     "towel_striped",
     "bedsheet_billowing",
+    "jeans_blue",
     "socks_pair",
 );
-const SHIRTS: usize = 5;
+const SHIRTS: usize = 4;
+const JEANS: usize = 4;
 const SOCKS: usize = 5;
 
 /// The lines' rows (the line itself), in pixels: the slots hang from them.
@@ -46,7 +48,8 @@ pub(super) fn size(kind: GarmentKind) -> (usize, usize) {
 fn fit(kind: GarmentKind) -> (f32, f32) {
     match kind {
         GarmentKind::Shirt => (16.0, 16.0),
-        GarmentKind::Pants => (14.0, 10.0),
+        // The jeans hang long, as the shirt slot's pieces do.
+        GarmentKind::Pants => (16.0, 16.0),
         GarmentKind::Sock => (8.0, 9.0),
     }
 }
@@ -112,7 +115,8 @@ fn kind_index(kind: GarmentKind) -> usize {
 fn art_for(g: &Garment) -> usize {
     match g.kind {
         GarmentKind::Shirt => (g.seed.wrapping_mul(0x9E37_79B9) >> 16) as usize % SHIRTS,
-        GarmentKind::Pants | GarmentKind::Sock => SOCKS,
+        GarmentKind::Pants => JEANS,
+        GarmentKind::Sock => SOCKS,
     }
 }
 
