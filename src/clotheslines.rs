@@ -10,7 +10,7 @@ use crate::game_data::{ByteTable, ds};
 use crate::gameplay_metrics::CLOTHESLINE;
 use crate::item::ThrownItem;
 use crate::random::{random, random_masked, random8};
-use crate::scene::MouseInfo;
+use crate::scene::{Garment, GarmentKind, MouseInfo};
 use crate::screen_elements::{
     BLURRY_CAT, BLURRY_CAT_DESC, CLOTHES_PATTERN_NARROW, CLOTHES_PATTERN_WIDE,
     CLOTHESLINES_MOUSE_SPRITES, CLOTHESLINES_SCORE_SPRITES, RANDOM_CLOTHES,
@@ -151,6 +151,14 @@ pub(crate) struct Clotheslines {
 
     enable_movement_flag: bool, // DS:04D6
     speed_flag: bool,           // u8, DS:1664 clotheslines.speed_flag
+
+    /// What hangs on each line, for the modern look (not in the original,
+    /// which only has the pixels): kept in step with the scrolling.
+    laundry: [Vec<Garment>; 3],
+    /// What the last slot built holds: each piece's offset in the slot.
+    slot: Vec<(i32, GarmentKind)>,
+    /// A number for the next piece hung.
+    hung: u32,
 }
 
 impl Default for Clotheslines {
@@ -172,6 +180,9 @@ impl Default for Clotheslines {
             sprite_idx: 0,
             enable_movement_flag: false,
             speed_flag: false,
+            laundry: Default::default(),
+            slot: Vec::new(),
+            hung: 0,
         }
     }
 }
@@ -689,6 +700,21 @@ impl Clotheslines {
             memcpy_vmem_to_vmem(gc, dst1, src1, LEN_PLANE1);
         }
 
+        // The modern look's record of the line moves with it; a slot just
+        // built comes in column by column at the line's edge (the left for
+        // the lines that move right, the right for the middle one), the
+        // column `phase` there now.
+        let step = if idx == 1 { -4 } else { 4 };
+        for g in &mut self.laundry[idx] {
+            g.x += step;
+        }
+        if regen {
+            let edge = if idx == 1 { 316 } else { 0 };
+            self.hang_slot(idx, edge - self.anim * 4);
+        }
+        self.laundry[idx].retain(|g| (-16..336).contains(&g.x));
+        self.show_laundry(gc, idx);
+
         let mut dest = CLOTHESLINE_OVERLAY_DEST_OFFSETS[idx];
         let phase = self.anim as usize;
 
@@ -725,6 +751,9 @@ impl Clotheslines {
         self.visibility_flags[15] = CLOTHESLINE_VIS_BASE[0] as u8;
         self.visibility_flags[16] = CLOTHESLINE_VIS_BASE[1] as u8;
         self.visibility_flags[17] = CLOTHESLINE_VIS_BASE[2] as u8;
+        for line in &mut self.laundry {
+            line.clear();
+        }
 
         // 2A8B..2A98: first span
         // DI=0x0140, BH=0x80, sprite_idx=0
@@ -738,6 +767,7 @@ impl Clotheslines {
                 sprite_idx,
                 difficulty_lvl,
             );
+            self.show_laundry(gc, i);
         }
 
         // 2AB5..2AC0: reset globals
@@ -771,6 +801,10 @@ impl Clotheslines {
 
             // This writes into self.masks_buffer buffer and sets DS:0540 (visibility_mask_temp)
             self.prepare(offset, style);
+            // The slot's left edge: the line's spans start at the screen's
+            // left, 16 pixels a slot.
+            let line = sprite_index_param / 5;
+            self.hang_slot(line, i * 16);
 
             bitblt_blocks(
                 gc,
@@ -799,6 +833,7 @@ impl Clotheslines {
     // CS:067D
     fn prepare(&mut self, lower_bound: u8, higher_bound: u8) {
         self.mask = 0;
+        self.slot.clear();
 
         {
             let mut buffer = slot_words_mut(self.masks_buffer, CLOTHES_MASK_WORDS);
@@ -819,23 +854,49 @@ impl Clotheslines {
             let mut buffer = slot_words_mut(self.masks_buffer, CLOTHES_MASK_WORDS);
             Self::fill_mask_segment(buffer, 0, CLOTHES_PATTERN_WIDE);
             self.mask = 3;
+            self.slot.push((0, GarmentKind::Shirt));
         } else if rnd < CLOTHESLINE.rnd_second_threshold {
             let mut buffer = slot_words_mut(self.masks_buffer, CLOTHES_MASK_WORDS);
             Self::fill_mask_segment(buffer, 0, CLOTHES_PATTERN_NARROW);
             self.mask = 3;
+            self.slot.push((0, GarmentKind::Pants));
         } else {
             let cloth_mask = {
                 let mut buffer = slot_words_mut(self.masks_buffer, CLOTHES_MASK_WORDS);
                 Self::plot_random_cloth_inner(buffer, 0)
             };
             self.mask = cloth_mask << 1;
+            if cloth_mask != 0 {
+                self.slot.push((0, GarmentKind::Sock));
+            }
 
             let cloth_mask = {
                 let mut buffer = slot_words_mut(self.masks_buffer, CLOTHES_MASK_WORDS);
                 Self::plot_random_cloth_inner(buffer, 2)
             };
             self.mask |= cloth_mask;
+            if cloth_mask != 0 {
+                self.slot.push((8, GarmentKind::Sock));
+            }
         }
+    }
+
+    /// Hang what the last slot built holds on `line`, the slot's left edge
+    /// at `x` (pixels).
+    fn hang_slot(&mut self, line: usize, x: i32) {
+        for &(dx, kind) in &self.slot {
+            self.hung = self.hung.wrapping_add(1);
+            self.laundry[line].push(Garment {
+                x: x + dx,
+                kind,
+                seed: self.hung,
+            });
+        }
+    }
+
+    /// Tell the modern look what hangs on `line`.
+    fn show_laundry(&self, gc: &CGAEmulator, line: usize) {
+        gc.framebuffer_ref().laundry(line, &self.laundry[line]);
     }
 
     // CS:06DE

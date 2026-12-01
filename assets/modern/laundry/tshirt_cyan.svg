@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="70.799911"
+   height="68.39904"
+   viewBox="0 0 70.799911 68.39904"
+   version="1.1"
+   id="svg76"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs76" />
+  <!-- Subtle preview backdrop -->
+  <!-- Clothesline rope -->
+  <g
+     transform="translate(-6.600043,-3)"
+     id="g14">
+    <g
+       id="laundry_tshirt_cyan">
+      <!-- Shadow / Back collar -->
+      <path
+         d="m 31,12 q 11,4 22,0 l -3,6 H 34 Z"
+         fill="#174c61"
+         stroke="#16131a"
+         stroke-width="2.5"
+         stroke-linejoin="round"
+         id="path4" />
+      <!-- Main shirt body -->
+      <path
+         d="m 27,12 -19,13 7,13 9,-5 -1,35 q 19,4 38,0 L 60,33 69,38 76,25 57,12 q -15,8 -30,0 z"
+         fill="#2aa4c4"
+         stroke="#16131a"
+         stroke-width="2.8"
+         stroke-linejoin="round"
+         id="path5" />
+      <!-- Cel shading right & hem -->
+      <path
+         d="m 55,14 19,11 -6,11 -9,-5 1,36 q -8,1 -12,1 l 1,-43 z"
+         fill="#1e7d99"
+         id="path6" />
+      <!-- Highlight left -->
+      <path
+         d="m 27,15 -16,10 5,9 8,-5 1,-11 z"
+         fill="#52c8e6"
+         id="path7" />
+      <!-- Fabric crease lines -->
+      <path
+         d="m 31,34 q 3,14 -1,27"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="2"
+         stroke-linecap="round"
+         id="path8" />
+      <path
+         d="m 51,38 q -2,13 2,24"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="2"
+         stroke-linecap="round"
+         id="path9" />
+      <!-- Re-stroke crisp outer border -->
+      <path
+         d="m 27,12 -19,13 7,13 9,-5 -1,35 q 19,4 38,0 L 60,33 69,38 76,25 57,12 q -15,8 -30,0 z"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="2.8"
+         stroke-linejoin="round"
+         id="path10" />
+      <g
+         class="clothespin"
+         id="g11">
+        <rect
+           x="25"
+           y="4"
+           width="6"
+           height="15"
+           rx="1.5"
+           fill="#c98b4e"
+           stroke="#16131a"
+           stroke-width="2"
+           id="rect10" />
+        <line
+           x1="26"
+           y1="11"
+           x2="30"
+           y2="11"
+           stroke="#16131a"
+           stroke-width="1.5"
+           id="line10" />
+        <rect
+           x="26"
+           y="13"
+           width="4"
+           height="5"
+           fill="#8f5d30"
+           id="rect11" />
+      </g>
+      <g
+         class="clothespin"
+         id="g13">
+        <rect
+           x="53"
+           y="4"
+           width="6"
+           height="15"
+           rx="1.5"
+           fill="#c98b4e"
+           stroke="#16131a"
+           stroke-width="2"
+           id="rect12" />
+        <line
+           x1="54"
+           y1="11"
+           x2="58"
+           y2="11"
+           stroke="#16131a"
+           stroke-width="1.5"
+           id="line12" />
+        <rect
+           x="54"
+           y="13"
+           width="4"
+           height="5"
+           fill="#8f5d30"
+           id="rect13" />
+      </g>
+    </g>
+  </g>
+</svg>

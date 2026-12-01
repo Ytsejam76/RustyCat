@@ -58,6 +58,10 @@ fn shoot(fb: &Framebuffer, renderer: &mut ModernRenderer, dir: &Path, name: &str
     renderer.render(&frame, &mut big, &View::fit(w as u32, h as u32));
     save_ppm(&dir.join(format!("{name}_modern.ppm")), &big, w, h);
     println!("{name}: cat {:?} mice {:?}", frame.cat, frame.mice);
+    for (line, garments) in frame.laundry.iter().enumerate() {
+        let row: Vec<String> = garments.iter().map(|g| format!("{}{:?}", g.x, g.kind)).collect();
+        println!("  line {line}: {}", row.join(" "));
+    }
 }
 
 /// How often the modern look finds the cat, polled every 5 ms for `secs`:
@@ -210,6 +214,7 @@ fn main() {
                     background: frame.background,
                     cat: None,
                     mice: frame.mice.clone(),
+                    laundry: frame.laundry.clone(),
                     alley: frame.alley,
                     title: frame.title,
                     fence: frame.fence,

@@ -58,7 +58,6 @@ const GRAFFITI: &[&str] = graffiti!(
     "graffiti_61",
     "graffiti_63",
     "graffiti_66",
-    "graffiti_69",
     "graffiti_73",
     "graffiti_76",
     "graffiti_77",

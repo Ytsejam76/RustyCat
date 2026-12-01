@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="46.799984"
+   height="86.400002"
+   viewBox="0 0 46.799984 86.400002"
+   version="1.1"
+   id="svg76"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs76" />
+  <!-- Subtle preview backdrop -->
+  <!-- Clothesline rope -->
+  <g
+     transform="translate(-10.600008,-3)"
+     id="g25">
+    <g
+       id="laundry_jeans_blue">
+      <!-- Main legs -->
+      <path
+         d="m 16,12 h 36 l 4,76 H 38 L 34,42 30,88 H 12 Z"
+         fill="#354f78"
+         stroke="#16131a"
+         stroke-width="2.8"
+         stroke-linejoin="round"
+         id="path14" />
+      <!-- Darker inner & right shading -->
+      <path
+         d="m 34,26 h 17 l 3,61 H 39 L 34,42 Z"
+         fill="#253857"
+         id="path15" />
+      <!-- Left leg highlight -->
+      <path
+         d="m 18,22 h 6 l -3,63 h -7 z"
+         fill="#4c6fa3"
+         id="path16" />
+      <!-- Waistband & pockets -->
+      <rect
+         x="16"
+         y="12"
+         width="36"
+         height="7"
+         fill="#253857"
+         stroke="#16131a"
+         stroke-width="2.2"
+         id="rect16" />
+      <line
+         x1="34"
+         y1="19"
+         x2="34"
+         y2="38"
+         stroke="#16131a"
+         stroke-width="2.2"
+         id="line16" />
+      <path
+         d="m 18,24 q 6,3 8,-4"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="1.8"
+         stroke-linecap="round"
+         id="path17" />
+      <path
+         d="m 50,24 q -6,3 -8,-4"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="1.8"
+         stroke-linecap="round"
+         id="path18" />
+      <!-- Knee creases & cuffs -->
+      <path
+         d="m 16,54 q 6,2 11,-1"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="1.8"
+         stroke-linecap="round"
+         id="path19" />
+      <path
+         d="m 41,56 q 6,-2 11,1"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="1.8"
+         stroke-linecap="round"
+         id="path20" />
+      <line
+         x1="13"
+         y1="82"
+         x2="29"
+         y2="82"
+         stroke="#16131a"
+         stroke-width="2"
+         id="line20" />
+      <line
+         x1="39"
+         y1="82"
+         x2="55"
+         y2="82"
+         stroke="#16131a"
+         stroke-width="2"
+         id="line21" />
+      <!-- Outer crisp outline -->
+      <path
+         d="m 16,12 h 36 l 4,76 H 38 L 34,42 30,88 H 12 Z"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="2.8"
+         stroke-linejoin="round"
+         id="path21" />
+      <g
+         class="clothespin"
+         id="g22">
+        <rect
+           x="17"
+           y="4"
+           width="6"
+           height="15"
+           rx="1.5"
+           fill="#c98b4e"
+           stroke="#16131a"
+           stroke-width="2"
+           id="rect21" />
+        <line
+           x1="18"
+           y1="11"
+           x2="22"
+           y2="11"
+           stroke="#16131a"
+           stroke-width="1.5"
+           id="line22" />
+        <rect
+           x="18"
+           y="13"
+           width="4"
+           height="5"
+           fill="#8f5d30"
+           id="rect22" />
+      </g>
+      <g
+         class="clothespin"
+         id="g24">
+        <rect
+           x="45"
+           y="4"
+           width="6"
+           height="15"
+           rx="1.5"
+           fill="#c98b4e"
+           stroke="#16131a"
+           stroke-width="2"
+           id="rect23" />
+        <line
+           x1="46"
+           y1="11"
+           x2="50"
+           y2="11"
+           stroke="#16131a"
+           stroke-width="1.5"
+           id="line23" />
+        <rect
+           x="46"
+           y="13"
+           width="4"
+           height="5"
+           fill="#8f5d30"
+           id="rect24" />
+      </g>
+    </g>
+  </g>
+</svg>

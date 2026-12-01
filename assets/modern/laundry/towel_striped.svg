@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="42.649994"
+   height="70.25"
+   viewBox="0 0 42.649994 70.25"
+   version="1.1"
+   id="svg76"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs76" />
+  <!-- Subtle preview backdrop -->
+  <!-- Clothesline rope -->
+  <g
+     transform="translate(-10.600003,-3)"
+     id="g37">
+    <g
+       id="laundry_towel_striped">
+      <!-- Back flap slightly longer -->
+      <path
+         d="m 14,14 h 36 l 2,58 H 16 Z"
+         fill="#b86b43"
+         stroke="#16131a"
+         stroke-width="2.5"
+         stroke-linejoin="round"
+         id="path25" />
+      <!-- Front draped panel -->
+      <path
+         d="m 12,12 q 19,3 38,0 l -1,54 q -18,3 -36,0 z"
+         fill="#e69d67"
+         stroke="#16131a"
+         stroke-width="2.8"
+         stroke-linejoin="round"
+         id="path26" />
+      <!-- Decorative stripes -->
+      <path
+         d="m 13,22 q 18,2 36,0 v 6 q -18,2 -36,0 z"
+         fill="#f2dfc4"
+         id="path27" />
+      <path
+         d="m 13,50 q 18,2 36,0 v 6 q -18,2 -36,0 z"
+         fill="#f2dfc4"
+         id="path28" />
+      <!-- Shading & fold -->
+      <path
+         d="M 38,13 49,12 48,66 38,67 Z"
+         fill="#c77a48"
+         opacity="0.7"
+         id="path29" />
+      <path
+         d="M 24,18 V 62"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="1.8"
+         stroke-linecap="round"
+         id="path30" />
+      <path
+         d="M 38,20 V 59"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="1.8"
+         stroke-linecap="round"
+         id="path31" />
+      <!-- Fringe bottom -->
+      <path
+         d="m 15,66 v 5 m 6,-4 v 5 m 6,-5 v 5 m 6,-5 v 5 m 6,-5 v 5 m 6,-6 v 5"
+         stroke="#16131a"
+         stroke-width="2"
+         stroke-linecap="round"
+         id="path32" />
+      <path
+         d="m 12,12 q 19,3 38,0 l -1,54 q -18,3 -36,0 z"
+         fill="none"
+         stroke="#16131a"
+         stroke-width="2.8"
+         stroke-linejoin="round"
+         id="path33" />
+      <g
+         class="clothespin"
+         id="g34">
+        <rect
+           x="14"
+           y="4"
+           width="6"
+           height="15"
+           rx="1.5"
+           fill="#c98b4e"
+           stroke="#16131a"
+           stroke-width="2"
+           id="rect33" />
+        <line
+           x1="15"
+           y1="11"
+           x2="19"
+           y2="11"
+           stroke="#16131a"
+           stroke-width="1.5"
+           id="line33" />
+        <rect
+           x="15"
+           y="13"
+           width="4"
+           height="5"
+           fill="#8f5d30"
+           id="rect34" />
+      </g>
+      <g
+         class="clothespin"
+         id="g36">
+        <rect
+           x="42"
+           y="4"
+           width="6"
+           height="15"
+           rx="1.5"
+           fill="#c98b4e"
+           stroke="#16131a"
+           stroke-width="2"
+           id="rect35" />
+        <line
+           x1="43"
+           y1="11"
+           x2="47"
+           y2="11"
+           stroke="#16131a"
+           stroke-width="1.5"
+           id="line35" />
+        <rect
+           x="43"
+           y="13"
+           width="4"
+           height="5"
+           fill="#8f5d30"
+           id="rect36" />
+      </g>
+    </g>
+  </g>
+</svg>

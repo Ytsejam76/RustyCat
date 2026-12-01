@@ -33,13 +33,18 @@ macro_rules! litter {
     };
 }
 
-/// The litter, each piece its own drawing cut to its size, on the page's
-/// scale (`tools/split_sheet.py`).
-const LITTER: &[&str] = litter!("01", "02", "03", "04", "05", "06", "07");
+/// The litter, each piece (or small heap) its own drawing cut to its size
+/// (`tools/split_sheet.py`), drawn `LITTER_SCALE` of it on the page.
+const LITTER: &[&str] = litter!(
+    "02", "05", "06", "07", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "21",
+    "22", "23", "24", "25", "26", "27", "28", "29", "31", "32", "33", "35", "36", "37", "39", "42",
+    "43", "44", "45", "46",
+);
 /// Where litter lies: its pieces' bottoms between these (page units), as
 /// many pieces as these, at least and at most, this far apart at least.
 const LITTER_GROUND: (f32, f32) = (645.0, 690.0);
-const LITTER_COUNT: (usize, usize) = (4, 7);
+const LITTER_COUNT: (usize, usize) = (5, 9);
+const LITTER_SCALE: f32 = 0.35;
 const LITTER_APART: f32 = 12.0;
 
 /// The bins' coverage map, for keeping graffiti out from behind them, is
@@ -157,11 +162,13 @@ impl Title {
                 resvg::render(layer, page, &mut pixmap.as_mut());
             }
             for (piece, (x, y), flip) in self.strew(fence, (left, left + shown)) {
-                let w = self.litter[piece].size().width();
+                let w = self.litter[piece].size().width() * LITTER_SCALE;
                 let t = if flip {
-                    page.pre_translate(x + w, y).pre_scale(-1.0, 1.0)
+                    page.pre_translate(x + w, y)
+                        .pre_scale(-LITTER_SCALE, LITTER_SCALE)
                 } else {
                     page.pre_translate(x, y)
+                        .pre_scale(LITTER_SCALE, LITTER_SCALE)
                 };
                 resvg::render(&self.litter[piece], t, &mut pixmap.as_mut());
             }
@@ -212,7 +219,7 @@ impl Title {
                 break;
             }
             let size = self.litter[piece].size();
-            let (w, h) = (size.width(), size.height());
+            let (w, h) = (size.width() * LITTER_SCALE, size.height() * LITTER_SCALE);
             for _ in 0..40 {
                 let x =
                     shown.0 + LITTER_APART + next() * (shown.1 - shown.0 - w - 2.0 * LITTER_APART);

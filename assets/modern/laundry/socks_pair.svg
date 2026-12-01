@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="52.842148"
+   height="50.743134"
+   viewBox="0 0 52.842148 50.743134"
+   version="1.1"
+   id="svg76"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs76" />
+  <!-- Subtle preview backdrop -->
+  <!-- Clothesline rope -->
+  <g
+     transform="translate(-5.5789263,-3)"
+     id="g48">
+    <g
+       id="laundry_socks_pair">
+      <!-- Left sock (Warm Mustard Yellow) -->
+      <g
+         id="g40">
+        <path
+           d="M 12,12 H 26 V 36 Q 26,46 15,52 8,54 7,47 6,41 13,37 Z"
+           fill="#e8b84b"
+           stroke="#16131a"
+           stroke-width="2.6"
+           stroke-linejoin="round"
+           id="path37" />
+        <!-- Cuff stripe & heel/toe -->
+        <rect
+           x="12"
+           y="15"
+           width="14"
+           height="4"
+           fill="#c95b42"
+           id="rect37" />
+        <path
+           d="m 25,33 q -5,2 -4,8 3,0 5,-3 z"
+           fill="#c95b42"
+           id="path38" />
+        <path
+           d="m 11,40 q -4,3 -3,9 4,3 7,0 -2,-5 -4,-9 z"
+           fill="#c95b42"
+           id="path39" />
+        <path
+           d="M 12,12 H 26 V 36 Q 26,46 15,52 8,54 7,47 6,41 13,37 Z"
+           fill="none"
+           stroke="#16131a"
+           stroke-width="2.6"
+           stroke-linejoin="round"
+           id="path40" />
+      </g>
+      <!-- Right sock (Muted Plum/Violet) -->
+      <g
+         id="g44">
+        <path
+           d="m 38,12 h 14 l -1,25 q 7,4 6,10 -1,7 -8,5 Q 38,46 38,36 Z"
+           fill="#8c5a83"
+           stroke="#16131a"
+           stroke-width="2.6"
+           stroke-linejoin="round"
+           id="path41" />
+        <rect
+           x="38"
+           y="15"
+           width="14"
+           height="4"
+           fill="#52c8e6"
+           id="rect41" />
+        <path
+           d="m 39,33 q 5,2 4,8 -3,0 -5,-3 z"
+           fill="#52c8e6"
+           id="path42" />
+        <path
+           d="m 53,40 q 4,3 3,9 -4,3 -7,0 2,-5 4,-9 z"
+           fill="#52c8e6"
+           id="path43" />
+        <path
+           d="m 38,12 h 14 l -1,25 q 7,4 6,10 -1,7 -8,5 Q 38,46 38,36 Z"
+           fill="none"
+           stroke="#16131a"
+           stroke-width="2.6"
+           stroke-linejoin="round"
+           id="path44" />
+      </g>
+      <g
+         class="clothespin"
+         id="g45">
+        <rect
+           x="16"
+           y="4"
+           width="6"
+           height="15"
+           rx="1.5"
+           fill="#c98b4e"
+           stroke="#16131a"
+           stroke-width="2"
+           id="rect44" />
+        <line
+           x1="17"
+           y1="11"
+           x2="21"
+           y2="11"
+           stroke="#16131a"
+           stroke-width="1.5"
+           id="line44" />
+        <rect
+           x="17"
+           y="13"
+           width="4"
+           height="5"
+           fill="#8f5d30"
+           id="rect45" />
+      </g>
+      <g
+         class="clothespin"
+         id="g47">
+        <rect
+           x="42"
+           y="4"
+           width="6"
+           height="15"
+           rx="1.5"
+           fill="#c98b4e"
+           stroke="#16131a"
+           stroke-width="2"
+           id="rect46" />
+        <line
+           x1="43"
+           y1="11"
+           x2="47"
+           y2="11"
+           stroke="#16131a"
+           stroke-width="1.5"
+           id="line46" />
+        <rect
+           x="43"
+           y="13"
+           width="4"
+           height="5"
+           fill="#8f5d30"
+           id="rect47" />
+      </g>
+    </g>
+  </g>
+</svg>

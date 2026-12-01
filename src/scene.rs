@@ -45,6 +45,28 @@ pub struct MouseInfo {
     pub facing_left: bool,
 }
 
+/// What hangs on a clothesline, as the original draws it in a 16-pixel slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GarmentKind {
+    /// A shirt, the slot's whole width, 15 rows.
+    Shirt,
+    /// A pair of pants, the slot's width, 7 rows.
+    Pants,
+    /// A sock, half the slot.
+    Sock,
+}
+
+/// One piece of laundry on a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Garment {
+    /// Its left edge, in pixels (it may be partly off the screen).
+    pub x: i32,
+    pub kind: GarmentKind,
+    /// Different for each piece hung, so the modern look can give each its
+    /// own drawing and keep it as the piece moves along.
+    pub seed: u32,
+}
+
 /// One AND-masked blit of the cat: where it went, the background it saved
 /// and the mask it used.
 #[derive(Clone, Debug)]
@@ -208,6 +230,8 @@ pub struct SceneState {
     patches: Vec<(u64, CatPatch)>,
     /// Each clothesline's mouse, if it is on the screen.
     mice: [Option<(u64, CatPatch, MouseInfo)>; MICE],
+    /// What hangs on each clothesline.
+    pub laundry: [Vec<Garment>; MICE],
     drawn: u64,
 }
 

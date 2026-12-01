@@ -6,7 +6,7 @@ use bytemuck::{cast_slice, cast_slice_mut};
 use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
-use crate::scene::{CatInfo, CatPatch, MouseInfo, Rect, SceneState};
+use crate::scene::{CatInfo, CatPatch, Garment, MouseInfo, Rect, SceneState};
 use crate::screen_metrics::SCREEN;
 
 // --- Geometry & CGA layout ---
@@ -157,6 +157,8 @@ pub struct ModernFrame {
     pub cat: Option<(CatInfo, Rect)>,
     /// The clothesline mice, where the modern look replaces them.
     pub mice: Vec<(MouseInfo, Rect)>,
+    /// What hangs on each clothesline.
+    pub laundry: [Vec<Garment>; crate::scene::MICE],
     /// The game is in the alley (where the modern look has its art).
     pub alley: bool,
     /// The game is on its title screen.
@@ -243,6 +245,14 @@ impl Framebuffer {
         self.scene().mouse_drawn(patch, info);
     }
 
+    /// What hangs on clothesline `line` now.
+    pub fn laundry(&self, line: usize, garments: &[Garment]) {
+        if let Some(l) = self.scene().laundry.get_mut(line) {
+            l.clear();
+            l.extend_from_slice(garments);
+        }
+    }
+
     /// The game put the background back over a line's mouse.
     pub fn mouse_erased(&self, line: usize) {
         self.scene().mouse_erased(line);
@@ -258,11 +268,15 @@ impl Framebuffer {
     /// they match.
     pub fn modern_frame(&self) -> ModernFrame {
         let mut vram = Box::new([0u8; FRAMEBUFFER_SIZE]);
-        let (replaced, alley) = {
+        let (replaced, alley, laundry) = {
             let g = self.buf.lock().expect("framebuffer mutex poisoned");
             vram.copy_from_slice(g.as_ref().as_ref());
             let scene = self.scene();
-            (scene.remove(&mut vram), scene.cat_replaceable)
+            (
+                scene.remove(&mut vram),
+                scene.cat_replaceable,
+                scene.laundry.clone(),
+            )
         };
         ModernFrame {
             vram,
@@ -270,6 +284,7 @@ impl Framebuffer {
             background: self.background.load(Ordering::Acquire),
             cat: replaced.cat,
             mice: replaced.mice,
+            laundry,
             alley,
             title: self.title.load(Ordering::Acquire),
             fence: self.fence.load(Ordering::Acquire),

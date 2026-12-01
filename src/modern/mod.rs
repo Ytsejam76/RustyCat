@@ -21,6 +21,7 @@ use crate::scene::{CatInfo, CatPose, Rect};
 mod alley;
 mod cat;
 mod fence;
+mod laundry;
 mod motion;
 mod mouse;
 mod title;
@@ -389,6 +390,7 @@ impl ModernRenderer {
                 out,
                 view,
                 (frame.fence, frame.fence_image.as_deref().map(|i| &i[..])),
+                &frame.laundry,
                 &frame.vram[..],
                 &self.small,
             ))

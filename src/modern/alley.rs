@@ -24,7 +24,9 @@ use resvg::usvg;
 
 use super::View;
 use super::fence::Fence;
+use super::laundry::{self, Laundry};
 use crate::cga::cga_emu::{BYTES_PER_LINE, HEIGHT, PLANE_OFFSET, WIDTH};
+use crate::scene::Garment;
 
 const BRICK_WALL: &str = include_str!("../../assets/modern/alley/brick_wall.svg");
 
@@ -91,6 +93,7 @@ pub(super) struct Alley {
     windows: Vec<usvg::Tree>,
     /// The window steps rasterised for one view (its scale key).
     window_raster: Option<(u32, Vec<Pixmap>)>,
+    laundry: Laundry,
     fence: Arc<Fence>,
     /// The fence rasterised for one view and fence (scale key, fence count),
     /// over the world, transparent around it.
@@ -131,6 +134,7 @@ impl Alley {
             raster: None,
             windows,
             window_raster: None,
+            laundry: Laundry::new(),
             fence,
             fence_raster: None,
             closed,
@@ -316,11 +320,20 @@ impl Alley {
         out: &mut [u8],
         view: &View,
         fence: (u32, Option<&[u8]>),
+        laundry: &[Vec<Garment>],
         vram: &[u8],
         small: &[u8],
     ) -> bool {
-        if !find_wall(vram, &mut self.mask) {
+        if find_wall(vram, &mut self.mask).is_none() {
             return false;
+        }
+        // The original's clotheslines and laundry: the whole strip of each
+        // line, from the row above it (pegs' tops) down to its longest
+        // piece's hem. The modern look draws its own line and laundry.
+        for &row in &laundry::LINES {
+            for y in row - 1..(row + 1 + laundry::DEEPEST).min(HEIGHT) {
+                self.mask[y * WIDTH..(y + 1) * WIDTH].fill(true);
+            }
         }
         let steps = self.find_windows(vram);
         if let (_, Some(image)) = fence {
@@ -380,6 +393,8 @@ impl Alley {
                 );
             }
         }
+        laundry::draw_lines(out, view);
+        self.laundry.draw(out, view, laundry);
         if fence.1.is_some() {
             super::blend(
                 out,
@@ -423,7 +438,7 @@ fn pixel(vram: &[u8], x: usize, y: usize) -> u8 {
 /// Mark the open wall in `mask`: the commonest colour above the fence, where
 /// it is joined to the screen's left edge. False if that colour is black
 /// (not the alley).
-fn find_wall(vram: &[u8], mask: &mut [bool]) -> bool {
+fn find_wall(vram: &[u8], mask: &mut [bool]) -> Option<u8> {
     let mut counts = [0usize; 4];
     for y in 0..WALL_BOTTOM {
         for x in 0..WIDTH {
@@ -433,7 +448,7 @@ fn find_wall(vram: &[u8], mask: &mut [bool]) -> bool {
     let colour = (0..4).max_by_key(|&c| counts[c]).expect("four colours") as u8;
     mask.fill(false);
     if colour == 0 {
-        return false;
+        return None;
     }
     let mut stack: Vec<(usize, usize)> = (0..WALL_BOTTOM)
         .filter(|&y| pixel(vram, 0, y) == colour)
@@ -458,7 +473,7 @@ fn find_wall(vram: &[u8], mask: &mut [bool]) -> bool {
             stack.push((x, y + 1));
         }
     }
-    true
+    Some(colour)
 }
 
 #[cfg(test)]
@@ -518,7 +533,7 @@ mod tests {
         }
         let mut a = Alley::new(Arc::new(Fence::new()));
         let vram = alley(a.closed.as_ref().expect("loaded"));
-        assert!(find_wall(&vram, &mut a.mask));
+        assert!(find_wall(&vram, &mut a.mask).is_some());
         let steps = a.find_windows(&vram);
         assert_eq!(steps[0], 0);
         assert_eq!(steps[1], 1);
@@ -540,7 +555,7 @@ mod tests {
         convert_cga_to_rgba(&vram, &mut small, 1, 0);
         let view = View::fit(1280, 800);
         let mut out = vec![0u8; 1280 * 800 * 4];
-        assert!(a.draw(&mut out, &view, (1, None), &vram, &small));
+        assert!(a.draw(&mut out, &view, (1, None), &[], &vram, &small));
         let mut ppm = b"P6\n1280 800\n255\n".to_vec();
         for px in out.chunks_exact(4) {
             ppm.extend_from_slice(&px[..3]);
