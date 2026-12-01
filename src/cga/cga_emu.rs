@@ -144,6 +144,9 @@ pub struct Framebuffer {
     /// How many fences the game has built: the modern look shuffles its
     /// planks anew for each.
     fence: AtomicU32,
+    /// The screen just after the game drew its last fence, before anything
+    /// went over it: where the screen still matches it, it is the fence.
+    fence_image: Mutex<Option<Arc<[u8; FRAMEBUFFER_SIZE]>>>,
 }
 
 /// What the modern look draws from: the screen without the cat, and the cat.
@@ -160,6 +163,8 @@ pub struct ModernFrame {
     pub title: bool,
     /// Which fence the game built last (a count): a new one means new planks.
     pub fence: u32,
+    /// The screen as the last fence was drawn (see `Framebuffer::fence_drawn`).
+    pub fence_image: Option<Arc<[u8; FRAMEBUFFER_SIZE]>>,
 }
 
 impl Default for Framebuffer {
@@ -180,6 +185,7 @@ impl Framebuffer {
             modern_look: AtomicBool::new(false),
             title: AtomicBool::new(false),
             fence: AtomicU32::new(0),
+            fence_image: Mutex::new(None),
         }
     }
 
@@ -197,6 +203,20 @@ impl Framebuffer {
     pub fn new_fence(&self) {
         self.fence.fetch_add(1, Ordering::AcqRel);
         self.scene().mice_gone();
+    }
+
+    /// Called by the game once it has drawn a fence: the screen as it is now
+    /// tells the modern look which pixels are the fence.
+    pub fn fence_drawn(&self) {
+        let mut image = Box::new([0u8; FRAMEBUFFER_SIZE]);
+        image.copy_from_slice(
+            self.buf
+                .lock()
+                .expect("framebuffer mutex poisoned")
+                .as_ref()
+                .as_ref(),
+        );
+        *self.fence_image.lock().expect("fence image mutex poisoned") = Some(Arc::from(image));
     }
 
     /// Set by the game while its title screen is up.
@@ -253,6 +273,11 @@ impl Framebuffer {
             alley,
             title: self.title.load(Ordering::Acquire),
             fence: self.fence.load(Ordering::Acquire),
+            fence_image: self
+                .fence_image
+                .lock()
+                .expect("fence image mutex poisoned")
+                .clone(),
         }
     }
 

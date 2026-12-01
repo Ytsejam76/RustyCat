@@ -213,6 +213,7 @@ fn main() {
                     alley: frame.alley,
                     title: frame.title,
                     fence: frame.fence,
+                    fence_image: frame.fence_image.clone(),
                 };
                 bare_renderer.render(&bare, &mut under, &view);
                 let mask: Vec<u8> = out

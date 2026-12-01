@@ -1359,6 +1359,7 @@ impl AlleyCat {
 
             bitblt_blocks(gc, OFFSET_3A98 + (rand_val & 0x3e), &sprite);
         }
+        gc.framebuffer_ref().fence_drawn();
 
         gc.set_needs_redraw();
     }
@@ -1411,6 +1412,9 @@ impl AlleyCat {
         let idx = (self.graffitti_idx & 0x3);
 
         bitblt_blocks(gc, GRAFFITTI_LETTER_POS, &SE_GRAFFITTI_LETTERS[idx]);
+        // The graffiti go with the fence, for the modern look (it draws its
+        // own); the score drawn later stays.
+        gc.framebuffer_ref().fence_drawn();
     }
 
     fn plot_graffitti(&self, gc: &mut CGAEmulator, dest_offset: usize) {
@@ -3484,3 +3488,4 @@ impl AlleyCat {
 }
 
 // ex:set ts=4 sw=4 et:
+

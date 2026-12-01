@@ -20,6 +20,7 @@ use crate::scene::{CatInfo, CatPose, Rect};
 
 mod alley;
 mod cat;
+mod fence;
 mod motion;
 mod mouse;
 mod title;
@@ -241,14 +242,15 @@ impl ModernRenderer {
             })
             .collect::<Vec<_>>();
         let anchors = anchors_of(&art);
+        let fence = std::sync::Arc::new(fence::Fence::new());
         let art = art.into();
         info!("modern look: {} pieces of art loaded", cat::FRAMES.len());
         Self {
             art,
             anchors,
-            title: title::Title::new(),
+            title: title::Title::new(fence.clone()),
             mice: mouse::Mice::new(),
-            alley: alley::Alley::new(),
+            alley: alley::Alley::new(fence),
             fence: 0,
             cache: HashMap::new(),
             scale_key: 0,
@@ -382,7 +384,15 @@ impl ModernRenderer {
         if frame.title {
             self.fence = frame.fence;
             self.title.draw(out, view, frame.fence);
-        } else if !(frame.alley && self.alley.draw(out, view, &frame.vram[..], &self.small)) {
+        } else if !(frame.alley
+            && self.alley.draw(
+                out,
+                view,
+                (frame.fence, frame.fence_image.as_deref().map(|i| &i[..])),
+                &frame.vram[..],
+                &self.small,
+            ))
+        {
             stretch(&self.small, out, view);
         }
         self.mice.draw(out, view, &frame.mice, Instant::now());

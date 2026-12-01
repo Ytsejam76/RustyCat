@@ -10,22 +10,41 @@
 //! the original's closed window (or the black of it open), the modern
 //! window shows, as far open as the original's is; what is drawn over a
 //! window (a thrown object, a clothesline) stays.
+//!
+//! And the fence: the game's screen as it drew the fence and its graffiti
+//! says which pixels are the fence; where the screen still matches it, the
+//! modern fence (`fence.rs`) shows, as on the title; the bins and the rest
+//! drawn over it stay. The score and its labels stay too, but only their
+//! black letters: the modern fence shows around them.
+
+use std::sync::Arc;
 
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
 
 use super::View;
+use super::fence::Fence;
 use crate::cga::cga_emu::{BYTES_PER_LINE, HEIGHT, PLANE_OFFSET, WIDTH};
 
 const BRICK_WALL: &str = include_str!("../../assets/modern/alley/brick_wall.svg");
 
-/// A window closed, then opening: a quarter, two thirds, all the way.
-const WINDOW_STEPS: [&str; 4] = [
+/// The kinds of window, each closed, then opening: a quarter, two thirds,
+/// all the way. First the plain one, then one with a sill and a curtain.
+const WINDOW_STEPS: [&str; 8] = [
     include_str!("../../assets/modern/alley/windows/window_cyan_open_step_1.svg"),
     include_str!("../../assets/modern/alley/windows/window_cyan_open_step_2.svg"),
     include_str!("../../assets/modern/alley/windows/window_cyan_open_step_3.svg"),
     include_str!("../../assets/modern/alley/windows/window_cyan_open_step_4.svg"),
+    include_str!("../../assets/modern/alley/windows/window_sill_curtain_step_1.svg"),
+    include_str!("../../assets/modern/alley/windows/window_sill_curtain_step_2.svg"),
+    include_str!("../../assets/modern/alley/windows/window_sill_curtain_step_3.svg"),
+    include_str!("../../assets/modern/alley/windows/window_sill_curtain_step_4.svg"),
 ];
+/// Steps per kind of window.
+const STEPS: usize = 4;
+/// The share of the windows, picked anew for each fence (each level), with
+/// the sill and curtain.
+const CURTAINED: f32 = 0.33;
 
 /// The original's windows: three rows of four, 40 by 16 pixels, their top
 /// left corners here (CS's window lines, DS:03C5, 08C5, 0DC5, 80 pixels
@@ -35,6 +54,23 @@ fn window_at(n: usize) -> (usize, usize) {
     (20 + 80 * (n % 4), 24 + 32 * (n / 4))
 }
 const WINDOWS: usize = 12;
+
+/// The rows the game draws its fence on (from the plank tops at DS:1040 to
+/// the bottom of the boards).
+const FENCE_ROWS: std::ops::Range<usize> = 102..176;
+/// The modern fence's boards reach down to here (world units), as the
+/// original's do.
+const FENCE_BOTTOM: f32 = 176.0;
+
+/// The score's writing on the fence (x, y, width, height): "HI!", the high
+/// score (DS:12CA), the score (DS:143C), the lives (DS:1260) and "CAT".
+const TEXT: [(usize, usize, usize, usize); 5] = [
+    (16, 112, 24, 16),
+    (40, 120, 64, 8),
+    (240, 128, 64, 8),
+    (256, 116, 8, 8),
+    (272, 112, 24, 8),
+];
 
 /// The closed window tile (DS:2680): 16 rows of 5 words.
 const CLOSED_WINDOW: usize = 0x2680;
@@ -55,6 +91,10 @@ pub(super) struct Alley {
     windows: Vec<usvg::Tree>,
     /// The window steps rasterised for one view (its scale key).
     window_raster: Option<(u32, Vec<Pixmap>)>,
+    fence: Arc<Fence>,
+    /// The fence rasterised for one view and fence (scale key, fence count),
+    /// over the world, transparent around it.
+    fence_raster: Option<(u32, u32, Pixmap)>,
     /// The original's closed window, pixel by pixel (colour indices), if the
     /// game's data is there to read it from.
     closed: Option<Vec<u8>>,
@@ -64,7 +104,7 @@ pub(super) struct Alley {
 }
 
 impl Alley {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(fence: Arc<Fence>) -> Self {
         let wall = usvg::Tree::from_str(BRICK_WALL, &usvg::Options::default())
             .unwrap_or_else(|e| panic!("brick wall doesn't parse: {e}"));
         let windows = WINDOW_STEPS
@@ -91,6 +131,8 @@ impl Alley {
             raster: None,
             windows,
             window_raster: None,
+            fence,
+            fence_raster: None,
             closed,
             mask: vec![false; WIDTH * HEIGHT],
         }
@@ -130,9 +172,99 @@ impl Alley {
         self.window_raster.as_ref().map(|(_, s)| s)
     }
 
+    /// Fence number `fence` at `view`'s scale: across, placed as on the
+    /// title; down, from the planks' tops on `FENCE_TOP` to `FENCE_BOTTOM`.
+    /// Its graffiti keep clear of the score's writing and of what `vram`
+    /// shows over the fence the game drew (`image`): the bins.
+    fn fence_layer(
+        &mut self,
+        view: &View,
+        fence: u32,
+        vram: &[u8],
+        image: Option<&[u8]>,
+    ) -> Option<&Pixmap> {
+        let key = view.key();
+        if !matches!(&self.fence_raster, Some((k, f, _)) if *k == key && *f == fence) {
+            let w = (WIDTH as f32 * view.scale).ceil() as u32;
+            let h = (HEIGHT as f32 * view.scale).ceil() as u32;
+            let mut p = Pixmap::new(w.max(1), h.max(1))?;
+            let scale = self.fence.scale(view.scale);
+            let top = self.fence.top();
+            let sy =
+                (FENCE_BOTTOM - super::fence::FENCE_TOP) * view.scale / (self.fence.bottom() - top);
+            let page_w = self.fence.page().width();
+            // The page centred on the world, as the title's scene is.
+            let left = (w as f32 - page_w * scale) / 2.0;
+            let ty = super::fence::FENCE_TOP * view.scale - top * sy;
+            let shown = WIDTH as f32 * view.scale / scale;
+            let middle = page_w / 2.0;
+            // What covers the fence, pixel by pixel of the world.
+            let mut covered = vec![false; WIDTH * HEIGHT];
+            if let Some(image) = image {
+                for y in FENCE_ROWS {
+                    for x in 0..WIDTH {
+                        covered[y * WIDTH + x] = pixel(vram, x, y) != pixel(image, x, y);
+                    }
+                }
+            }
+            for (x0, y0, tw, th) in TEXT {
+                for y in y0..y0 + th {
+                    covered[y * WIDTH + x0..y * WIDTH + x0 + tw].fill(true);
+                }
+            }
+            let to_world =
+                |x: f32, y: f32| ((left + x * scale) / view.scale, (ty + y * sy) / view.scale);
+            let hidden = |x: f32, y: f32, gw: f32, gh: f32| {
+                let (wx0, wy0) = to_world(x, y);
+                let (wx1, wy1) = to_world(x + gw, y + gh);
+                let (wx0, wy0) = (wx0.max(0.0) as usize, wy0.max(0.0) as usize);
+                let (wx1, wy1) = ((wx1 as usize).min(WIDTH), (wy1 as usize).min(HEIGHT));
+                let (mut n, mut hit) = (0usize, 0usize);
+                for y in wy0..wy1 {
+                    for x in wx0..wx1 {
+                        n += 1;
+                        hit += usize::from(covered[y * WIDTH + x]);
+                    }
+                }
+                hit as f32 / n.max(1) as f32
+            };
+            self.fence.draw(
+                &mut p,
+                Transform::from_row(scale, 0.0, 0.0, sy, left, ty),
+                fence,
+                (middle - shown / 2.0, middle + shown / 2.0),
+                hidden,
+            );
+            self.fence_raster = Some((key, fence, p));
+        }
+        self.fence_raster.as_ref().map(|(_, _, p)| p)
+    }
+
+    /// Rasterise the wall and windows for `view` (the fence is laid when a
+    /// level's alley first shows: its graffiti go where the screen is clear).
     pub(super) fn prepare(&mut self, view: &View) {
         self.wall(view);
         self.window_steps(view);
+    }
+
+    /// Mark the pixels of the fence the game drew (`image`, the screen as it
+    /// was then) where `vram` still shows them.
+    fn find_fence(&mut self, vram: &[u8], image: &[u8]) {
+        for y in FENCE_ROWS {
+            for x in 0..WIDTH {
+                if pixel(vram, x, y) == pixel(image, x, y) {
+                    self.mask[y * WIDTH + x] = true;
+                }
+            }
+        }
+        // The score's writing: its black letters only.
+        for (x0, y0, w, h) in TEXT {
+            for y in y0..y0 + h {
+                for x in x0..x0 + w {
+                    self.mask[y * WIDTH + x] = pixel(vram, x, y) != 0;
+                }
+            }
+        }
     }
 
     /// Mark each window's own pixels in the mask; how far open each is, as a
@@ -179,17 +311,33 @@ impl Alley {
     /// Draw the original screen `small` (RGBA, from `vram`) over the brick
     /// wall, into `out`. False if no open wall is found (it isn't the alley
     /// as the game normally shows it): nothing is drawn then.
-    pub(super) fn draw(&mut self, out: &mut [u8], view: &View, vram: &[u8], small: &[u8]) -> bool {
+    pub(super) fn draw(
+        &mut self,
+        out: &mut [u8],
+        view: &View,
+        fence: (u32, Option<&[u8]>),
+        vram: &[u8],
+        small: &[u8],
+    ) -> bool {
         if !find_wall(vram, &mut self.mask) {
             return false;
         }
         let steps = self.find_windows(vram);
-        if self.wall(view).is_none() || self.window_steps(view).is_none() {
+        if let (_, Some(image)) = fence {
+            self.find_fence(vram, image);
+        }
+        if self.wall(view).is_none()
+            || self.window_steps(view).is_none()
+            || self.fence_layer(view, fence.0, vram, fence.1).is_none()
+        {
             return false;
         }
-        let (Some((_, wall)), Some((_, art)), mask) =
-            (&self.raster, &self.window_raster, &self.mask)
-        else {
+        let (Some((_, wall)), Some((_, art)), Some((_, _, fence_layer)), mask) = (
+            &self.raster,
+            &self.window_raster,
+            &self.fence_raster,
+            &self.mask,
+        ) else {
             return false;
         };
         let w = view.width as usize;
@@ -215,6 +363,8 @@ impl Alley {
             let scale = WINDOW_WIDTH / WINDOW_ART_FRAME;
             for (n, &step) in steps.iter().enumerate() {
                 let (x0, y0) = window_at(n);
+                let kind =
+                    usize::from(super::fence::jitter(fence.0 ^ 0x57_1D_0E, n as u32) < CURTAINED);
                 let middle = (
                     x0 as f32 + WINDOW_SIZE.0 as f32 / 2.0,
                     y0 as f32 + WINDOW_SIZE.1 as f32 / 2.0,
@@ -224,11 +374,20 @@ impl Alley {
                 super::blend(
                     out,
                     view.width,
-                    &art[step],
+                    &art[kind * STEPS + step],
                     x.round() as i32,
                     y.round() as i32,
                 );
             }
+        }
+        if fence.1.is_some() {
+            super::blend(
+                out,
+                view.width,
+                fence_layer,
+                view.left.round() as i32,
+                view.top.round() as i32,
+            );
         }
         // The original screen over it, but for the backdrop's pixels.
         for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
@@ -357,7 +516,7 @@ mod tests {
         if !crate::game_data::load_for_tests() {
             return;
         }
-        let mut a = Alley::new();
+        let mut a = Alley::new(Arc::new(Fence::new()));
         let vram = alley(a.closed.as_ref().expect("loaded"));
         assert!(find_wall(&vram, &mut a.mask));
         let steps = a.find_windows(&vram);
@@ -375,13 +534,13 @@ mod tests {
     #[ignore = "writes an image to look at"]
     fn save_alley() {
         assert!(crate::game_data::load_for_tests());
-        let mut a = Alley::new();
+        let mut a = Alley::new(Arc::new(Fence::new()));
         let vram = alley(a.closed.as_ref().expect("loaded"));
         let mut small = vec![0u8; WIDTH * HEIGHT * 4];
         convert_cga_to_rgba(&vram, &mut small, 1, 0);
         let view = View::fit(1280, 800);
         let mut out = vec![0u8; 1280 * 800 * 4];
-        assert!(a.draw(&mut out, &view, &vram, &small));
+        assert!(a.draw(&mut out, &view, (1, None), &vram, &small));
         let mut ppm = b"P6\n1280 800\n255\n".to_vec();
         for px in out.chunks_exact(4) {
             ppm.extend_from_slice(&px[..3]);

@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 96" width="184" height="96">
+  <defs>
+    <clipPath id="aperture_clip_step_4">
+      <rect x="24" y="18" width="136" height="56" />
+    </clipPath>
+    <linearGradient id="glass_grad_step_4" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#35d0ff" />
+      <stop offset="55%" stop-color="#179ec9" />
+      <stop offset="100%" stop-color="#0f6c91" />
+    </linearGradient>
+    <linearGradient id="interior_grad_step_4" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#090c14" />
+      <stop offset="100%" stop-color="#141c2b" />
+    </linearGradient>
+    <linearGradient id="curtain_grad_step_4" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#c95b63" />
+      <stop offset="50%" stop-color="#a8434b" />
+      <stop offset="100%" stop-color="#782931" />
+    </linearGradient>
+  </defs>
+
+  <g id="step_4">
+    <!-- Wall Drop Shadow -->
+    <path d="M 10,16 L 178,16 L 178,88 L 16,88 L 16,84 L 10,84 Z" fill="#181318" opacity="0.45" />
+
+    <!-- Interior Room Background -->
+    <rect x="24" y="18" width="136" height="56" fill="url(#interior_grad_step_4)" />
+
+    <!-- Clipped Interior Elements: Inner Sill Ledge, Curtains, Sliding Sash -->
+    <g clip-path="url(#aperture_clip_step_4)">
+      
+      <!-- Detailed Interior Wooden/Stone Sill Floor & Molding -->
+      <rect x="24" y="62" width="136" height="12" fill="#2d3b52" />
+      <line x1="24" y1="62" x2="160" y2="62" stroke="#4d648a" stroke-width="2" />
+      <line x1="24" y1="66" x2="160" y2="66" stroke="#1b2333" stroke-width="1.5" />
+      <!-- Subtle perspective lines on inner sill -->
+      <line x1="42" y1="62" x2="36" y2="74" stroke="#1b2333" stroke-width="1.5" />
+      <line x1="142" y1="62" x2="148" y2="74" stroke="#1b2333" stroke-width="1.5" />
+
+      <!-- Interior Curtain Rod -->
+      <line x1="24" y1="21" x2="160" y2="21" stroke="#1e2636" stroke-width="2.5" />
+      <line x1="24" y1="20.5" x2="160" y2="20.5" stroke="#53688c" stroke-width="1" />
+
+      <!-- Left Gathered Curtain with Pleats & Tie-back -->
+      <g id="curtain_left">
+        <path d="M 24,19 L 42,19 Q 37,36 34,45 Q 40,56 44,70 L 24,70 Z"
+              fill="url(#curtain_grad_step_4)" stroke="#141016" stroke-width="1.8" stroke-linejoin="round" />
+        <!-- Curtain Pleat Folds -->
+        <path d="M 28,19 Q 26,36 25,45 Q 28,57 29,70"
+              fill="none" stroke="#611e25" stroke-width="1.4" />
+        <path d="M 33,19 Q 30,36 28,45 Q 32,57 35,70"
+              fill="none" stroke="#e07b82" stroke-width="1.2" opacity="0.7" />
+        <!-- Curtain Tie-back Band -->
+        <path d="M 24,44 Q 29,46 34,45"
+              fill="none" stroke="#f0c265" stroke-width="2.4" stroke-linecap="round" />
+      </g>
+
+      <!-- Right Gathered Curtain with Pleats & Tie-back -->
+      <g id="curtain_right">
+        <path d="M 160,19 L 142,19 Q 147,36 150,45 Q 144,56 140,70 L 160,70 Z"
+              fill="url(#curtain_grad_step_4)" stroke="#141016" stroke-width="1.8" stroke-linejoin="round" />
+        <!-- Curtain Pleat Folds -->
+        <path d="M 156,19 Q 158,36 159,45 Q 156,57 155,70"
+              fill="none" stroke="#611e25" stroke-width="1.4" />
+        <path d="M 151,19 Q 154,36 156,45 Q 152,57 149,70"
+              fill="none" stroke="#e07b82" stroke-width="1.2" opacity="0.7" />
+        <!-- Curtain Tie-back Band -->
+        <path d="M 160,44 Q 155,46 150,45"
+              fill="none" stroke="#f0c265" stroke-width="2.4" stroke-linecap="round" />
+      </g>
+
+      <!-- Sliding Cyan Glass Sash (slides left as window opens) -->
+      <g id="sliding_sash" transform="translate(-117, 0)">
+        <rect x="24" y="18" width="136" height="56" fill="url(#glass_grad_step_4)" fill-opacity="0.82" />
+        <!-- Subtle Venetian Slats -->
+        <g stroke="#0c5575" stroke-width="1.2" opacity="0.45">
+          <line x1="28" y1="25" x2="156" y2="25" />
+          <line x1="28" y1="32" x2="156" y2="32" />
+          <line x1="28" y1="39" x2="156" y2="39" />
+          <line x1="28" y1="46" x2="156" y2="46" />
+          <line x1="28" y1="53" x2="156" y2="53" />
+          <line x1="28" y1="60" x2="156" y2="60" />
+        </g>
+        <!-- Diagonal Comic Glass Reflections -->
+        <polygon points="44,20 58,20 38,72 28,72" fill="#a8f0ff" opacity="0.55" />
+        <polygon points="64,20 70,20 50,72 44,72" fill="#a8f0ff" opacity="0.4" />
+        <polygon points="112,20 124,20 104,72 94,72" fill="#a8f0ff" opacity="0.45" />
+        <!-- Center Mullion Bar & Sash Frame -->
+        <rect x="24" y="18" width="136" height="56" fill="none" stroke="#181318" stroke-width="3" />
+        <rect x="89" y="18" width="6" height="56" fill="#354866" stroke="#181318" stroke-width="2" />
+        <!-- Handle on Right Edge of Sliding Sash -->
+        <rect x="153" y="41" width="4" height="10" rx="1.5" fill="#7c96bd" stroke="#181318" stroke-width="1.5" />
+      </g>
+
+    </g>
+
+    <!-- Exterior Slate-Stone Side Jambs -->
+    <rect x="12" y="16" width="12" height="60" fill="#3b4d6b" stroke="#181318" stroke-width="2.2" />
+    <line x1="15" y1="18" x2="15" y2="74" stroke="#5d769e" stroke-width="1.5" />
+    <rect x="160" y="16" width="12" height="60" fill="#3b4d6b" stroke="#181318" stroke-width="2.2" />
+    <line x1="163" y1="18" x2="163" y2="74" stroke="#5d769e" stroke-width="1.5" />
+
+    <!-- Exterior Top Stone Lintel -->
+    <path d="M 8,8 L 176,8 L 174,18 L 10,18 Z" fill="#465b7d" stroke="#181318" stroke-width="2.2" stroke-linejoin="round" />
+    <line x1="11" y1="11" x2="173" y2="11" stroke="#6c87b3" stroke-width="1.8" />
+    <!-- Lintel Weathering Crack -->
+    <path d="M 128,8 L 125,13 L 127,16" fill="none" stroke="#181318" stroke-width="1.5" stroke-linecap="round" />
+
+    <!-- Exterior Weathered Stone Windowsill (with top ledge highlight & lip) -->
+    <g id="exterior_sill">
+      <!-- Main Sill Body -->
+      <path d="M 7,74 L 177,74 L 179,84 L 5,84 Z" fill="#4b6185" stroke="#181318" stroke-width="2.2" stroke-linejoin="round" />
+      <!-- Top Bevel Highlight where cat perches -->
+      <polygon points="9,75 175,75 176,78 8,78" fill="#7793bf" />
+      <!-- Under-lip Shadow -->
+      <line x1="7" y1="81.5" x2="177" y2="81.5" stroke="#28354a" stroke-width="2" />
+      <!-- Weathered Stone Chips & Cracks -->
+      <path d="M 48,74 L 46,79 L 49,82" fill="none" stroke="#181318" stroke-width="1.5" stroke-linecap="round" />
+      <path d="M 138,77 L 141,81 L 139,84" fill="none" stroke="#181318" stroke-width="1.5" stroke-linecap="round" />
+    </g>
+  </g>
+</svg>
