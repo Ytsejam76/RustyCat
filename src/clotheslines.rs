@@ -1261,6 +1261,7 @@ impl Clothesline {
             global_back_buffer(BlockDesc::new(8, 2)),
             CLOTHESLINES_SCORE_SPRITES[self.idx],
         );
+        gc.framebuffer_ref().badge_shown(self.idx, self.screen_off);
         cat.save_background(gc);
 
         // The original code called the add_score method (CS:2706) here, but the score

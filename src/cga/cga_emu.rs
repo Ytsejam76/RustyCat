@@ -159,6 +159,8 @@ pub struct ModernFrame {
     pub mice: Vec<(MouseInfo, Rect)>,
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; crate::scene::MICE],
+    /// The caught mice's score badges: their line and place.
+    pub badges: Vec<(usize, Rect)>,
     /// The game is in the alley (where the modern look has its art).
     pub alley: bool,
     /// The game is on its title screen.
@@ -253,6 +255,11 @@ impl Framebuffer {
         }
     }
 
+    /// A caught mouse's score badge went at byte `offset` of the screen.
+    pub fn badge_shown(&self, line: usize, offset: usize) {
+        self.scene().badge_shown(line, offset);
+    }
+
     /// The game put the background back over a line's mouse.
     pub fn mouse_erased(&self, line: usize) {
         self.scene().mouse_erased(line);
@@ -268,14 +275,21 @@ impl Framebuffer {
     /// they match.
     pub fn modern_frame(&self) -> ModernFrame {
         let mut vram = Box::new([0u8; FRAMEBUFFER_SIZE]);
-        let (replaced, alley, laundry) = {
+        let (replaced, alley, laundry, badges) = {
             let g = self.buf.lock().expect("framebuffer mutex poisoned");
             vram.copy_from_slice(g.as_ref().as_ref());
             let scene = self.scene();
+            let badges = scene
+                .badges
+                .iter()
+                .enumerate()
+                .filter_map(|(line, b)| Some((line, (*b)?)))
+                .collect();
             (
                 scene.remove(&mut vram),
                 scene.cat_replaceable,
                 scene.laundry.clone(),
+                badges,
             )
         };
         ModernFrame {
@@ -285,6 +299,7 @@ impl Framebuffer {
             cat: replaced.cat,
             mice: replaced.mice,
             laundry,
+            badges,
             alley,
             title: self.title.load(Ordering::Acquire),
             fence: self.fence.load(Ordering::Acquire),

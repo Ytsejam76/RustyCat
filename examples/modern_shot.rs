@@ -59,7 +59,10 @@ fn shoot(fb: &Framebuffer, renderer: &mut ModernRenderer, dir: &Path, name: &str
     save_ppm(&dir.join(format!("{name}_modern.ppm")), &big, w, h);
     println!("{name}: cat {:?} mice {:?}", frame.cat, frame.mice);
     for (line, garments) in frame.laundry.iter().enumerate() {
-        let row: Vec<String> = garments.iter().map(|g| format!("{}{:?}", g.x, g.kind)).collect();
+        let row: Vec<String> = garments
+            .iter()
+            .map(|g| format!("{}{:?}", g.x, g.kind))
+            .collect();
         println!("  line {line}: {}", row.join(" "));
     }
 }
@@ -215,6 +218,7 @@ fn main() {
                     cat: None,
                     mice: frame.mice.clone(),
                     laundry: frame.laundry.clone(),
+                    badges: frame.badges.clone(),
                     alley: frame.alley,
                     title: frame.title,
                     fence: frame.fence,

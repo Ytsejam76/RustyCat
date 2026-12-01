@@ -391,6 +391,7 @@ impl ModernRenderer {
                 view,
                 (frame.fence, frame.fence_image.as_deref().map(|i| &i[..])),
                 &frame.laundry,
+                &frame.badges,
                 &frame.vram[..],
                 &self.small,
             ))

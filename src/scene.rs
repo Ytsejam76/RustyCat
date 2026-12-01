@@ -232,6 +232,8 @@ pub struct SceneState {
     mice: [Option<(u64, CatPatch, MouseInfo)>; MICE],
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; MICE],
+    /// Where each line's score badge is, while a caught mouse's shows.
+    pub badges: [Option<Rect>; MICE],
     drawn: u64,
 }
 
@@ -280,11 +282,29 @@ impl SceneState {
         if let Some(slot) = self.mice.get_mut(line) {
             *slot = None;
         }
+        if let Some(badge) = self.badges.get_mut(line) {
+            *badge = None;
+        }
     }
 
-    /// The screen was drawn afresh: no mouse is on it.
+    /// The screen was drawn afresh: no mouse is on it, nor any badge.
     pub fn mice_gone(&mut self) {
         self.mice = Default::default();
+        self.badges = Default::default();
+    }
+
+    /// A caught mouse's score badge, 16 by 8 pixels, went at byte `offset`
+    /// of the screen on `line`.
+    pub fn badge_shown(&mut self, line: usize, offset: usize) {
+        let in_plane = offset % PLANE_OFFSET;
+        if let Some(badge) = self.badges.get_mut(line) {
+            *badge = Some(Rect {
+                x: (in_plane % BYTES_PER_LINE) as u32 * 4,
+                y: (in_plane / BYTES_PER_LINE) as u32 * 2 + u32::from(offset >= PLANE_OFFSET),
+                w: 16,
+                h: 8,
+            });
+        }
     }
 
     /// Take the cat and the mice off `vram`, where the game says they can be

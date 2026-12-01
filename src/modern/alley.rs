@@ -44,9 +44,21 @@ const WINDOW_STEPS: [&str; 8] = [
 ];
 /// Steps per kind of window.
 const STEPS: usize = 4;
-/// The share of the windows, picked anew for each fence (each level), with
-/// the sill and curtain.
-const CURTAINED: f32 = 0.33;
+/// How often each kind is picked (shares adding to 1), anew for each fence
+/// (each level): plain, with the sill and curtain.
+const KINDS: [f32; 2] = [0.67, 0.33];
+
+/// The score badges, for the top line's mice to the bottom's (90, 70, 50
+/// points): each a 160-unit square on its page, its middle at 110, 110.
+const BADGES: [&str; 3] = [
+    include_str!("../../assets/modern/badges/badge_90.svg"),
+    include_str!("../../assets/modern/badges/badge_70.svg"),
+    include_str!("../../assets/modern/badges/badge_50.svg"),
+];
+const BADGE_MIDDLE: f32 = 110.0;
+const BADGE_ART: f32 = 160.0;
+/// A badge's side, in world units.
+const BADGE_SIDE: f32 = 12.0;
 
 /// The original's windows: three rows of four, 40 by 16 pixels, their top
 /// left corners here (CS's window lines, DS:03C5, 08C5, 0DC5, 80 pixels
@@ -94,6 +106,9 @@ pub(super) struct Alley {
     /// The window steps rasterised for one view (its scale key).
     window_raster: Option<(u32, Vec<Pixmap>)>,
     laundry: Laundry,
+    badges: Vec<usvg::Tree>,
+    /// The badges rasterised for one view (its scale key).
+    badge_raster: Option<(u32, Vec<Pixmap>)>,
     fence: Arc<Fence>,
     /// The fence rasterised for one view and fence (scale key, fence count),
     /// over the world, transparent around it.
@@ -135,6 +150,14 @@ impl Alley {
             windows,
             window_raster: None,
             laundry: Laundry::new(),
+            badges: BADGES
+                .iter()
+                .map(|svg| {
+                    usvg::Tree::from_str(svg, &usvg::Options::default())
+                        .unwrap_or_else(|e| panic!("badge doesn't parse: {e}"))
+                })
+                .collect(),
+            badge_raster: None,
             fence,
             fence_raster: None,
             closed,
@@ -174,6 +197,21 @@ impl Alley {
             self.window_raster = Some((key, steps));
         }
         self.window_raster.as_ref().map(|(_, s)| s)
+    }
+
+    /// The badges at `view`'s scale.
+    fn badge_art(&mut self, view: &View) -> Option<&Vec<Pixmap>> {
+        let key = view.key();
+        if !matches!(&self.badge_raster, Some((k, _)) if *k == key) {
+            let scale = BADGE_SIDE / BADGE_ART * view.scale;
+            let all = self
+                .badges
+                .iter()
+                .map(|t| super::rasterise(t, scale, false))
+                .collect::<Option<Vec<_>>>()?;
+            self.badge_raster = Some((key, all));
+        }
+        self.badge_raster.as_ref().map(|(_, b)| b)
     }
 
     /// Fence number `fence` at `view`'s scale: across, placed as on the
@@ -315,12 +353,14 @@ impl Alley {
     /// Draw the original screen `small` (RGBA, from `vram`) over the brick
     /// wall, into `out`. False if no open wall is found (it isn't the alley
     /// as the game normally shows it): nothing is drawn then.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &mut self,
         out: &mut [u8],
         view: &View,
         fence: (u32, Option<&[u8]>),
         laundry: &[Vec<Garment>],
+        badges: &[(usize, crate::scene::Rect)],
         vram: &[u8],
         small: &[u8],
     ) -> bool {
@@ -335,22 +375,39 @@ impl Alley {
                 self.mask[y * WIDTH..(y + 1) * WIDTH].fill(true);
             }
         }
+        // The original's score badges.
+        for (_, b) in badges {
+            for y in b.y as usize..(b.y + b.h).min(HEIGHT as u32) as usize {
+                for x in b.x as usize..(b.x + b.w).min(WIDTH as u32) as usize {
+                    self.mask[y * WIDTH + x] = true;
+                }
+            }
+        }
         let steps = self.find_windows(vram);
         if let (_, Some(image)) = fence {
             self.find_fence(vram, image);
         }
         if self.wall(view).is_none()
             || self.window_steps(view).is_none()
+            || self.badge_art(view).is_none()
             || self.fence_layer(view, fence.0, vram, fence.1).is_none()
         {
             return false;
         }
-        let (Some((_, wall)), Some((_, art)), Some((_, _, fence_layer)), mask) = (
+        let (
+            Some((_, wall)),
+            Some((_, art)),
+            Some((_, _, fence_layer)),
+            Some((_, badge_art)),
+            mask,
+        ) = (
             &self.raster,
             &self.window_raster,
             &self.fence_raster,
+            &self.badge_raster,
             &self.mask,
-        ) else {
+        )
+        else {
             return false;
         };
         let w = view.width as usize;
@@ -376,8 +433,14 @@ impl Alley {
             let scale = WINDOW_WIDTH / WINDOW_ART_FRAME;
             for (n, &step) in steps.iter().enumerate() {
                 let (x0, y0) = window_at(n);
-                let kind =
-                    usize::from(super::fence::jitter(fence.0 ^ 0x57_1D_0E, n as u32) < CURTAINED);
+                let mut pick = super::fence::jitter(fence.0 ^ 0x57_1D_0E, n as u32);
+                let kind = KINDS
+                    .iter()
+                    .position(|&share| {
+                        pick -= share;
+                        pick < 0.0
+                    })
+                    .unwrap_or(0);
                 let middle = (
                     x0 as f32 + WINDOW_SIZE.0 as f32 / 2.0,
                     y0 as f32 + WINDOW_SIZE.1 as f32 / 2.0,
@@ -403,6 +466,18 @@ impl Alley {
                 view.left.round() as i32,
                 view.top.round() as i32,
             );
+        }
+        // The caught mice's badges, over all that.
+        let scale = BADGE_SIDE / BADGE_ART;
+        for &(line, b) in badges {
+            let Some(p) = badge_art.get(line) else {
+                continue;
+            };
+            let x = view.x(b.x as f32 + b.w as f32 / 2.0 - BADGE_MIDDLE * scale);
+            // Its middle where the original's was, but inside the screen.
+            let middle = (b.y as f32 + b.h as f32 / 2.0).max(BADGE_SIDE / 2.0 + 0.5);
+            let y = view.y(middle - BADGE_MIDDLE * scale);
+            super::blend(out, view.width, p, x.round() as i32, y.round() as i32);
         }
         // The original screen over it, but for the backdrop's pixels.
         for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
@@ -555,7 +630,43 @@ mod tests {
         convert_cga_to_rgba(&vram, &mut small, 1, 0);
         let view = View::fit(1280, 800);
         let mut out = vec![0u8; 1280 * 800 * 4];
-        assert!(a.draw(&mut out, &view, (1, None), &[], &vram, &small));
+        assert!(a.draw(
+            &mut out,
+            &view,
+            (1, None),
+            &[],
+            &[
+                (
+                    0,
+                    crate::scene::Rect {
+                        x: 64,
+                        y: 0,
+                        w: 16,
+                        h: 8
+                    }
+                ),
+                (
+                    1,
+                    crate::scene::Rect {
+                        x: 140,
+                        y: 32,
+                        w: 16,
+                        h: 8
+                    }
+                ),
+                (
+                    2,
+                    crate::scene::Rect {
+                        x: 220,
+                        y: 64,
+                        w: 16,
+                        h: 8
+                    }
+                ),
+            ],
+            &vram,
+            &small,
+        ));
         let mut ppm = b"P6\n1280 800\n255\n".to_vec();
         for px in out.chunks_exact(4) {
             ppm.extend_from_slice(&px[..3]);
