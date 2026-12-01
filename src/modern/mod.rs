@@ -186,6 +186,9 @@ pub struct ModernRenderer {
     title: title::Title,
     mice: mouse::Mice,
     alley: alley::Alley,
+    /// Different for each run, so the fences laid out from the game's count
+    /// of them (planks, graffiti, litter, windows) differ from run to run.
+    run: u32,
     /// The fence the game built last, as the title draws it.
     fence: u32,
     /// The art rasterised for the current view's scale only: every piece is
@@ -252,6 +255,7 @@ impl ModernRenderer {
             title: title::Title::new(fence.clone()),
             mice: mouse::Mice::new(),
             alley: alley::Alley::new(fence),
+            run: seed_from_clock() | 1,
             fence: 0,
             cache: HashMap::new(),
             scale_key: 0,
@@ -373,6 +377,17 @@ impl ModernRenderer {
         self.stride
     }
 
+    /// The number the layout of the game's fence number `fence` is drawn
+    /// from: 0 (the fence as drawn) before the game has built one, else
+    /// mixed with this run's own number.
+    fn layout(&self, fence: u32) -> u32 {
+        if fence == 0 {
+            0
+        } else {
+            (fence.wrapping_mul(0x9E37_79B1) ^ self.run).max(1)
+        }
+    }
+
     /// Draw `frame` into `out`, the canvas of `view`.
     pub fn render(&mut self, frame: &ModernFrame, out: &mut [u8], view: &View) {
         self.follow_scale(view, Instant::now());
@@ -383,15 +398,19 @@ impl ModernRenderer {
             frame.background,
         );
         if frame.title {
-            self.fence = frame.fence;
-            self.title.draw(out, view, frame.fence);
+            self.fence = self.layout(frame.fence);
+            self.title.draw(out, view, self.fence);
         } else if !(frame.alley
             && self.alley.draw(
                 out,
                 view,
-                (frame.fence, frame.fence_image.as_deref().map(|i| &i[..])),
+                (
+                    self.layout(frame.fence),
+                    frame.fence_image.as_deref().map(|i| &i[..]),
+                ),
                 &frame.laundry,
                 &frame.badges,
+                &frame.dirt,
                 &frame.vram[..],
                 &self.small,
             ))

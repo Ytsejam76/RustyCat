@@ -35,7 +35,7 @@ macro_rules! litter {
 
 /// The litter, each piece (or small heap) its own drawing cut to its size
 /// (`tools/split_sheet.py`), drawn `LITTER_SCALE` of it on the page.
-const LITTER: &[&str] = litter!(
+pub(super) const LITTER: &[&str] = litter!(
     "02", "05", "06", "07", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "21",
     "22", "23", "24", "25", "26", "27", "28", "29", "31", "32", "33", "35", "36", "37", "39", "42",
     "43", "44", "45", "46",

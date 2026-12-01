@@ -234,6 +234,8 @@ pub struct SceneState {
     pub laundry: [Vec<Garment>; MICE],
     /// Where each line's score badge is, while a caught mouse's shows.
     pub badges: [Option<Rect>; MICE],
+    /// The litter the game strewed on the pavement ("dirt").
+    pub dirt: Vec<Rect>,
     drawn: u64,
 }
 
@@ -287,10 +289,24 @@ impl SceneState {
         }
     }
 
-    /// The screen was drawn afresh: no mouse is on it, nor any badge.
+    /// The screen was drawn afresh: no mouse is on it, nor any badge, nor
+    /// litter.
     pub fn mice_gone(&mut self) {
         self.mice = Default::default();
         self.badges = Default::default();
+        self.dirt.clear();
+    }
+
+    /// The game strewed a piece of litter, `width_words` by `rows`, at byte
+    /// `offset` of the screen.
+    pub fn dirt_drawn(&mut self, offset: usize, width_words: usize, rows: usize) {
+        let in_plane = offset % PLANE_OFFSET;
+        self.dirt.push(Rect {
+            x: (in_plane % BYTES_PER_LINE) as u32 * 4,
+            y: (in_plane / BYTES_PER_LINE) as u32 * 2 + u32::from(offset >= PLANE_OFFSET),
+            w: width_words as u32 * 8,
+            h: rows as u32,
+        });
     }
 
     /// A caught mouse's score badge, 16 by 8 pixels, went at byte `offset`

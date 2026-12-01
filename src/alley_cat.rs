@@ -889,7 +889,12 @@ impl AlleyCat {
             debug!("Plotting random dirt idx {}  base: {}", idx, base);
             let idx = usize::from(DIRT_OFFSETS.get(idx));
 
-            bitblt_blocks(gc, dest, &SE_DIRT[idx / 2]);
+            let dirt = &SE_DIRT[idx / 2];
+            bitblt_blocks(gc, dest, dirt);
+            // The modern look strews its own litter there.
+            let desc = dirt.desc();
+            gc.framebuffer_ref()
+                .dirt_drawn(dest, desc.width(), desc.height());
         }
     }
 
@@ -3488,4 +3493,3 @@ impl AlleyCat {
 }
 
 // ex:set ts=4 sw=4 et:
-

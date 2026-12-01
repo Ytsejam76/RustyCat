@@ -26,7 +26,7 @@ use super::View;
 use super::fence::Fence;
 use super::laundry::{self, Laundry};
 use crate::cga::cga_emu::{BYTES_PER_LINE, HEIGHT, PLANE_OFFSET, WIDTH};
-use crate::scene::Garment;
+use crate::scene::{Garment, Rect as SceneRect};
 
 const BRICK_WALL: &str = include_str!("../../assets/modern/alley/brick_wall.svg");
 
@@ -59,6 +59,14 @@ const BADGE_MIDDLE: f32 = 110.0;
 const BADGE_ART: f32 = 160.0;
 /// A badge's side, in world units.
 const BADGE_SIDE: f32 = 12.0;
+
+/// A piece of litter on the pavement: its top left corner (world units) and
+/// its drawing.
+type Strewn = (f32, f32, Pixmap);
+
+/// The litter in place of a piece of the game's is fitted in that piece's
+/// box, this much of it.
+const LITTER_GROW: f32 = 1.0;
 
 /// The original's windows: three rows of four, 40 by 16 pixels, their top
 /// left corners here (CS's window lines, DS:03C5, 08C5, 0DC5, 80 pixels
@@ -107,6 +115,10 @@ pub(super) struct Alley {
     window_raster: Option<(u32, Vec<Pixmap>)>,
     laundry: Laundry,
     badges: Vec<usvg::Tree>,
+    /// The litter, as on the title, and the pieces rasterised for one view
+    /// (its scale key), each at the size of the piece it replaces.
+    litter: Vec<usvg::Tree>,
+    litter_raster: Option<((u32, u32, usize), Vec<Strewn>)>,
     /// The badges rasterised for one view (its scale key).
     badge_raster: Option<(u32, Vec<Pixmap>)>,
     fence: Arc<Fence>,
@@ -158,6 +170,14 @@ impl Alley {
                 })
                 .collect(),
             badge_raster: None,
+            litter: super::title::LITTER
+                .iter()
+                .map(|svg| {
+                    usvg::Tree::from_str(svg, &usvg::Options::default())
+                        .unwrap_or_else(|e| panic!("litter doesn't parse: {e}"))
+                })
+                .collect(),
+            litter_raster: None,
             fence,
             fence_raster: None,
             closed,
@@ -212,6 +232,37 @@ impl Alley {
             self.badge_raster = Some((key, all));
         }
         self.badge_raster.as_ref().map(|(_, b)| b)
+    }
+
+    /// The litter in place of the game's `dirt` for fence `fence`, at
+    /// `view`'s scale: each piece with its top left corner (world units).
+    fn litter_for(
+        &mut self,
+        view: &View,
+        fence: u32,
+        dirt: &[SceneRect],
+    ) -> Option<&Vec<Strewn>> {
+        let key = (view.key(), fence, dirt.len());
+        if !matches!(&self.litter_raster, Some((k, _)) if *k == key) {
+            let mut all = Vec::new();
+            for (i, d) in dirt.iter().enumerate() {
+                let n = self.litter.len();
+                let piece =
+                    (super::fence::jitter(fence ^ 0xD1A7, i as u32) * n as f32) as usize % n;
+                let size = self.litter[piece].size();
+                // As big as the piece it stands for, give or take.
+                let (bw, bh) = (d.w as f32 * LITTER_GROW, d.h as f32 * LITTER_GROW);
+                let scale = (bw / size.width()).min(bh / size.height());
+                let (w, h) = (size.width() * scale, size.height() * scale);
+                let x = d.x as f32 + d.w as f32 / 2.0 - w / 2.0;
+                let y = (d.y + d.h) as f32 - h;
+                if let Some(p) = super::rasterise(&self.litter[piece], scale * view.scale, false) {
+                    all.push((x, y, p));
+                }
+            }
+            self.litter_raster = Some((key, all));
+        }
+        self.litter_raster.as_ref().map(|(_, l)| l)
     }
 
     /// Fence number `fence` at `view`'s scale: across, placed as on the
@@ -361,6 +412,7 @@ impl Alley {
         fence: (u32, Option<&[u8]>),
         laundry: &[Vec<Garment>],
         badges: &[(usize, crate::scene::Rect)],
+        dirt: &[SceneRect],
         vram: &[u8],
         small: &[u8],
     ) -> bool {
@@ -373,6 +425,33 @@ impl Alley {
         for &row in &laundry::LINES {
             for y in row - 1..(row + 1 + laundry::DEEPEST).min(HEIGHT) {
                 self.mask[y * WIDTH..(y + 1) * WIDTH].fill(true);
+            }
+        }
+        // The game's litter: its own place, and the pavement around where
+        // the modern piece goes (what passes in front stays).
+        if self.litter_for(view, fence.0, dirt).is_none() {
+            return false;
+        }
+        let pavement = pixel(vram, 0, HEIGHT - 1);
+        for d in dirt {
+            for y in d.y as usize..((d.y + d.h) as usize).min(HEIGHT) {
+                for x in d.x as usize..((d.x + d.w) as usize).min(WIDTH) {
+                    self.mask[y * WIDTH + x] = true;
+                }
+            }
+        }
+        if let Some((_, pieces)) = &self.litter_raster {
+            for (x, y, p) in pieces {
+                let (x0, y0) = (x.max(0.0) as usize, y.max(0.0) as usize);
+                let x1 = ((x + p.width() as f32 / view.scale).ceil() as usize).min(WIDTH);
+                let y1 = ((y + p.height() as f32 / view.scale).ceil() as usize).min(HEIGHT);
+                for yy in y0..y1 {
+                    for xx in x0..x1 {
+                        if pixel(vram, xx, yy) == pavement {
+                            self.mask[yy * WIDTH + xx] = true;
+                        }
+                    }
+                }
             }
         }
         // The original's score badges.
@@ -414,12 +493,20 @@ impl Alley {
         let (left, top) = (view.left as i64, view.top as i64);
         let (ww, wh) = (wall.width() as i64, wall.height() as i64);
         let data = wall.data();
-        // The backdrop: the wall, then the windows on it.
+        // The backdrop: the wall, then the windows on it; under the fence,
+        // the pavement, in the original's colour.
+        let paved = {
+            let at = ((HEIGHT - 1) * WIDTH) * 4;
+            [small[at], small[at + 1], small[at + 2], 255]
+        };
+        let pavement_from = view.y(FENCE_BOTTOM).round() as usize;
         for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
             let wy = y as i64 - top;
             for (x, px) in row.chunks_exact_mut(4).enumerate() {
                 let wx = x as i64 - left;
-                if (0..ww).contains(&wx) && (0..wh).contains(&wy) {
+                if y >= pavement_from {
+                    px.copy_from_slice(&paved);
+                } else if (0..ww).contains(&wx) && (0..wh).contains(&wy) {
                     // The wall is opaque: no blending.
                     let at = ((wy * ww + wx) * 4) as usize;
                     px.copy_from_slice(&data[at..at + 4]);
@@ -466,6 +553,18 @@ impl Alley {
                 view.left.round() as i32,
                 view.top.round() as i32,
             );
+        }
+        // The litter on the pavement.
+        if let Some((_, pieces)) = &self.litter_raster {
+            for (x, y, p) in pieces {
+                super::blend(
+                    out,
+                    view.width,
+                    p,
+                    view.x(*x).round() as i32,
+                    view.y(*y).round() as i32,
+                );
+            }
         }
         // The caught mice's badges, over all that.
         let scale = BADGE_SIDE / BADGE_ART;
@@ -664,6 +763,7 @@ mod tests {
                     }
                 ),
             ],
+            &[],
             &vram,
             &small,
         ));
