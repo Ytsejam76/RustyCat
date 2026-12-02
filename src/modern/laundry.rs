@@ -13,37 +13,99 @@ use super::View;
 use crate::scene::{Garment, GarmentKind};
 
 macro_rules! laundry {
-    ($($name:literal),* $(,)?) => {
-        &[$(include_str!(concat!("../../assets/modern/laundry/", $name, ".svg"))),*]
+    ($([$($name:literal),* $(,)?]),* $(,)?) => {
+        &[$(&[$(include_str!(concat!("../../assets/modern/laundry/", $name, ".svg"))),*]),*]
     };
 }
 
-/// The drawings: the shirt slot's (anything that fills it), then the pants'
-/// (all hanging long, and the scarf) and the socks' (half a slot wide).
-const ART: &[&str] = laundry!(
-    "tshirt_cyan",
-    "dress_coral",
-    "towel_striped",
-    "bedsheet_billowing",
-    "sweater_striped",
-    "tanktop_coral",
-    "onesie_mint",
-    "apron_skyblue",
-    "quilt_patchwork",
-    "underwear_set",
-    "jeans_blue",
-    "overalls_indigo",
-    "pajamas_navy",
-    "shorts_olive",
-    "skirt_plum",
-    "scarf_crimson",
-    "socks_pair",
-    "kneesocks_pair",
-);
+/// The garments: the shirt slot's (anything that fills it), then the pants'
+/// (all hanging long, and the scarf) and the socks' (half a slot wide). A
+/// piece gets a garment, then one of its colourways, so a garment drawn in
+/// many colours doesn't hang more often than one drawn in one.
+const GARMENTS: &[&[&str]] = laundry![
+    ["tshirt_cyan"],
+    ["dress_coral"],
+    ["towel_striped"],
+    ["bedsheet_billowing"],
+    [
+        "sweater_mustard_teal",
+        "sweater_crimson_cream",
+        "sweater_forest_ochre",
+        "sweater_indigo_coral",
+    ],
+    [
+        "tanktop_coral_cream",
+        "tanktop_sky_navy",
+        "tanktop_lemon_plum",
+        "tanktop_mint_terracotta",
+    ],
+    [
+        "onesie_mint_cream",
+        "onesie_peach_coral",
+        "onesie_babyblue_sky",
+        "onesie_butter_amber",
+    ],
+    [
+        "apron_skyblue_denim",
+        "apron_terracotta_cream",
+        "apron_sage_ochre",
+        "apron_charcoal_amber",
+    ],
+    [
+        "quilt_retro_warm",
+        "quilt_ocean_breeze",
+        "quilt_berry_meadow",
+        "quilt_autumn_harvest",
+    ],
+    [
+        "underwear_lavender_yellow",
+        "underwear_cyan_coral",
+        "underwear_mint_peach",
+        "underwear_rose_sky",
+    ],
+    ["jeans_blue"],
+    [
+        "overalls_indigo_denim",
+        "overalls_olive_canvas",
+        "overalls_rust_corduroy",
+        "overalls_slate_workwear",
+    ],
+    [
+        "pajamas_navy_gold",
+        "pajamas_burgundy_peach",
+        "pajamas_teal_mint",
+        "pajamas_plum_lavender",
+    ],
+    [
+        "shorts_olive_cargo",
+        "shorts_khaki_sand",
+        "shorts_navy_twill",
+        "shorts_brick_cotton",
+    ],
+    [
+        "skirt_plum_mauve",
+        "skirt_teal_navy",
+        "skirt_ochre_russet",
+        "skirt_burgundy_rose",
+    ],
+    [
+        "scarf_crimson_gold",
+        "scarf_emerald_cream",
+        "scarf_cobalt_orange",
+        "scarf_plum_mint",
+    ],
+    ["socks_pair"],
+    [
+        "kneesocks_emerald_orange",
+        "kneesocks_navy_crimson",
+        "kneesocks_plum_mustard",
+        "kneesocks_cobalt_lime",
+    ],
+];
 const SHIRTS: std::ops::Range<usize> = 0..10;
 const PANTS: std::ops::Range<usize> = 10..16;
 const SOCKS: std::ops::Range<usize> = 16..18;
-const _: () = assert!(SOCKS.end == ART.len());
+const _: () = assert!(SOCKS.end == GARMENTS.len());
 
 /// The lines' rows (the line itself), in pixels: the slots hang from them.
 pub(super) const LINES: [usize; 3] = [9, 41, 73];
@@ -111,7 +173,10 @@ pub(super) fn draw_lines(out: &mut [u8], view: &View) {
 const PEGS_ABOVE: f32 = 1.2;
 
 pub(super) struct Laundry {
+    /// Every garment's drawings, one after the other.
     art: Vec<usvg::Tree>,
+    /// Where each garment's drawings start in `art`.
+    first: Vec<usize>,
     /// Each drawing rasterised for each kind it is used for, at one view's
     /// scale (its key).
     raster: Option<(u32, Vec<[Option<Pixmap>; 3]>)>,
@@ -125,27 +190,42 @@ fn kind_index(kind: GarmentKind) -> usize {
     }
 }
 
-/// The drawing for a piece: one of its kind's, picked by the piece.
-fn art_for(g: &Garment) -> usize {
-    let drawings = match g.kind {
+/// The drawing for a piece, picked by the piece: one of its kind's
+/// garments, and one of that garment's colourways.
+fn art_for(g: &Garment) -> (usize, usize) {
+    let garments = match g.kind {
         GarmentKind::Shirt => SHIRTS,
         GarmentKind::Pants => PANTS,
         GarmentKind::Sock => SOCKS,
     };
     let pick = (g.seed.wrapping_mul(0x9E37_79B9) >> 16) as usize;
-    drawings.start + pick % drawings.len()
+    let garment = garments.start + pick % garments.len();
+    (garment, pick / garments.len() % GARMENTS[garment].len())
 }
 
 impl Laundry {
     pub(super) fn new() -> Self {
-        let art = ART
+        let first = GARMENTS
             .iter()
+            .scan(0, |next, g| {
+                let at = *next;
+                *next += g.len();
+                Some(at)
+            })
+            .collect();
+        let art = GARMENTS
+            .iter()
+            .flat_map(|g| g.iter())
             .map(|svg| {
                 usvg::Tree::from_str(svg, &usvg::Options::default())
                     .unwrap_or_else(|e| panic!("laundry doesn't parse: {e}"))
             })
             .collect();
-        Self { art, raster: None }
+        Self {
+            art,
+            first,
+            raster: None,
+        }
     }
 
     /// The drawing `art` for a piece of `kind` at `view`'s scale.
@@ -173,7 +253,8 @@ impl Laundry {
         for (line, garments) in laundry.iter().enumerate() {
             let row = LINES[line] as f32;
             for g in garments {
-                let art = art_for(g);
+                let (garment, colourway) = art_for(g);
+                let art = self.first[garment] + colourway;
                 let slot = size(g.kind).0 as f32;
                 let Some(p) = self.pixmap(art, g.kind, view) else {
                     continue;
@@ -184,5 +265,32 @@ impl Laundry {
                 super::blend(out, view.width, p, x, y);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_drawing_parses_once() {
+        let laundry = Laundry::new();
+        let all: Vec<&str> = GARMENTS.iter().flat_map(|g| g.iter().copied()).collect();
+        assert_eq!(laundry.art.len(), all.len());
+        for (i, a) in all.iter().enumerate() {
+            assert!(!all[..i].contains(a), "drawing {i} is in twice");
+        }
+    }
+
+    #[test]
+    fn picks_every_garment_and_colourway() {
+        let mut seen = std::collections::HashSet::new();
+        for seed in 0..5000 {
+            for kind in [GarmentKind::Shirt, GarmentKind::Pants, GarmentKind::Sock] {
+                seen.insert(art_for(&Garment { x: 0, kind, seed }));
+            }
+        }
+        let all: usize = GARMENTS.iter().map(|g| g.len()).sum();
+        assert_eq!(seen.len(), all);
     }
 }

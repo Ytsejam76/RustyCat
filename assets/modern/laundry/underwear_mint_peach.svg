@@ -1,0 +1,35 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1" viewBox="6.800 -1.000 70.400 50.200" width="70.400" height="50.200">
+  <g inkscape:groupmode="layer" inkscape:label="underwear_mint_peach">
+    <g>
+      <rect x="8" y="12" width="32" height="36" rx="3" fill="#64b895" stroke="#161318" stroke-width="2.4" />
+      <line x1="24" y1="34" x2="24" y2="48" stroke="#161318" stroke-width="2.2" />
+      <rect x="8" y="21" width="32" height="5" fill="#c2f0dc" />
+      <rect x="8" y="31" width="32" height="5" fill="#c2f0dc" />
+      <rect x="8" y="12" width="32" height="36" rx="3" fill="none" stroke="#161318" stroke-width="2.4" />
+      <path d="M 48,12 L 76,12 L 76,24 L 66,46 L 58,46 L 48,24 Z" fill="#f29b79" stroke="#161318" stroke-width="2.4" stroke-linejoin="round" />
+      <path d="M 68,12 L 76,12 L 76,24 L 66,46 L 62,46 L 69,24 Z" fill="#c97453" />
+      <path d="M 48,12 L 76,12 L 76,24 L 66,46 L 58,46 L 48,24 Z" fill="none" stroke="#161318" stroke-width="2.4" stroke-linejoin="round" />
+      <g transform="translate(15, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+      <g transform="translate(33, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+      <g transform="translate(54, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+      <g transform="translate(70, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+    </g>
+  </g>
+</svg>

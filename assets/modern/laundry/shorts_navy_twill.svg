@@ -1,0 +1,22 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1" viewBox="6.750 -1.000 60.500 66.250" width="60.500" height="66.250">
+  <g inkscape:groupmode="layer" inkscape:label="shorts_navy_twill">
+    <g>
+      <path d="M 14,12 L 60,12 L 66,64 L 41,64 L 37,42 L 33,64 L 8,64 Z" fill="#33476b" stroke="#161318" stroke-width="2.5" stroke-linejoin="round" />
+      <polygon points="60,12 66,64 56,64 51,12" fill="#202e47" />
+      <rect x="11" y="34" width="12" height="16" rx="2" fill="#4a6391" stroke="#161318" stroke-width="2" />
+      <rect x="51" y="34" width="12" height="16" rx="2" fill="#4a6391" stroke="#161318" stroke-width="2" />
+      <rect x="14" y="12" width="46" height="7" fill="#8f4b2b" stroke="#161318" stroke-width="2" />
+      <g transform="translate(19, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+      <g transform="translate(55, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+    </g>
+  </g>
+</svg>

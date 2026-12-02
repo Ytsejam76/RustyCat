@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1" viewBox="2.750 -1.000 74.500 90.250" width="74.500" height="90.250">
+  <g inkscape:groupmode="layer" inkscape:label="sweater_mustard_teal">
+    <g>
+      <path d="M 18,14 L 28,11 Q 40,17 52,11 L 62,14 L 76,36 L 65,43 L 58,31 L 58,88 L 22,88 L 22,31 L 15,43 L 4,36 Z" fill="#e2a336" stroke="#161318" stroke-width="2.5" stroke-linejoin="round" />
+      <path d="M 52,11 L 62,14 L 76,36 L 65,43 L 58,31 L 58,88 L 51,88 L 51,26 Z" fill="#b87d1e" />
+      <rect x="22" y="36" width="36" height="10" fill="#2a7b88" />
+      <rect x="22" y="56" width="36" height="10" fill="#2a7b88" />
+      <rect x="22" y="80" width="36" height="8" fill="#1e5963" stroke="#161318" stroke-width="2" />
+      <path d="M 28,11 Q 40,21 52,11" fill="none" stroke="#1e5963" stroke-width="4" />
+      <path d="M 18,14 L 28,11 Q 40,17 52,11 L 62,14 L 76,36 L 65,43 L 58,31 L 58,88 L 22,88 L 22,31 L 15,43 L 4,36 Z" fill="none" stroke="#161318" stroke-width="2.5" stroke-linejoin="round" />
+      <g transform="translate(24, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+      <g transform="translate(56, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+    </g>
+  </g>
+</svg>

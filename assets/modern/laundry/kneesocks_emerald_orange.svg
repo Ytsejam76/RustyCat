@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1" viewBox="5.478 -1.000 57.722 84.200" width="57.722" height="84.200">
+  <g inkscape:groupmode="layer" inkscape:label="kneesocks_emerald_orange">
+    <g>
+      <path d="M 12,12 L 30,12 L 30,68 Q 30,78 16,82 L 8,82 Q 4,76 12,68 Z" fill="#2e855c" stroke="#161318" stroke-width="2.4" stroke-linejoin="round" />
+      <rect x="12" y="12" width="18" height="9" fill="#a3e0c2" stroke="#161318" stroke-width="2" />
+      <rect x="12" y="25" width="18" height="5" fill="#a3e0c2" />
+      <path d="M 44,12 L 62,12 L 62,68 Q 62,78 48,82 L 40,82 Q 36,76 44,68 Z" fill="#d96b34" stroke="#161318" stroke-width="2.4" stroke-linejoin="round" />
+      <rect x="44" y="12" width="18" height="9" fill="#f7cfa8" stroke="#161318" stroke-width="2" />
+      <rect x="44" y="25" width="18" height="5" fill="#f7cfa8" />
+      <g transform="translate(21, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+      <g transform="translate(53, 0)">
+        <rect x="-4" y="0" width="8" height="15" rx="2" fill="#d49b54" stroke="#161318" stroke-width="2" />
+        <line x1="-4" y1="8" x2="4" y2="8" stroke="#161318" stroke-width="1.8" />
+        <rect x="-2.5" y="1.5" width="2.5" height="5" fill="#edd09e" />
+      </g>
+    </g>
+  </g>
+</svg>
