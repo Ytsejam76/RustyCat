@@ -75,8 +75,6 @@ const BROOM_SWAY: [f32; 4] = [-5.0, 0.0, 5.0, 0.0];
 /// The original's black drawn on the room's darks (the mice in the
 /// holes) would vanish: it shows in this grey there instead.
 const ON_DARK: [u8; 4] = [0x8c, 0x8c, 0x9c, 255];
-/// Darker than this (the sum of red, green and blue) is a dark.
-const DARK: u16 = 3 * 64;
 
 /// More of the screen changed than this, and the room isn't on it any more
 /// (a cutscene drawn over it): the original shows as it is.
@@ -284,7 +282,6 @@ impl CheeseRoom {
             }
         }
 
-        let w = view.width as usize;
         let key = (view.key(), view.width, view.height);
         if !matches!(&self.base, Some((k, _)) if *k == key) {
             let Some(mut canvas) = Pixmap::new(view.width, view.height) else {
@@ -316,41 +313,16 @@ impl CheeseRoom {
         }
 
         // The original screen over it where it changed; black around the
-        // world.
-        let columns: Vec<Option<usize>> = (0..w)
-            .map(|x| {
-                let world = (x as f32 + 0.5 - view.left) / view.scale;
-                (0.0..WIDTH as f32)
-                    .contains(&world)
-                    .then_some(world as usize)
-            })
-            .collect();
-        for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
-            let world_y = (y as f32 + 0.5 - view.top) / view.scale;
-            if !(0.0..HEIGHT as f32).contains(&world_y) {
-                row.fill(0);
-                continue;
+        // world. Black drawn on the room's darks shows grey.
+        let mask = &self.mask;
+        super::overlay_on_dark(out, view, |sy, sx| {
+            if !mask[sy * WIDTH + sx] {
+                return None;
             }
-            let sy = world_y as usize;
-            let mask_row = &self.mask[sy * WIDTH..][..WIDTH];
-            let small_row = &small[sy * WIDTH * 4..][..WIDTH * 4];
-            for (px, column) in row.chunks_exact_mut(4).zip(&columns) {
-                match *column {
-                    None => px.copy_from_slice(&[0, 0, 0, 255]),
-                    Some(sx) if mask_row[sx] => {
-                        let c = &small_row[sx * 4..sx * 4 + 4];
-                        let dark =
-                            |p: &[u8]| p[..3].iter().map(|&v| u16::from(v)).sum::<u16>() < DARK;
-                        if c[..3] == [0, 0, 0] && dark(px) {
-                            px.copy_from_slice(&ON_DARK);
-                        } else {
-                            px.copy_from_slice(c);
-                        }
-                    }
-                    Some(_) => {}
-                }
-            }
-        }
+            let at = (sy * WIDTH + sx) * 4;
+            let c = [small[at], small[at + 1], small[at + 2], small[at + 3]];
+            Some((c, (c[..3] == [0, 0, 0]).then_some(ON_DARK)))
+        });
         true
     }
 }

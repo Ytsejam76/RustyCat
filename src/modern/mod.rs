@@ -750,30 +750,85 @@ const MUD_SHOWS_ON: u32 = 110;
 /// The original screen stretched over the view's world, nearest pixel; the
 /// canvas outside it is black.
 fn stretch(src: &[u8], dst: &mut [u8], view: &View) {
+    overlay(dst, view, |sy, sx| {
+        let at = (sy * WIDTH + sx) * 4;
+        Some([src[at], src[at + 1], src[at + 2], src[at + 3]])
+    });
+}
+
+/// Paint over the canvas `out` of `view`, pixel of the world by pixel of
+/// the world: `pick` gives the colour for the world's pixel at row `sy`,
+/// column `sx`, if it is painted; outside the world is black.
+fn overlay(out: &mut [u8], view: &View, pick: impl Fn(usize, usize) -> Option<[u8; 4]>) {
+    overlay_on_dark(out, view, |sy, sx| pick(sy, sx).map(|c| (c, None)));
+}
+
+/// What [`overlay_on_dark`] paints a pixel of the world with: its colour,
+/// and another for the canvas pixels under it that are dark.
+type Paint = Option<([u8; 4], Option<[u8; 4]>)>;
+
+/// [`overlay`], where `pick` may give a second colour for the canvas pixels
+/// that are dark (see [`is_dark`]) under it.
+fn overlay_on_dark(out: &mut [u8], view: &View, pick: impl Fn(usize, usize) -> Paint) {
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
     let w = view.width as usize;
-    // The source column of each canvas column, if it's inside the world.
-    let columns: Vec<Option<usize>> = (0..w)
-        .map(|x| {
-            let world = (x as f32 + 0.5 - view.left) / view.scale;
-            (0.0..WIDTH as f32)
-                .contains(&world)
-                .then_some(world as usize)
-        })
-        .collect();
-    for (y, row) in dst.chunks_exact_mut(w * 4).enumerate() {
-        let world = (y as f32 + 0.5 - view.top) / view.scale;
-        if !(0.0..HEIGHT as f32).contains(&world) {
-            row.fill(0);
+    // The canvas columns each of the world's covers, and those outside it.
+    let mut spans: Vec<(usize, std::ops::Range<usize>)> = Vec::with_capacity(WIDTH);
+    let mut outside = Vec::new();
+    for x in 0..w {
+        let world = (x as f32 + 0.5 - view.left) / view.scale;
+        if !(0.0..WIDTH as f32).contains(&world) {
+            outside.push(x);
             continue;
         }
-        let src_row = &src[world as usize * WIDTH * 4..][..WIDTH * 4];
-        for (px, column) in row.chunks_exact_mut(4).zip(&columns) {
-            match column {
-                Some(c) => px.copy_from_slice(&src_row[c * 4..c * 4 + 4]),
-                None => px.copy_from_slice(&[0, 0, 0, 255]),
+        let sx = world as usize;
+        match spans.last_mut() {
+            Some((last, r)) if *last == sx => r.end = x + 1,
+            _ => spans.push((sx, x..x + 1)),
+        }
+    }
+    {
+        let mut row_paint: Vec<Paint> = vec![None; spans.len()];
+        let mut row_of = None;
+        for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
+            let world = (y as f32 + 0.5 - view.top) / view.scale;
+            if !(0.0..HEIGHT as f32).contains(&world) {
+                row.fill(0);
+                continue;
+            }
+            let sy = world as usize;
+            // Canvas rows on the same row of the world paint alike.
+            if row_of != Some(sy) {
+                row_of = Some(sy);
+                for (paint, (sx, _)) in row_paint.iter_mut().zip(&spans) {
+                    *paint = pick(sy, *sx);
+                }
+            }
+            for &x in &outside {
+                row[x * 4..x * 4 + 4].copy_from_slice(&BLACK);
+            }
+            for (paint, (_, r)) in row_paint.iter().zip(&spans) {
+                let Some((colour, on_dark)) = paint else {
+                    continue;
+                };
+                let pixels = row[r.start * 4..r.end * 4].chunks_exact_mut(4);
+                match on_dark {
+                    None => pixels.for_each(|px| px.copy_from_slice(colour)),
+                    Some(dark) => pixels.for_each(|px| {
+                        px.copy_from_slice(if is_dark(px) { dark } else { colour });
+                    }),
+                }
             }
         }
     }
+}
+
+/// Darker than this (the sum of red, green and blue) is dark.
+const DARK: u16 = 3 * 64;
+
+/// Whether the canvas pixel `px` is dark.
+fn is_dark(px: &[u8]) -> bool {
+    px[..3].iter().map(|&v| u16::from(v)).sum::<u16>() < DARK
 }
 
 /// Draw a premultiplied pixmap over an opaque RGBA canvas.

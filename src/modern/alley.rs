@@ -122,6 +122,18 @@ const WINDOW_WIDTH: f32 = 46.0;
 /// The wall is looked for above this line (world units): the fence's top.
 const WALL_BOTTOM: usize = 112;
 
+/// What the laid backdrop was laid for: the view's scale key and size, the
+/// fence (count, and whether its pixels are known), the pavement's colour,
+/// the litter, and each window's step.
+type BaseKey = (
+    u32,
+    (u32, u32),
+    (u32, bool),
+    [u8; 4],
+    usize,
+    Option<[usize; WINDOWS]>,
+);
+
 pub(super) struct Alley {
     wall: usvg::Tree,
     /// The wall rasterised for one view (its scale key).
@@ -146,7 +158,7 @@ pub(super) struct Alley {
     /// The wall, pavement, fence and litter laid on one canvas, for one view,
     /// fence, palette and litter (its key).
     #[allow(clippy::type_complexity)]
-    base: Option<((u32, (u32, u32), (u32, bool), [u8; 4], usize), Vec<u8>)>,
+    base: Option<(BaseKey, Vec<u8>)>,
     /// The original's closed window, pixel by pixel (colour indices), if the
     /// game's data is there to read it from.
     closed: Option<Vec<u8>>,
@@ -530,6 +542,7 @@ impl Alley {
             (fence.0, fence.1.is_some()),
             paved,
             dirt.len(),
+            self.closed.is_some().then_some(steps),
         );
         if !matches!(&self.base, Some((k, _)) if *k == key) {
             let mut base = vec![0u8; out.len()];
@@ -576,44 +589,49 @@ impl Alley {
                     );
                 }
             }
+            // The windows, behind the fence: drawn down to its top. They
+            // change seldom (one opening or closing): the base is laid
+            // again then.
+            let fence_top = (view.y(super::fence::FENCE_TOP).floor().max(0.0) as usize)
+                .min(view.height as usize);
+            let above_fence = &mut base[..fence_top * w * 4];
+            if self.closed.is_some() {
+                let scale = WINDOW_WIDTH / WINDOW_ART_FRAME;
+                for (n, &step) in steps.iter().enumerate() {
+                    let (x0, y0) = window_at(n);
+                    let mut pick = super::fence::jitter(fence.0 ^ 0x57_1D_0E, n as u32);
+                    let kind = KINDS
+                        .iter()
+                        .position(|&share| {
+                            pick -= share;
+                            pick < 0.0
+                        })
+                        .unwrap_or(0);
+                    let middle = (
+                        x0 as f32 + WINDOW_SIZE.0 as f32 / 2.0,
+                        y0 as f32 + WINDOW_SIZE.1 as f32 / 2.0,
+                    );
+                    let x = view.x(middle.0 - WINDOW_ART_MIDDLE.0 * scale);
+                    let y = view.y(middle.1 - WINDOW_ART_MIDDLE.1 * scale);
+                    super::blend(
+                        above_fence,
+                        view.width,
+                        &art[kind * STEPS + step],
+                        x.round() as i32,
+                        y.round() as i32,
+                    );
+                }
+            }
             self.base = Some((key, base));
         }
         let Some((_, base)) = &self.base else {
             return false;
         };
         out.copy_from_slice(base);
-        // The windows and the laundry, behind the fence: drawn down to its
-        // top.
+        // The laundry, behind the fence: drawn down to its top.
         let fence_top =
             (view.y(super::fence::FENCE_TOP).floor().max(0.0) as usize).min(view.height as usize);
         let above_fence = &mut out[..fence_top * w * 4];
-        if self.closed.is_some() {
-            let scale = WINDOW_WIDTH / WINDOW_ART_FRAME;
-            for (n, &step) in steps.iter().enumerate() {
-                let (x0, y0) = window_at(n);
-                let mut pick = super::fence::jitter(fence.0 ^ 0x57_1D_0E, n as u32);
-                let kind = KINDS
-                    .iter()
-                    .position(|&share| {
-                        pick -= share;
-                        pick < 0.0
-                    })
-                    .unwrap_or(0);
-                let middle = (
-                    x0 as f32 + WINDOW_SIZE.0 as f32 / 2.0,
-                    y0 as f32 + WINDOW_SIZE.1 as f32 / 2.0,
-                );
-                let x = view.x(middle.0 - WINDOW_ART_MIDDLE.0 * scale);
-                let y = view.y(middle.1 - WINDOW_ART_MIDDLE.1 * scale);
-                super::blend(
-                    above_fence,
-                    view.width,
-                    &art[kind * STEPS + step],
-                    x.round() as i32,
-                    y.round() as i32,
-                );
-            }
-        }
         laundry::draw_lines(above_fence, view);
         self.laundry.draw(above_fence, view, laundry);
         // The caught mice's badges, over all that, fading as they show.
@@ -652,34 +670,12 @@ impl Alley {
             );
         }
         // The original screen over it, but for the backdrop's pixels.
-        // The world's column under each of the canvas's.
-        let columns: Vec<Option<usize>> = (0..w)
-            .map(|x| {
-                let world = (x as f32 + 0.5 - view.left) / view.scale;
-                (0.0..WIDTH as f32)
-                    .contains(&world)
-                    .then_some(world as usize)
+        super::overlay(out, view, |sy, sx| {
+            (!mask[sy * WIDTH + sx]).then(|| {
+                let at = (sy * WIDTH + sx) * 4;
+                [small[at], small[at + 1], small[at + 2], small[at + 3]]
             })
-            .collect();
-        for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
-            let world_y = (y as f32 + 0.5 - view.top) / view.scale;
-            if !(0.0..HEIGHT as f32).contains(&world_y) {
-                row.fill(0);
-                continue;
-            }
-            let sy = world_y as usize;
-            let mask_row = &mask[sy * WIDTH..][..WIDTH];
-            let small_row = &small[sy * WIDTH * 4..][..WIDTH * 4];
-            for (px, column) in row.chunks_exact_mut(4).zip(&columns) {
-                match *column {
-                    None => px.copy_from_slice(&[0, 0, 0, 255]),
-                    Some(sx) if !mask_row[sx] => {
-                        px.copy_from_slice(&small_row[sx * 4..sx * 4 + 4]);
-                    }
-                    Some(_) => {}
-                }
-            }
-        }
+        });
         true
     }
 }
