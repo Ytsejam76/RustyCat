@@ -19,18 +19,31 @@ macro_rules! laundry {
 }
 
 /// The drawings: the shirt slot's (anything that fills it), then the pants'
-/// and the socks'.
+/// (all hanging long, and the scarf) and the socks' (half a slot wide).
 const ART: &[&str] = laundry!(
     "tshirt_cyan",
     "dress_coral",
     "towel_striped",
     "bedsheet_billowing",
+    "sweater_striped",
+    "tanktop_coral",
+    "onesie_mint",
+    "apron_skyblue",
+    "quilt_patchwork",
+    "underwear_set",
     "jeans_blue",
+    "overalls_indigo",
+    "pajamas_navy",
+    "shorts_olive",
+    "skirt_plum",
+    "scarf_crimson",
     "socks_pair",
+    "kneesocks_pair",
 );
-const SHIRTS: usize = 4;
-const JEANS: usize = 4;
-const SOCKS: usize = 5;
+const SHIRTS: std::ops::Range<usize> = 0..10;
+const PANTS: std::ops::Range<usize> = 10..16;
+const SOCKS: std::ops::Range<usize> = 16..18;
+const _: () = assert!(SOCKS.end == ART.len());
 
 /// The lines' rows (the line itself), in pixels: the slots hang from them.
 pub(super) const LINES: [usize; 3] = [9, 41, 73];
@@ -64,9 +77,10 @@ const ROPE_OUTLINE: [u8; 3] = [0x16, 0x13, 0x1a];
 const ROPE_CORE: [u8; 3] = [0xc9, 0xbf, 0xa9];
 
 /// Draw the three clotheslines across the world into `out` (opaque RGBA,
-/// the view's canvas), where the original's are.
+/// the view's canvas, or its top rows), where the original's are.
 pub(super) fn draw_lines(out: &mut [u8], view: &View) {
-    let Some(mut canvas) = PixmapMut::from_bytes(out, view.width, view.height) else {
+    let rows = (out.len() / 4) as u32 / view.width.max(1);
+    let Some(mut canvas) = PixmapMut::from_bytes(out, view.width, rows) else {
         return;
     };
     let t = Transform::from_row(view.scale, 0.0, 0.0, view.scale, view.left, view.top);
@@ -111,13 +125,15 @@ fn kind_index(kind: GarmentKind) -> usize {
     }
 }
 
-/// The drawing for a piece.
+/// The drawing for a piece: one of its kind's, picked by the piece.
 fn art_for(g: &Garment) -> usize {
-    match g.kind {
-        GarmentKind::Shirt => (g.seed.wrapping_mul(0x9E37_79B9) >> 16) as usize % SHIRTS,
-        GarmentKind::Pants => JEANS,
+    let drawings = match g.kind {
+        GarmentKind::Shirt => SHIRTS,
+        GarmentKind::Pants => PANTS,
         GarmentKind::Sock => SOCKS,
-    }
+    };
+    let pick = (g.seed.wrapping_mul(0x9E37_79B9) >> 16) as usize;
+    drawings.start + pick % drawings.len()
 }
 
 impl Laundry {

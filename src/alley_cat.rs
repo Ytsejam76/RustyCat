@@ -935,6 +935,7 @@ impl AlleyCat {
     /// Room entry (CS:03E2.. for scene 1): wipe, draw, place the cat, reset
     /// the broom and the dog.
     fn room_init(&mut self, gc: &mut CGAEmulator) {
+        gc.framebuffer_ref().room_left();
         if self.room == RoomId::FishbowlPool {
             // CS:0459..0475
             self.scene_entry_transition(gc); // CS:1BF0
@@ -957,6 +958,7 @@ impl AlleyCat {
         self.active_room.draw(gc); // CS:2790
         if self.room == RoomId::SwissCheeseRoom {
             self.cheese.draw(gc, self.cur_difficulty_level, random); // CS:3F9E
+            gc.framebuffer_ref().room_drawn(self.room.into());
         }
         if self.room == RoomId::SleepingDogsRoom {
             self.kennel.draw(gc, self.cur_difficulty_level, random); // CS:4B47
@@ -2019,9 +2021,12 @@ impl AlleyCat {
     // CS:08e5
     fn execute_animation_step(&mut self, gc: &mut CGAEmulator) {
         let now = ClockTick::now();
-        // The modern look has art for the cat in the alley only, so far.
-        gc.framebuffer_ref()
-            .set_cat_replaceable(self.room == RoomId::MainOutside);
+        // The modern look has art for the cat in the alley and the Swiss
+        // cheese room, so far.
+        gc.framebuffer_ref().set_cat_replaceable(matches!(
+            self.room,
+            RoomId::MainOutside | RoomId::SwissCheeseRoom
+        ));
 
         // INT 1Ah tick pacing (08E5..091B)
         if self.frame_update_timer == now {

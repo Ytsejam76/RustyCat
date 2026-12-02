@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   width="105.700"
+   height="88.250"
+   viewBox="9.150 1.000 105.700 88.250"
+   version="1.1">
+  <g inkscape:groupmode="layer" inkscape:label="Quilt_Patchwork">
+
+    <!-- Slightly wind-curved quilt -->
+    <path d="M 12,14 Q 62,18 112,14 Q 116,52 110,86 Q 62,90 14,86 Q 8,52 12,14 Z"
+          fill="#f4a261" stroke="#161318" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Patchwork blocks -->
+    <rect x="14" y="16" width="32" height="34" fill="#2a9d8f"/>
+    <rect x="46" y="17" width="32" height="33" fill="#e9c46a"/>
+    <rect x="78" y="16" width="32" height="34" fill="#e76f51"/>
+    <rect x="14" y="50" width="32" height="35" fill="#e76f51"/>
+    <rect x="46" y="50" width="32" height="35" fill="#264653"/>
+    <rect x="78" y="50" width="32" height="35" fill="#e9c46a"/>
+    <!-- Stitch lines -->
+    <line x1="46" y1="16" x2="46" y2="86" stroke="#161318" stroke-width="2" stroke-dasharray="4 3"/>
+    <line x1="78" y1="16" x2="78" y2="86" stroke="#161318" stroke-width="2" stroke-dasharray="4 3"/>
+    <line x1="12" y1="50" x2="112" y2="50" stroke="#161318" stroke-width="2" stroke-dasharray="4 3"/>
+    <!-- Outer crisp ink border -->
+    <path d="M 12,14 Q 62,18 112,14 Q 116,52 110,86 Q 62,90 14,86 Q 8,52 12,14 Z"
+          fill="none" stroke="#161318" stroke-width="2.5" stroke-linejoin="round"/>
+    <g transform="translate(20, 2)">
+      <rect x="-3" y="0" width="6" height="16" rx="1.5" fill="#d49b6a" stroke="#161318" stroke-width="2"/>
+      <line x1="-3" y1="8" x2="3" y2="8" stroke="#161318" stroke-width="1.5"/>
+      <rect x="-2" y="1" width="2" height="6" fill="#edd0b2"/>
+    </g>
+    <g transform="translate(62, 2)">
+      <rect x="-3" y="0" width="6" height="16" rx="1.5" fill="#d49b6a" stroke="#161318" stroke-width="2"/>
+      <line x1="-3" y1="8" x2="3" y2="8" stroke="#161318" stroke-width="1.5"/>
+      <rect x="-2" y="1" width="2" height="6" fill="#edd0b2"/>
+    </g>
+    <g transform="translate(104, 2)">
+      <rect x="-3" y="0" width="6" height="16" rx="1.5" fill="#d49b6a" stroke="#161318" stroke-width="2"/>
+      <line x1="-3" y1="8" x2="3" y2="8" stroke="#161318" stroke-width="1.5"/>
+      <rect x="-2" y="1" width="2" height="6" fill="#edd0b2"/>
+    </g>
+
+  </g>
+</svg>

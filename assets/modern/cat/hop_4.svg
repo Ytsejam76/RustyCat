@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 260" width="244.4444" height="288.8889">
+  <defs>
+    <filter id="catShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#05080c" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <g id="jump_vertical_04" filter="url(#catShadow)">
+    <!-- Tail flared high upward as aerodynamic brake -->
+    <path d="M 88 122 C 74 96, 60 66, 70 42 C 74 33, 84 37, 80 46 C 73 65, 84 90, 98 114 Z"
+          fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M 73 50 C 67 68, 72 88, 82 106"
+          fill="none" stroke="#466885" stroke-width="2.4" stroke-linecap="round"/>
+
+    <!-- Descending body angled slightly downward, front legs reaching straight down to land -->
+    <path d="M 84 116
+             C 94 96, 124 96, 142 114
+             C 152 124, 154 142, 150 158
+             L 156 206 C 158 216, 147 219, 144 209 L 138 172
+             L 134 172 L 136 212 C 137 222, 126 223, 124 213 L 120 166
+             C 110 162, 102 164, 96 170
+             L 92 198 C 90 208, 79 206, 81 196 L 85 164
+             L 76 190 C 73 199, 63 195, 66 186 L 78 144
+             C 78 134, 80 124, 84 116 Z"
+          fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+
+    <!-- Spine and limb rim highlights -->
+    <path d="M 92 112 C 104 101, 122 101, 134 111"
+          fill="none" stroke="#466885" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 149 166 L 152 204"
+          fill="none" stroke="#3c5a73" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M 77 154 L 69 184"
+          fill="none" stroke="#3c5a73" stroke-width="2.2" stroke-linecap="round"/>
+
+    <!-- Head pitched slightly downward watching landing spot -->
+    <g transform="translate(144, 124) rotate(16)">
+      <path d="M -25 -12 L -31 -42 L -7 -24 Z" fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M -23 -16 L -27 -35 L -12 -23 Z" fill="#3a5975"/>
+      <path d="M 9 -24 L 29 -42 L 25 -12 Z" fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M 12 -22 L 24 -35 L 21 -16 Z" fill="#3a5975"/>
+      <path d="M -28 -6 C -30 -24, 28 -24, 28 -6 C 32 10, 20 22, 0 22 C -20 22, -32 10, -28 -6 Z"
+            fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M -13 -19 C -4 -22, 6 -22, 15 -19"
+            fill="none" stroke="#466885" stroke-width="2.5" stroke-linecap="round"/>
+      <ellipse cx="-7" cy="-3" rx="8.5" ry="7.5" fill="#2de2ff"/>
+      <ellipse cx="-6" cy="-3" rx="2.2" ry="5.8" fill="#08121a"/>
+      <ellipse cx="15" cy="-3" rx="7.5" ry="7.5" fill="#2de2ff"/>
+      <ellipse cx="16" cy="-3" rx="2.0" ry="5.8" fill="#08121a"/>
+      <path d="M 3 5 L 7 5 L 5 8 Z" fill="#7ecce6"/>
+      <path d="M -3 9 C -1 13, 4 13, 5 9 C 6 13, 12 13, 14 9"
+            fill="none" stroke="#9ee8ff" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M -9 7 L -32 3 M -9 10 L -34 11 M -9 13 L -30 19"
+            stroke="#8cd9f5" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="M 19 7 L 38 3 M 19 10 L 40 11 M 19 13 L 36 19"
+            stroke="#8cd9f5" stroke-width="1.2" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

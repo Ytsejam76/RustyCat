@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 260" width="244.4444" height="288.8889">
+  <defs>
+    <filter id="catShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#05080c" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <g id="jump_vertical_01" filter="url(#catShadow)">
+    <!-- Coiled S-curve tail low and ready -->
+    <path d="M 78 214 C 54 218, 36 202, 36 178 C 36 156, 52 146, 62 156 C 68 162, 62 172, 54 170 C 48 168, 48 184, 56 194 C 64 203, 74 202, 82 198 Z"
+          fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M 41 182 C 39 164, 49 152, 57 156"
+          fill="none" stroke="#466885" stroke-width="2.5" stroke-linecap="round"/>
+
+    <!-- Back haunch coiled low -->
+    <path d="M 76 196 C 68 172, 86 154, 114 156 C 138 158, 152 172, 156 192 C 160 208, 168 214, 174 218 C 178 221, 174 227, 164 227 L 138 227 C 132 227, 130 221, 135 218 L 118 218 C 118 224, 112 227, 102 227 L 82 227 C 72 227, 70 216, 76 196 Z"
+          fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+
+    <!-- Rim highlights on crouched back and haunch -->
+    <path d="M 86 168 C 98 159, 116 159, 130 164"
+          fill="none" stroke="#466885" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 84 192 C 96 184, 110 192, 106 208"
+          fill="none" stroke="#3c5a73" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M 148 184 C 153 194, 154 205, 150 214"
+          fill="none" stroke="#3c5a73" stroke-width="2.5" stroke-linecap="round"/>
+
+    <!-- Head tucked low and looking straight up -->
+    <g transform="translate(136, 154) rotate(-14)">
+      <!-- Left Ear -->
+      <path d="M -26 -14 L -32 -44 L -8 -26 Z" fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M -24 -18 L -28 -37 L -13 -25 Z" fill="#3a5975"/>
+      <!-- Right Ear -->
+      <path d="M 10 -26 L 30 -44 L 26 -14 Z" fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M 13 -24 L 25 -37 L 22 -18 Z" fill="#3a5975"/>
+      <!-- Head silhouette -->
+      <path d="M -30 -8 C -32 -26, 30 -26, 30 -8 C 34 8, 22 22, 0 22 C -22 22, -34 8, -30 -8 Z"
+            fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+      <!-- Forehead rim highlight -->
+      <path d="M -14 -21 C -4 -24, 6 -24, 16 -21"
+            fill="none" stroke="#466885" stroke-width="2.5" stroke-linecap="round"/>
+      <!-- Bright cyan eyes tilted upward -->
+      <ellipse cx="-8" cy="-4" rx="9" ry="7.5" fill="#2de2ff"/>
+      <ellipse cx="-7" cy="-4" rx="2.3" ry="6" fill="#08121a"/>
+      <ellipse cx="16" cy="-4" rx="8" ry="7.5" fill="#2de2ff"/>
+      <ellipse cx="17" cy="-4" rx="2.1" ry="6" fill="#08121a"/>
+      <!-- Nose & W mouth -->
+      <path d="M 4 4 L 8 4 L 6 7 Z" fill="#7ecce6"/>
+      <path d="M -3 8 C -1 12, 5 12, 6 8 C 7 12, 13 12, 15 8"
+            fill="none" stroke="#9ee8ff" stroke-width="1.8" stroke-linecap="round"/>
+      <!-- Whiskers -->
+      <path d="M -10 6 L -34 2 M -10 9 L -36 10 M -10 12 L -32 18"
+            stroke="#8cd9f5" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="M 20 6 L 40 2 M 20 9 L 42 10 M 20 12 L 38 18"
+            stroke="#8cd9f5" stroke-width="1.2" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

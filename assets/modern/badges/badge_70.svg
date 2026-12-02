@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   viewBox="-30 -30 220 240"
-   width="220"
-   height="240"
+   viewBox="320.0 65.0 260 190"
+   width="260"
+   height="190"
    version="1.1"
-   id="svg13"
+   id="svg8"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
   <defs
-     id="defs10">
-    <!-- Soft cyan-tinted background -->
+     id="defs8">
+    <!-- Soft cyan-tinted sky backdrop -->
     <linearGradient
        id="bgGrad"
        x1="0%"
@@ -18,159 +18,132 @@
        y2="100%">
       <stop
          offset="0%"
-         stop-color="#E4F6FA"
+         stop-color="#F0F9FF"
          id="stop1" />
       <stop
          offset="100%"
-         stop-color="#CBEBF3"
+         stop-color="#E0F2FE"
          id="stop2" />
     </linearGradient>
-    <!-- Badge 90: High / Electric Emerald-Teal -->
+    <!-- 90: Vivid, High-Saturation Magenta -->
     <linearGradient
-       id="badge90Grad"
-       x1="0%"
-       y1="0%"
-       x2="100%"
-       y2="100%">
-      <stop
-         offset="0%"
-         stop-color="#00D285"
-         id="stop3" />
-      <stop
-         offset="100%"
-         stop-color="#009E6B"
-         id="stop4" />
-    </linearGradient>
-    <!-- Badge 70: Mid / Vibrant Amber-Gold -->
-    <linearGradient
-       id="badge70Grad"
-       x1="0%"
-       y1="0%"
-       x2="100%"
-       y2="100%">
-      <stop
-         offset="0%"
-         stop-color="#FFB703"
-         id="stop5" />
-      <stop
-         offset="100%"
-         stop-color="#FB8500"
-         id="stop6" />
-    </linearGradient>
-    <!-- Badge 50: Low / Bold Magenta-Crimson -->
-    <linearGradient
-       id="badge50Grad"
-       x1="0%"
-       y1="0%"
-       x2="100%"
-       y2="100%">
-      <stop
-         offset="0%"
-         stop-color="#FF2A85"
-         id="stop7" />
-      <stop
-         offset="100%"
-         stop-color="#C9184A"
-         id="stop8" />
-    </linearGradient>
-    <!-- Subtle inner highlight -->
-    <linearGradient
-       id="glossGrad"
+       id="cloudGrad90"
        x1="0%"
        y1="0%"
        x2="0%"
        y2="100%">
       <stop
          offset="0%"
-         stop-color="#FFFFFF"
-         stop-opacity="0.35"
-         id="stop9" />
+         stop-color="#FF2A85"
+         id="stop3" />
       <stop
-         offset="50%"
-         stop-color="#FFFFFF"
-         stop-opacity="0.0"
-         id="stop10" />
+         offset="100%"
+         stop-color="#D90467"
+         id="stop4" />
     </linearGradient>
-    <!-- Color-matched drop shadows -->
     <filter
        id="shadow90"
-       x="-15%"
-       y="-15%"
-       width="130%"
-       height="140%">
+       x="-20%"
+       y="-20%"
+       width="140%"
+       height="150%">
       <feDropShadow
          dx="0"
-         dy="10"
-         stdDeviation="10"
-         flood-color="#009E6B"
-         flood-opacity="0.32" />
+         dy="14"
+         stdDeviation="12"
+         flood-color="#D90467"
+         flood-opacity="0.35" />
     </filter>
+    <!-- 70: Medium Rose-Magenta -->
+    <linearGradient
+       id="cloudGrad70"
+       x1="0%"
+       y1="0%"
+       x2="0%"
+       y2="100%">
+      <stop
+         offset="0%"
+         stop-color="#EC6A9E"
+         id="stop5" />
+      <stop
+         offset="100%"
+         stop-color="#C9467C"
+         id="stop6" />
+    </linearGradient>
     <filter
        id="shadow70"
-       x="0"
-       y="0"
-       width="1"
-       height="1">
+       x="-0.039539454"
+       y="-0.053979358"
+       width="1.0790789"
+       height="1.1079587">
       <feDropShadow
          dx="0"
          dy="10"
          stdDeviation="10"
-         flood-color="#FB8500"
-         flood-opacity="0.32" />
+         flood-color="#C9467C"
+         flood-opacity="0.24" />
     </filter>
+    <!-- 50: Muted, Desaturated Dusty Mauve-Pink -->
+    <linearGradient
+       id="cloudGrad50"
+       x1="0%"
+       y1="0%"
+       x2="0%"
+       y2="100%">
+      <stop
+         offset="0%"
+         stop-color="#CCA0B3"
+         id="stop7" />
+      <stop
+         offset="100%"
+         stop-color="#AD7E93"
+         id="stop8" />
+    </linearGradient>
     <filter
        id="shadow50"
-       x="-15%"
-       y="-15%"
-       width="130%"
-       height="140%">
+       x="-20%"
+       y="-20%"
+       width="140%"
+       height="150%">
       <feDropShadow
          dx="0"
-         dy="10"
-         stdDeviation="10"
-         flood-color="#C9184A"
-         flood-opacity="0.32" />
+         dy="6"
+         stdDeviation="7"
+         flood-color="#8F6376"
+         flood-opacity="0.16" />
     </filter>
+    <!-- Crisp smooth cloud silhouette centered around (0, 0) -->
+    <path
+       id="cloudShape"
+       d="       M -68,38       C -88,38 -102,24 -102,6       C -102,-10 -90,-23 -74,-26       C -70,-48 -50,-64 -26,-64       C -11,-64 3,-57 12,-46       C 20,-52 30,-56 41,-56       C 65,-56 84,-38 86,-14       C 97,-9 104,2 104,15       C 104,29 92,38 76,38       Z     " />
+    <style
+       id="style8">
+      .badge-num {
+        font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;
+        font-weight: 900;
+        font-size: 62px;
+        text-anchor: middle;
+        dominant-baseline: central;
+        letter-spacing: -1.5px;
+      }
+    </style>
   </defs>
   <g
+     transform="translate(450, 165)"
      filter="url(#shadow70)"
-     id="g13">
-    <rect
-       width="160"
-       height="160"
-       rx="42"
-       fill="url(#badge70Grad)"
-       id="rect10" />
-    <rect
-       x="2"
-       y="2"
-       width="156"
-       height="156"
-       rx="40"
-       fill="none"
+     id="g8">
+    <use
+       href="#cloudShape"
+       fill="url(#cloudGrad70)"
        stroke="#FFFFFF"
-       stroke-opacity="0.4"
-       stroke-width="2"
-       id="rect11" />
-    <rect
-       width="160"
-       height="80"
-       rx="42"
-       fill="url(#glossGrad)"
-       id="rect12" />
+       stroke-width="3.5"
+       stroke-linejoin="round"
+       id="use8" />
     <path
-       d="m 79.096017,47.788 h -33.932 v 8.5 h 24.004 c -2.924,3.128 -8.704,11.9 -10.608,16.116 -3.332,7.004 -5.032,13.328 -6.324,23.596 h 9.588 c 0.884,-15.232 5.848,-26.928 17.272,-40.732 z M 97.564,46.768 c -5.168,0 -9.588,2.176 -12.512,6.188 -2.788,3.74 -4.08,9.86 -4.08,19.244 0,8.568 1.088,14.552 3.4,18.224 2.856,4.624 7.548,7.14 13.192,7.14 5.236,0 9.52,-2.108 12.512,-6.12 2.72,-3.74 4.08,-9.928 4.08,-18.972 0,-8.84 -1.088,-14.824 -3.4,-18.564 -2.856,-4.624 -7.548,-7.14 -13.192,-7.14 z m 0,7.684 c 2.448,0 4.42,1.36 5.576,3.876 0.952,2.04 1.496,7.276 1.496,13.94 0,5.44 -0.476,10.744 -1.224,12.716 -1.088,2.856 -3.128,4.42 -5.848,4.42 -2.516,0 -4.42,-1.292 -5.576,-3.74 -0.952,-2.04 -1.496,-7.072 -1.496,-13.532 0,-5.712 0.476,-11.152 1.224,-13.124 1.02,-2.924 3.128,-4.556 5.848,-4.556 z"
-       id="text12"
-       style="font-weight:800;font-size:68px;font-family:'-apple-system', BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;letter-spacing:-2;text-anchor:middle;fill:#ffffff;filter:url(#shadow70)"
+       d="M -0.98598486,-27.76 H -31.923985 v 7.75 h 21.886 c -2.666,2.852 -7.936,10.85 -9.672,14.694 -3.038,6.386 -4.588,12.152 -5.766,21.514 h 8.742 c 0.806,-13.888 5.332,-24.552 15.74800014,-37.138 z M 16.176,-28.69 c -4.712,0 -8.742,1.984 -11.408,5.642 -2.542,3.41 -3.72,8.99 -3.72,17.546 0,7.812 0.992,13.268 3.1,16.616 2.604,4.216 6.882,6.51 12.028,6.51 4.774,0 8.68,-1.922 11.408,-5.58 2.48,-3.41 3.72,-9.052 3.72,-17.298 0,-8.06 -0.992,-13.516 -3.1,-16.926 -2.604,-4.216 -6.882,-6.51 -12.028,-6.51 z m 0,7.006 c 2.232,0 4.03,1.24 5.084,3.534 0.868,1.86 1.364,6.634 1.364,12.71 0,4.95999995 -0.434,9.796 -1.116,11.594 -0.992,2.604 -2.852,4.03 -5.332,4.03 -2.294,0 -4.03,-1.178 -5.084,-3.41 -0.868,-1.86 -1.364,-6.44800005 -1.364,-12.338 0,-5.208 0.434,-10.168 1.116,-11.966 0.93,-2.666 2.852,-4.154 5.332,-4.154 z"
+       id="text8"
+       class="badge-num"
+       style="font-weight:900;font-size:62px;font-family:'-apple-system', BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;letter-spacing:-1.5px;dominant-baseline:central;text-anchor:middle;fill:#ffffff;stroke:#9c2d5b;stroke-width:5;paint-order:stroke fill;filter:url(#shadow70)"
        aria-label="70" />
-    <rect
-       x="58"
-       y="122"
-       width="44"
-       height="6"
-       rx="3"
-       fill="#FFFFFF"
-       fill-opacity="0.7"
-       id="rect13" />
   </g>
 </svg>

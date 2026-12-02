@@ -1,0 +1,147 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 1280 720" width="1280" height="720" version="1.1">
+  <defs>
+    
+    <linearGradient id="warmBackWallGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c9a581" />
+      <stop offset="65%" stop-color="#b58d67" />
+      <stop offset="100%" stop-color="#98704e" />
+    </linearGradient>
+    <linearGradient id="warmSideWallGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8b6343" />
+      <stop offset="100%" stop-color="#a87e59" />
+    </linearGradient>
+    <linearGradient id="warmSideWallGradR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0%" stop-color="#8b6343" />
+      <stop offset="100%" stop-color="#a87e59" />
+    </linearGradient>
+    <linearGradient id="warmCeilingGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7c563a" />
+      <stop offset="100%" stop-color="#9e7652" />
+    </linearGradient>
+    <linearGradient id="warmFloorGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5c3a28" />
+      <stop offset="40%" stop-color="#754c36" />
+      <stop offset="100%" stop-color="#472b1d" />
+    </linearGradient>
+
+    
+    <linearGradient id="cheeseFrontGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f5a638" />
+      <stop offset="55%" stop-color="#e58b24" />
+      <stop offset="100%" stop-color="#c96e16" />
+    </linearGradient>
+    <linearGradient id="cheeseTopGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffd269" />
+      <stop offset="100%" stop-color="#f7b340" />
+    </linearGradient>
+
+    
+    <linearGradient id="woodCrimsonGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#9c3834" />
+      <stop offset="55%" stop-color="#7d2825" />
+      <stop offset="100%" stop-color="#581917" />
+    </linearGradient>
+    <linearGradient id="strawGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e8c36b" />
+      <stop offset="60%" stop-color="#cfa248" />
+      <stop offset="100%" stop-color="#a67a29" />
+    </linearGradient>
+  </defs>
+
+  
+  
+  
+  <g id="layer_cheese_wedge" inkscape:groupmode="layer" inkscape:label="03_Cheese_Wedge" transform="translate(95, 118)">
+    
+    <ellipse cx="385" cy="492" rx="375" ry="16" fill="#161318" opacity="0.45" />
+
+    
+    <path d="M 14,16 L 348,16 L 748,168 L 732,176 L 14,16 Z" fill="url(#cheeseTopGrad)" stroke="#161318" stroke-width="4" stroke-linejoin="round" />
+    
+    <path d="M 748,168 L 764,174 L 764,478 L 748,490 Z" fill="#b55d10" stroke="#161318" stroke-width="4" stroke-linejoin="round" />
+
+    
+    <path d="M 14,16 L 748,168 L 748,372 C 734,376 734,398 748,402 L 748,434 C 730,440 730,468 748,474 L 748,490 L 14,490 Z" fill="url(#cheeseFrontGrad)" stroke="#161318" stroke-width="4" stroke-linejoin="round" />
+
+    
+    <line x1="18" y1="21" x2="742" y2="171" stroke="#ffe08a" stroke-width="3.5" stroke-linecap="round" />
+
+    
+    <g>
+      <ellipse cx="268" cy="42" rx="34" ry="13" fill="#181822" stroke="#161318" stroke-width="3" />
+      <path d="M 240,46 A 34,13 0 0,0 298,44" fill="none" stroke="#ffe08a" stroke-width="2.5" />
+      <ellipse cx="364" cy="44" rx="32" ry="12" fill="#181822" stroke="#161318" stroke-width="3" />
+      <path d="M 338,48 A 32,12 0 0,0 392,46" fill="none" stroke="#ffe08a" stroke-width="2.5" />
+      <ellipse cx="422" cy="78" rx="34" ry="13" fill="#181822" stroke="#161318" stroke-width="3" />
+      <path d="M 394,82 A 34,13 0 0,0 452,80" fill="none" stroke="#ffe08a" stroke-width="2.5" />
+    </g>
+
+    
+    <g>
+      
+      <circle cx="48" cy="148" r="24" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 34,166 A 24,24 0 0,0 68,160" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="222" cy="122" r="26" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 206,142 A 26,26 0 0,0 244,135" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="102" cy="256" r="25" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 86,275 A 25,25 0 0,0 123,268" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="248" cy="226" r="25" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 232,245 A 25,25 0 0,0 269,238" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="394" cy="182" r="26" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 378,202 A 26,26 0 0,0 416,195" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="74" cy="456" r="26" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 58,476 A 26,26 0 0,0 96,469" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="136" cy="402" r="26" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 120,422 A 26,26 0 0,0 158,415" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="308" cy="316" r="25" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 292,335 A 25,25 0 0,0 329,328" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="338" cy="426" r="26" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 322,446 A 26,26 0 0,0 360,439" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="458" cy="346" r="25" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 442,365 A 25,25 0 0,0 479,358" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      <circle cx="516" cy="368" r="25" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 500,387 A 25,25 0 0,0 537,380" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="694" cy="264" r="25" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 678,283 A 25,25 0 0,0 715,276" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+      
+      <circle cx="666" cy="456" r="25" fill="#181822" stroke="#161318" stroke-width="3.5" />
+      <path d="M 650,475 A 25,25 0 0,0 687,468" fill="none" stroke="#ffcf6e" stroke-width="3" stroke-linecap="round" />
+    </g>
+
+    
+    <g fill="#bd6213" opacity="0.75">
+      <ellipse cx="165" cy="182" rx="7" ry="3" />
+      <ellipse cx="185" cy="176" rx="9" ry="3.5" />
+      <ellipse cx="204" cy="184" rx="6" ry="2.5" />
+      <ellipse cx="326" cy="158" rx="8" ry="3" />
+      <ellipse cx="345" cy="164" rx="6" ry="2.5" />
+      <ellipse cx="525" cy="222" rx="9" ry="3.5" />
+      <ellipse cx="548" cy="218" rx="7" ry="3" />
+      <ellipse cx="566" cy="228" rx="8" ry="3" />
+      <ellipse cx="425" cy="276" rx="8" ry="3" />
+      <ellipse cx="445" cy="282" rx="6" ry="2.5" />
+      <ellipse cx="206" cy="346" rx="9" ry="3.5" />
+      <ellipse cx="228" cy="342" rx="7" ry="3" />
+      <ellipse cx="422" cy="416" rx="9" ry="3.5" />
+      <ellipse cx="446" cy="422" rx="8" ry="3" />
+      <ellipse cx="468" cy="418" rx="6" ry="2.5" />
+      <ellipse cx="585" cy="322" rx="8" ry="3" />
+      <ellipse cx="604" cy="328" rx="7" ry="2.5" />
+    </g>
+  </g>
+
+  
+  
+  
+  </svg>

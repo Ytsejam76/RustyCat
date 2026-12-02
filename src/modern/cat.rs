@@ -5,7 +5,9 @@
 //! stride; the run is four 16-frame strides, each a little different. A
 //! stopped cat sits and plays idle animations, one after another: blinking,
 //! washing (six drawn frames) and waving its tail (rigged, 24 frames). Every
-//! frame of a cycle shares one page, its bottom on the ground.
+//! frame of a cycle shares one page, its bottom on the ground. A hop straight
+//! up has its own four drawings: crouched, stretched up, tucked at the top,
+//! legs down to land.
 
 use std::f32::consts::TAU;
 
@@ -169,10 +171,20 @@ const SIT_TAIL_FRAMES: &[(&str, &str)] = cycle!(
     "24",
 );
 
+const HOP_FRAMES: &[(&str, &str)] = art!("hop_1", "hop_2", "hop_3", "hop_4");
+
 /// Every piece of art, in one list: the poses, the walk, the run, then the
 /// idle animations' frames.
 pub(super) static FRAMES: std::sync::LazyLock<Vec<(&str, &str)>> = std::sync::LazyLock::new(|| {
-    [POSES, WALK_FRAMES, RUN_FRAMES, IDLE_FRAMES, SIT_TAIL_FRAMES].concat()
+    [
+        POSES,
+        WALK_FRAMES,
+        RUN_FRAMES,
+        IDLE_FRAMES,
+        SIT_TAIL_FRAMES,
+        HOP_FRAMES,
+    ]
+    .concat()
 });
 
 const JUMP_UP: usize = 1;
@@ -193,6 +205,18 @@ const _: () = assert!(IDLE_FRAMES.len() == IDLE_CYCLE);
 const SIT_TAIL: usize = IDLE + IDLE_CYCLE;
 const SIT_TAIL_CYCLE: usize = 24;
 const _: () = assert!(SIT_TAIL_FRAMES.len() == SIT_TAIL_CYCLE);
+/// The hop's drawings: crouched, stretched up, tucked, landing.
+const HOP: usize = SIT_TAIL + SIT_TAIL_CYCLE;
+pub(super) const HOP_CROUCH: usize = HOP;
+const HOP_UP: usize = HOP + 1;
+const HOP_TOP: usize = HOP + 2;
+const HOP_DOWN: usize = HOP + 3;
+/// How long the hopping cat shows crouched as it springs, and tucked as it
+/// starts down, in seconds.
+const HOP_SPRING: f32 = 0.06;
+const HOP_TUCK: f32 = 0.12;
+/// How long a cat that has hopped stays crouched once it lands.
+pub(super) const HOP_LANDING: f32 = 0.1;
 
 /// An idle animation: art (an index into `FRAMES`) and seconds shown, from
 /// and back to the sitting cat.
@@ -331,6 +355,7 @@ const RUN_ART_SCALE: f32 = 0.274_503;
 /// shift when the frame changes. Single poses are their own group.
 pub(super) fn group_of(art: usize) -> usize {
     match art {
+        a if a >= HOP => a,
         SIT | SIT_BLINK => usize::MAX,
         a if a >= SIT_TAIL => usize::MAX,
         a if a >= IDLE => usize::MAX - 1,
@@ -352,6 +377,10 @@ pub(super) struct Moment<'a> {
     /// For a falling cat that didn't jump (it dropped or was knocked off):
     /// how long it has been falling, in seconds.
     pub tumbling: Option<f32>,
+    /// For a cat hopping straight up: how long it has been rising, or
+    /// falling, in seconds; for one that has just landed from a hop, how
+    /// long ago it did.
+    pub hopping: Option<f32>,
 }
 
 /// The tumbling cat turns over every this many seconds.
@@ -369,12 +398,20 @@ pub(super) fn frame_for(cat: CatInfo, m: Moment) -> usize {
             };
             first + ((stride / TAU * frames as f32) as usize).min(frames - 1)
         }
-        CatPose::Jump => JUMP_UP,
-        CatPose::Fall => match m.tumbling {
-            Some(t) => TUMBLE[(t / TUMBLE_TIME) as usize % TUMBLE.len()],
-            None => JUMP_DOWN,
+        CatPose::Jump => match m.hopping {
+            Some(t) if t < HOP_SPRING => HOP_CROUCH,
+            Some(_) => HOP_UP,
+            None => JUMP_UP,
+        },
+        CatPose::Fall => match (m.tumbling, m.hopping) {
+            (Some(t), _) => TUMBLE[(t / TUMBLE_TIME) as usize % TUMBLE.len()],
+            (None, Some(t)) if t < HOP_TUCK => HOP_TOP,
+            (None, Some(_)) => HOP_DOWN,
+            (None, None) => JUMP_DOWN,
         },
         CatPose::Hang => HANG,
+        // Landing from a hop, it crouches a moment.
+        CatPose::Stand if m.hopping.is_some_and(|t| t < HOP_LANDING) => HOP_CROUCH,
         // A cat that stops sits down and plays idle animations.
         CatPose::Stand => m.idler.art(m.standing),
     }
@@ -394,6 +431,7 @@ mod tests {
                 standing: 0.0,
                 idler: &mut idler,
                 tumbling: None,
+                hopping: None,
             },
         )]
         .0
@@ -438,7 +476,13 @@ mod tests {
                 format!("cycles/idle/cat_idle_cycle_{:02}", i + 1)
             );
         }
-        assert_eq!(FRAMES.len(), SIT_TAIL + SIT_TAIL_CYCLE);
+        for (i, art) in [HOP_CROUCH, HOP_UP, HOP_TOP, HOP_DOWN]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(FRAMES[art].0, format!("hop_{}", i + 1));
+        }
+        assert_eq!(FRAMES.len(), HOP_DOWN + 1);
     }
 
     #[test]
@@ -503,23 +547,30 @@ mod tests {
 
     #[test]
     fn a_dropped_cat_tumbles_and_a_jumping_one_lands() {
-        let fall = cat(CatPose::Fall, 2);
         let mut idler = Idler::new(1);
-        let mut at = |tumbling| {
+        let mut at = |pose, tumbling, hopping| {
             FRAMES[frame_for(
-                fall,
+                cat(pose, 2),
                 Moment {
                     stride: 0.0,
                     running: false,
                     standing: 0.0,
                     idler: &mut idler,
                     tumbling,
+                    hopping,
                 },
             )]
             .0
         };
-        assert_eq!(at(None), "jump_3");
-        assert_eq!(at(Some(0.0)), "fall_1");
-        assert_eq!(at(Some(TUMBLE_TIME + 0.01)), "fall_2");
+        assert_eq!(at(CatPose::Fall, None, None), "jump_3");
+        assert_eq!(at(CatPose::Fall, Some(0.0), None), "fall_1");
+        assert_eq!(at(CatPose::Fall, Some(TUMBLE_TIME + 0.01), None), "fall_2");
+        // Straight up and down: crouch, stretch, tuck, land, crouch.
+        assert_eq!(at(CatPose::Jump, None, Some(0.0)), "hop_1");
+        assert_eq!(at(CatPose::Jump, None, Some(0.1)), "hop_2");
+        assert_eq!(at(CatPose::Fall, None, Some(0.0)), "hop_3");
+        assert_eq!(at(CatPose::Fall, None, Some(0.2)), "hop_4");
+        assert_eq!(at(CatPose::Stand, None, Some(0.0)), "hop_1");
+        assert_eq!(at(CatPose::Stand, None, Some(1.0)), "cat_sitting");
     }
 }

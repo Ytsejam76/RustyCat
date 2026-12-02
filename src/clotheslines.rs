@@ -681,6 +681,10 @@ impl Clotheslines {
                 .expect("CLOTHESLINE_BLOCK_SRC_OFFSETS[idx] + plane_offset must be > 0");
 
             memcpy_vmem_to_vmem(gc, dst1, src1, LEN_PLANE1);
+            // The modern look's record of the hanging cat and the mouse
+            // moves with the line.
+            gc.framebuffer_ref()
+                .bytes_moved(&[src0..src0 + LEN_PLANE0, src1..src1 + LEN_PLANE1], -1);
         } else {
             // Outer lines (STD path in the original): table stores the *end* of the span.
             let src_end0 = CLOTHESLINE_BLOCK_SRC_OFFSETS[idx];
@@ -698,6 +702,8 @@ impl Clotheslines {
             let dst1 = src1 + 1;
 
             memcpy_vmem_to_vmem(gc, dst1, src1, LEN_PLANE1);
+            gc.framebuffer_ref()
+                .bytes_moved(&[src0..src0 + LEN_PLANE0, src1..src1 + LEN_PLANE1], 1);
         }
 
         // The modern look's record of the line moves with it; a slot just

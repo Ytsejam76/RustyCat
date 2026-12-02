@@ -1,10 +1,9 @@
 //! The alley's backdrop: the brick wall drawn behind the original screen.
 //!
 //! The original paints the wall a flat colour. The modern look finds that
-//! open wall in the frame (the wall's colour, joined to the screen's left
-//! edge above the fence, so a window frame's or a bin's pixels of the same
-//! colour stay) and lets the brick wall show there; everything else on the
-//! screen is still the original's, drawn over it.
+//! open wall in the frame (the wall's colour above the fence, which nothing
+//! else there is drawn in) and lets the brick wall show there; everything
+//! else on the screen is still the original's, drawn over it.
 //!
 //! The windows are replaced the same way: where a window's pixels are still
 //! the original's closed window (or the black of it open), the modern
@@ -30,35 +29,44 @@ use crate::scene::{Garment, Rect as SceneRect};
 
 const BRICK_WALL: &str = include_str!("../../assets/modern/alley/brick_wall.svg");
 
-/// The kinds of window, each closed, then opening: a quarter, two thirds,
-/// all the way. First the plain one, then one with a sill and a curtain.
-const WINDOW_STEPS: [&str; 8] = [
-    include_str!("../../assets/modern/alley/windows/window_cyan_open_step_1.svg"),
-    include_str!("../../assets/modern/alley/windows/window_cyan_open_step_2.svg"),
-    include_str!("../../assets/modern/alley/windows/window_cyan_open_step_3.svg"),
-    include_str!("../../assets/modern/alley/windows/window_cyan_open_step_4.svg"),
-    include_str!("../../assets/modern/alley/windows/window_sill_curtain_step_1.svg"),
-    include_str!("../../assets/modern/alley/windows/window_sill_curtain_step_2.svg"),
-    include_str!("../../assets/modern/alley/windows/window_sill_curtain_step_3.svg"),
-    include_str!("../../assets/modern/alley/windows/window_sill_curtain_step_4.svg"),
-];
-/// Steps per kind of window.
-const STEPS: usize = 4;
+macro_rules! windows {
+    ($($name:literal),* $(,)?) => {
+        [$(
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_01.svg")),
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_02.svg")),
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_03.svg")),
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_04.svg")),
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_05.svg")),
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_06.svg")),
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_07.svg")),
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_08.svg")),
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_09.svg")),
+            include_str!(concat!("../../assets/modern/alley/windows/", $name, "_10.svg")),
+        )*]
+    };
+}
+
+/// The kinds of window, each sliding open from closed in `STEPS` frames:
+/// first the plain one, then one with a sill and a curtain.
+const WINDOW_STEPS: [&str; 2 * STEPS] = windows!("window_cyan_open", "window_sill_curtain");
+/// Frames per kind of window.
+const STEPS: usize = 10;
 /// How often each kind is picked (shares adding to 1), anew for each fence
 /// (each level): plain, with the sill and curtain.
 const KINDS: [f32; 2] = [0.67, 0.33];
 
 /// The score badges, for the top line's mice to the bottom's (90, 70, 50
-/// points): each a 160-unit square on its page, its middle at 110, 110.
+/// points): each a cloud 206 units across and 102 down on its page, its
+/// middle at 131, 87.
 const BADGES: [&str; 3] = [
     include_str!("../../assets/modern/badges/badge_90.svg"),
     include_str!("../../assets/modern/badges/badge_70.svg"),
     include_str!("../../assets/modern/badges/badge_50.svg"),
 ];
-const BADGE_MIDDLE: f32 = 110.0;
-const BADGE_ART: f32 = 160.0;
-/// A badge's side, in world units.
-const BADGE_SIDE: f32 = 12.0;
+const BADGE_MIDDLE: (f32, f32) = (131.0, 87.0);
+const BADGE_ART: (f32, f32) = (206.0, 102.0);
+/// A badge's width, in world units: the original's.
+const BADGE_WIDTH: f32 = 16.0;
 
 /// A piece of litter on the pavement: its top left corner (world units) and
 /// its drawing.
@@ -94,6 +102,9 @@ const TEXT: [(usize, usize, usize, usize); 5] = [
     (272, 112, 24, 8),
 ];
 
+/// The rows of glass the original opens (all but its window's top one).
+const OPEN_ROWS: usize = 14;
+
 /// The closed window tile (DS:2680): 16 rows of 5 words.
 const CLOSED_WINDOW: usize = 0x2680;
 
@@ -125,6 +136,10 @@ pub(super) struct Alley {
     /// The fence rasterised for one view and fence (scale key, fence count),
     /// over the world, transparent around it.
     fence_raster: Option<(u32, u32, Pixmap)>,
+    /// The wall, pavement, fence and litter laid on one canvas, for one view,
+    /// fence, palette and litter (its key).
+    #[allow(clippy::type_complexity)]
+    base: Option<((u32, (u32, u32), (u32, bool), [u8; 4], usize), Vec<u8>)>,
     /// The original's closed window, pixel by pixel (colour indices), if the
     /// game's data is there to read it from.
     closed: Option<Vec<u8>>,
@@ -180,6 +195,7 @@ impl Alley {
             litter_raster: None,
             fence,
             fence_raster: None,
+            base: None,
             closed,
             mask: vec![false; WIDTH * HEIGHT],
         }
@@ -199,6 +215,10 @@ impl Alley {
                 Transform::from_scale(scale, scale),
                 &mut p.as_mut(),
             );
+            // The wall is opaque: drawn as it is, without blending.
+            for px in p.data_mut().chunks_exact_mut(4) {
+                px[3] = 255;
+            }
             self.raster = Some((key, p));
         }
         self.raster.as_ref().map(|(_, p)| p)
@@ -223,7 +243,7 @@ impl Alley {
     fn badge_art(&mut self, view: &View) -> Option<&Vec<Pixmap>> {
         let key = view.key();
         if !matches!(&self.badge_raster, Some((k, _)) if *k == key) {
-            let scale = BADGE_SIDE / BADGE_ART * view.scale;
+            let scale = BADGE_WIDTH / BADGE_ART.0 * view.scale;
             let all = self
                 .badges
                 .iter()
@@ -236,12 +256,7 @@ impl Alley {
 
     /// The litter in place of the game's `dirt` for fence `fence`, at
     /// `view`'s scale: each piece with its top left corner (world units).
-    fn litter_for(
-        &mut self,
-        view: &View,
-        fence: u32,
-        dirt: &[SceneRect],
-    ) -> Option<&Vec<Strewn>> {
+    fn litter_for(&mut self, view: &View, fence: u32, dirt: &[SceneRect]) -> Option<&Vec<Strewn>> {
         let key = (view.key(), fence, dirt.len());
         if !matches!(&self.litter_raster, Some((k, _)) if *k == key) {
             let mut all = Vec::new();
@@ -390,13 +405,9 @@ impl Alley {
                     open_rows += 1;
                 }
             }
-            // The original opens 15 rows: closed, then the three open steps.
-            *step = match open_rows {
-                0 => 0,
-                1..=5 => 1,
-                6..=10 => 2,
-                _ => 3,
-            };
+            // The original opens its rows one by one, up to `OPEN_ROWS`:
+            // the frame as far open.
+            *step = (open_rows.min(OPEN_ROWS) * (STEPS - 1) + OPEN_ROWS / 2) / OPEN_ROWS;
         }
         steps
     }
@@ -490,32 +501,75 @@ impl Alley {
             return false;
         };
         let w = view.width as usize;
-        let (left, top) = (view.left as i64, view.top as i64);
-        let (ww, wh) = (wall.width() as i64, wall.height() as i64);
-        let data = wall.data();
-        // The backdrop: the wall, then the windows on it; under the fence,
-        // the pavement, in the original's colour.
+        // What stays put: the wall, the pavement in the original's colour,
+        // the fence and the litter, laid once and copied each frame.
         let paved = {
             let at = ((HEIGHT - 1) * WIDTH) * 4;
             [small[at], small[at + 1], small[at + 2], 255]
         };
-        let pavement_from = view.y(FENCE_BOTTOM).round() as usize;
-        for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
-            let wy = y as i64 - top;
-            for (x, px) in row.chunks_exact_mut(4).enumerate() {
-                let wx = x as i64 - left;
+        let key = (
+            view.key(),
+            (view.width, view.height),
+            (fence.0, fence.1.is_some()),
+            paved,
+            dirt.len(),
+        );
+        if !matches!(&self.base, Some((k, _)) if *k == key) {
+            let mut base = vec![0u8; out.len()];
+            let (left, top) = (view.left as i64, view.top as i64);
+            let (ww, wh) = (wall.width() as i64, wall.height() as i64);
+            let data = wall.data();
+            let pavement_from = view.y(FENCE_BOTTOM).round() as usize;
+            // The wall's columns across the canvas.
+            let (from_x, to_x) = (
+                left.clamp(0, w as i64) as usize,
+                (left + ww).clamp(0, w as i64) as usize,
+            );
+            for (y, row) in base.chunks_exact_mut(w * 4).enumerate() {
+                let wy = y as i64 - top;
                 if y >= pavement_from {
-                    px.copy_from_slice(&paved);
-                } else if (0..ww).contains(&wx) && (0..wh).contains(&wy) {
-                    // The wall is opaque: no blending.
-                    let at = ((wy * ww + wx) * 4) as usize;
-                    px.copy_from_slice(&data[at..at + 4]);
-                    px[3] = 255;
-                } else {
-                    px.copy_from_slice(&[0, 0, 0, 255]);
+                    for px in row.chunks_exact_mut(4) {
+                        px.copy_from_slice(&paved);
+                    }
+                } else if (0..wh).contains(&wy) && from_x < to_x {
+                    let at = ((wy * ww + (from_x as i64 - left)) * 4) as usize;
+                    row[from_x * 4..to_x * 4].copy_from_slice(&data[at..at + (to_x - from_x) * 4]);
                 }
             }
+            for px in base.chunks_exact_mut(4) {
+                px[3] = 255;
+            }
+            if fence.1.is_some() {
+                super::blend(
+                    &mut base,
+                    view.width,
+                    fence_layer,
+                    view.left.round() as i32,
+                    view.top.round() as i32,
+                );
+            }
+            if let Some((_, pieces)) = &self.litter_raster {
+                for (x, y, p) in pieces {
+                    super::blend(
+                        &mut base,
+                        view.width,
+                        p,
+                        view.x(*x).round() as i32,
+                        view.y(*y).round() as i32,
+                    );
+                }
+            }
+            self.base = Some((key, base));
         }
+        let Some((_, base)) = &self.base else {
+            return false;
+        };
+        out.copy_from_slice(base);
+        // The windows and the laundry, behind the fence: drawn down to its
+        // top.
+        let fence_top =
+            (view.y(super::fence::FENCE_TOP).floor().max(0.0) as usize).min(view.height as usize);
+        let above_fence = &mut out[..fence_top * w * 4];
         if self.closed.is_some() {
             let scale = WINDOW_WIDTH / WINDOW_ART_FRAME;
             for (n, &step) in steps.iter().enumerate() {
@@ -535,7 +589,7 @@ impl Alley {
                 let x = view.x(middle.0 - WINDOW_ART_MIDDLE.0 * scale);
                 let y = view.y(middle.1 - WINDOW_ART_MIDDLE.1 * scale);
                 super::blend(
-                    out,
+                    above_fence,
                     view.width,
                     &art[kind * STEPS + step],
                     x.round() as i32,
@@ -543,42 +597,30 @@ impl Alley {
                 );
             }
         }
-        laundry::draw_lines(out, view);
-        self.laundry.draw(out, view, laundry);
-        if fence.1.is_some() {
-            super::blend(
-                out,
-                view.width,
-                fence_layer,
-                view.left.round() as i32,
-                view.top.round() as i32,
-            );
-        }
-        // The litter on the pavement.
-        if let Some((_, pieces)) = &self.litter_raster {
-            for (x, y, p) in pieces {
-                super::blend(
-                    out,
-                    view.width,
-                    p,
-                    view.x(*x).round() as i32,
-                    view.y(*y).round() as i32,
-                );
-            }
-        }
+        laundry::draw_lines(above_fence, view);
+        self.laundry.draw(above_fence, view, laundry);
         // The caught mice's badges, over all that.
-        let scale = BADGE_SIDE / BADGE_ART;
+        let scale = BADGE_WIDTH / BADGE_ART.0;
         for &(line, b) in badges {
             let Some(p) = badge_art.get(line) else {
                 continue;
             };
-            let x = view.x(b.x as f32 + b.w as f32 / 2.0 - BADGE_MIDDLE * scale);
+            let x = view.x(b.x as f32 + b.w as f32 / 2.0 - BADGE_MIDDLE.0 * scale);
             // Its middle where the original's was, but inside the screen.
-            let middle = (b.y as f32 + b.h as f32 / 2.0).max(BADGE_SIDE / 2.0 + 0.5);
-            let y = view.y(middle - BADGE_MIDDLE * scale);
+            let middle = (b.y as f32 + b.h as f32 / 2.0).max(BADGE_ART.1 * scale / 2.0 + 0.5);
+            let y = view.y(middle - BADGE_MIDDLE.1 * scale);
             super::blend(out, view.width, p, x.round() as i32, y.round() as i32);
         }
         // The original screen over it, but for the backdrop's pixels.
+        // The world's column under each of the canvas's.
+        let columns: Vec<Option<usize>> = (0..w)
+            .map(|x| {
+                let world = (x as f32 + 0.5 - view.left) / view.scale;
+                (0.0..WIDTH as f32)
+                    .contains(&world)
+                    .then_some(world as usize)
+            })
+            .collect();
         for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
             let world_y = (y as f32 + 0.5 - view.top) / view.scale;
             if !(0.0..HEIGHT as f32).contains(&world_y) {
@@ -586,16 +628,15 @@ impl Alley {
                 continue;
             }
             let sy = world_y as usize;
-            for (x, px) in row.chunks_exact_mut(4).enumerate() {
-                let world_x = (x as f32 + 0.5 - view.left) / view.scale;
-                if !(0.0..WIDTH as f32).contains(&world_x) {
-                    px.copy_from_slice(&[0, 0, 0, 255]);
-                    continue;
-                }
-                let sx = world_x as usize;
-                if !mask[sy * WIDTH + sx] {
-                    let at = (sy * WIDTH + sx) * 4;
-                    px.copy_from_slice(&small[at..at + 4]);
+            let mask_row = &mask[sy * WIDTH..][..WIDTH];
+            let small_row = &small[sy * WIDTH * 4..][..WIDTH * 4];
+            for (px, column) in row.chunks_exact_mut(4).zip(&columns) {
+                match *column {
+                    None => px.copy_from_slice(&[0, 0, 0, 255]),
+                    Some(sx) if !mask_row[sx] => {
+                        px.copy_from_slice(&small_row[sx * 4..sx * 4 + 4]);
+                    }
+                    Some(_) => {}
                 }
             }
         }
@@ -604,14 +645,13 @@ impl Alley {
 }
 
 /// The colour index of the original's pixel at `x`, `y`.
-fn pixel(vram: &[u8], x: usize, y: usize) -> u8 {
+pub(super) fn pixel(vram: &[u8], x: usize, y: usize) -> u8 {
     let at = (y & 1) * PLANE_OFFSET + (y >> 1) * BYTES_PER_LINE + x / 4;
     (vram[at] >> (6 - 2 * (x % 4))) & 0b11
 }
 
-/// Mark the open wall in `mask`: the commonest colour above the fence, where
-/// it is joined to the screen's left edge. False if that colour is black
-/// (not the alley).
+/// Mark the open wall in `mask`: the commonest colour above the fence.
+/// None if that colour is black (not the alley).
 fn find_wall(vram: &[u8], mask: &mut [bool]) -> Option<u8> {
     let mut counts = [0usize; 4];
     for y in 0..WALL_BOTTOM {
@@ -624,27 +664,13 @@ fn find_wall(vram: &[u8], mask: &mut [bool]) -> Option<u8> {
     if colour == 0 {
         return None;
     }
-    let mut stack: Vec<(usize, usize)> = (0..WALL_BOTTOM)
-        .filter(|&y| pixel(vram, 0, y) == colour)
-        .map(|y| (0, y))
-        .collect();
-    while let Some((x, y)) = stack.pop() {
-        let i = y * WIDTH + x;
-        if mask[i] || pixel(vram, x, y) != colour {
-            continue;
-        }
-        mask[i] = true;
-        if x > 0 {
-            stack.push((x - 1, y));
-        }
-        if x + 1 < WIDTH {
-            stack.push((x + 1, y));
-        }
-        if y > 0 {
-            stack.push((x, y - 1));
-        }
-        if y + 1 < WALL_BOTTOM {
-            stack.push((x, y + 1));
+    // Any of it: what the original draws over the wall on a box of the
+    // wall's colour ("SQUEEK!" over a window) shows the wall there too.
+    for y in 0..WALL_BOTTOM {
+        for x in 0..WIDTH {
+            if pixel(vram, x, y) == colour {
+                mask[y * WIDTH + x] = true;
+            }
         }
     }
     Some(colour)
@@ -710,9 +736,9 @@ mod tests {
         assert!(find_wall(&vram, &mut a.mask).is_some());
         let steps = a.find_windows(&vram);
         assert_eq!(steps[0], 0);
-        assert_eq!(steps[1], 1);
-        assert_eq!(steps[5], 2);
-        assert_eq!(steps[6], 3);
+        assert_eq!(steps[1], 2);
+        assert_eq!(steps[5], 5);
+        assert_eq!(steps[6], 9);
         // What is drawn in the open window stays the original's.
         let (x0, y0) = window_at(6);
         assert!(!a.mask[(y0 + 6) * WIDTH + x0 + 18]);

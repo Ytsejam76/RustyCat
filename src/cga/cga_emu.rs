@@ -147,6 +147,9 @@ pub struct Framebuffer {
     /// The screen just after the game drew its last fence, before anything
     /// went over it: where the screen still matches it, it is the fence.
     fence_image: Mutex<Option<Arc<[u8; FRAMEBUFFER_SIZE]>>>,
+    /// The room on the screen and the screen as the game drew it, before
+    /// anything moved in it.
+    room: Mutex<Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>>,
 }
 
 /// What the modern look draws from: the screen without the cat, and the cat.
@@ -171,6 +174,11 @@ pub struct ModernFrame {
     pub fence: u32,
     /// The screen as the last fence was drawn (see `Framebuffer::fence_drawn`).
     pub fence_image: Option<Arc<[u8; FRAMEBUFFER_SIZE]>>,
+    /// The room on the screen and the screen as the game drew it (see
+    /// `Framebuffer::room_drawn`).
+    pub room: Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>,
+    /// The room's broom: the byte its sprite starts at, and its step.
+    pub broom: Option<(usize, usize)>,
 }
 
 impl Default for Framebuffer {
@@ -192,6 +200,7 @@ impl Framebuffer {
             title: AtomicBool::new(false),
             fence: AtomicU32::new(0),
             fence_image: Mutex::new(None),
+            room: Mutex::new(None),
         }
     }
 
@@ -209,11 +218,11 @@ impl Framebuffer {
     pub fn new_fence(&self) {
         self.fence.fetch_add(1, Ordering::AcqRel);
         self.scene().mice_gone();
+        self.room_left();
     }
 
-    /// Called by the game once it has drawn a fence: the screen as it is now
-    /// tells the modern look which pixels are the fence.
-    pub fn fence_drawn(&self) {
+    /// The screen as it is now.
+    fn snapshot(&self) -> Arc<[u8; FRAMEBUFFER_SIZE]> {
         let mut image = Box::new([0u8; FRAMEBUFFER_SIZE]);
         image.copy_from_slice(
             self.buf
@@ -222,7 +231,39 @@ impl Framebuffer {
                 .as_ref()
                 .as_ref(),
         );
-        *self.fence_image.lock().expect("fence image mutex poisoned") = Some(Arc::from(image));
+        Arc::from(image)
+    }
+
+    /// Called by the game once it has drawn a fence: the screen as it is now
+    /// tells the modern look which pixels are the fence.
+    pub fn fence_drawn(&self) {
+        *self.fence_image.lock().expect("fence image mutex poisoned") = Some(self.snapshot());
+    }
+
+    /// Called by the game once it has drawn room `room`'s fixed parts: what
+    /// changes on the screen from now on moves in the room.
+    pub fn room_drawn(&self, room: u8) {
+        let image = self.snapshot();
+        *self.room.lock().expect("room mutex poisoned") = Some((room, image));
+        self.scene().broom = None;
+    }
+
+    /// The game is off to another screen than the room it drew.
+    pub fn room_left(&self) {
+        *self.room.lock().expect("room mutex poisoned") = None;
+        self.scene().broom = None;
+    }
+
+    /// The game drew the broom at byte `offset` of the screen, at animation
+    /// `step`. Called with the screen still locked, so the note and the
+    /// pixels go together.
+    pub fn broom_drawn(&self, offset: usize, step: usize) {
+        self.scene().broom = Some((offset, step));
+    }
+
+    /// The game took the broom off the screen.
+    pub fn broom_erased(&self) {
+        self.scene().broom = None;
     }
 
     /// Set by the game while its title screen is up.
@@ -262,6 +303,11 @@ impl Framebuffer {
         self.scene().dirt_drawn(offset, width_words, rows);
     }
 
+    /// The bytes in `ranges` moved by `by` bytes on the screen.
+    pub fn bytes_moved(&self, ranges: &[std::ops::Range<usize>], by: isize) {
+        self.scene().bytes_moved(ranges, by);
+    }
+
     /// A caught mouse's score badge went at byte `offset` of the screen.
     pub fn badge_shown(&self, line: usize, offset: usize) {
         self.scene().badge_shown(line, offset);
@@ -282,7 +328,7 @@ impl Framebuffer {
     /// they match.
     pub fn modern_frame(&self) -> ModernFrame {
         let mut vram = Box::new([0u8; FRAMEBUFFER_SIZE]);
-        let (replaced, alley, laundry, badges, dirt) = {
+        let (replaced, alley, laundry, badges, dirt, broom) = {
             let g = self.buf.lock().expect("framebuffer mutex poisoned");
             vram.copy_from_slice(g.as_ref().as_ref());
             let scene = self.scene();
@@ -298,6 +344,7 @@ impl Framebuffer {
                 scene.laundry.clone(),
                 badges,
                 scene.dirt.clone(),
+                scene.broom,
             )
         };
         ModernFrame {
@@ -317,6 +364,8 @@ impl Framebuffer {
                 .lock()
                 .expect("fence image mutex poisoned")
                 .clone(),
+            room: self.room.lock().expect("room mutex poisoned").clone(),
+            broom,
         }
     }
 

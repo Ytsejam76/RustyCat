@@ -224,6 +224,8 @@ fn main() {
                     title: frame.title,
                     fence: frame.fence,
                     fence_image: frame.fence_image.clone(),
+                    room: frame.room.clone(),
+                    broom: frame.broom,
                 };
                 bare_renderer.render(&bare, &mut under, &view);
                 let mask: Vec<u8> = out

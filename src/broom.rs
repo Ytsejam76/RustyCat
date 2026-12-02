@@ -268,6 +268,7 @@ impl Broom {
         }
         if let Some(bg) = self.background {
             bitblt_blocks(gc, usize::from(self.backbuf_offset), &bg);
+            gc.framebuffer_ref().broom_erased();
         }
     }
 
@@ -291,6 +292,7 @@ impl Broom {
         let sprite = ds().words(usize::from(frame), rows * cols);
         let saved = slot_words_mut(bg, rows * cols);
 
+        let notes = gc.framebuffer();
         let mut fb = gc.get_framebuffer_mut();
         let mut row_start = usize::from(self.vmem_offset);
         for row in 0..rows {
@@ -308,6 +310,12 @@ impl Broom {
                 row_start += BYTES_PER_LINE;
             }
         }
+        // Noted before the screen is let go, so the modern look never sees
+        // the broom without the note or the note without the broom.
+        notes.broom_drawn(
+            usize::from(self.vmem_offset),
+            usize::from(self.step_counter / 2),
+        );
         drop(fb);
         gc.set_needs_redraw();
     }

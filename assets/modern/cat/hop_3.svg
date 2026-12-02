@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 260" width="244.4444" height="288.8889">
+  <defs>
+    <filter id="catShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#05080c" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <g id="jump_vertical_03" filter="url(#catShadow)">
+    <!-- Tail curved in a relaxed S-arc at apex -->
+    <path d="M 78 138 C 56 144, 42 164, 46 186 C 49 198, 60 196, 58 185 C 55 169, 65 154, 82 148 Z"
+          fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M 52 160 C 48 170, 48 180, 51 188"
+          fill="none" stroke="#466885" stroke-width="2.3" stroke-linecap="round"/>
+
+    <!-- Arched airborne torso with tucked hind and front paws -->
+    <path d="M 78 122
+             C 78 92, 114 78, 138 92
+             C 154 102, 158 120, 154 136
+             L 164 150 C 169 158, 160 165, 153 158 L 143 146
+             L 148 162 C 151 170, 141 175, 136 167 L 128 148
+             C 116 144, 104 146, 98 154
+             L 104 176 C 107 185, 96 189, 92 180 L 85 162
+             L 82 182 C 80 191, 69 189, 71 179 L 76 146
+             C 74 138, 76 130, 78 122 Z"
+          fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+
+    <!-- Arch rim highlights -->
+    <path d="M 85 114 C 94 94, 116 86, 134 94"
+          fill="none" stroke="#466885" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 82 148 L 77 176"
+          fill="none" stroke="#3c5a73" stroke-width="2.2" stroke-linecap="round"/>
+
+    <!-- Head level at peak height, eyes wide and focused -->
+    <g transform="translate(142, 92) rotate(-4)">
+      <path d="M -25 -12 L -31 -42 L -7 -24 Z" fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M -23 -16 L -27 -35 L -12 -23 Z" fill="#3a5975"/>
+      <path d="M 9 -24 L 29 -42 L 25 -12 Z" fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M 12 -22 L 24 -35 L 21 -16 Z" fill="#3a5975"/>
+      <path d="M -28 -6 C -30 -24, 28 -24, 28 -6 C 32 10, 20 22, 0 22 C -20 22, -32 10, -28 -6 Z"
+            fill="#0e141a" stroke="#06090c" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M -13 -19 C -4 -22, 6 -22, 15 -19"
+            fill="none" stroke="#466885" stroke-width="2.5" stroke-linecap="round"/>
+      <ellipse cx="-7" cy="-3" rx="8.5" ry="7.5" fill="#2de2ff"/>
+      <ellipse cx="-6" cy="-3" rx="2.2" ry="5.8" fill="#08121a"/>
+      <ellipse cx="15" cy="-3" rx="7.5" ry="7.5" fill="#2de2ff"/>
+      <ellipse cx="16" cy="-3" rx="2.0" ry="5.8" fill="#08121a"/>
+      <path d="M 3 5 L 7 5 L 5 8 Z" fill="#7ecce6"/>
+      <path d="M -3 9 C -1 13, 4 13, 5 9 C 6 13, 12 13, 14 9"
+            fill="none" stroke="#9ee8ff" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M -9 7 L -32 3 M -9 10 L -34 11 M -9 13 L -30 19"
+            stroke="#8cd9f5" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="M 19 7 L 38 3 M 19 10 L 40 11 M 19 13 L 36 19"
+            stroke="#8cd9f5" stroke-width="1.2" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

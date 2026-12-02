@@ -236,6 +236,9 @@ pub struct SceneState {
     pub badges: [Option<Rect>; MICE],
     /// The litter the game strewed on the pavement ("dirt").
     pub dirt: Vec<Rect>,
+    /// The room's broom, while it is on the screen: the byte of the screen
+    /// its sprite starts at, and its animation step.
+    pub broom: Option<(usize, usize)>,
     drawn: u64,
 }
 
@@ -286,6 +289,32 @@ impl SceneState {
         }
         if let Some(badge) = self.badges.get_mut(line) {
             *badge = None;
+        }
+    }
+
+    /// The game moved the screen's bytes in `ranges` by `by` bytes (a
+    /// clothesline scrolling, with the cat hanging on it and its mouse): the
+    /// blits lying wholly in them moved with them.
+    pub fn bytes_moved(&mut self, ranges: &[std::ops::Range<usize>], by: isize) {
+        let inside = |p: &CatPatch| {
+            p.word_offsets().all(|at| {
+                ranges
+                    .iter()
+                    .any(|r| r.contains(&at) && r.contains(&(at + 1)))
+            })
+        };
+        // The cat rides along (four pixels a byte) if its last blit does.
+        if self.patches.last().is_some_and(|(_, p)| inside(p))
+            && let Some(cat) = &mut self.cat
+        {
+            cat.x = cat.x.wrapping_add_signed(by as i32 * 4);
+        }
+        let patches = self.patches.iter_mut().map(|(_, p)| p);
+        let mice = self.mice.iter_mut().flatten().map(|(_, p, _)| p);
+        for p in patches.chain(mice) {
+            if inside(p) {
+                p.offset = p.offset.wrapping_add_signed(by);
+            }
         }
     }
 
@@ -502,5 +531,29 @@ mod tests {
         assert_eq!(replaced.mice, vec![(info, p.rect())]);
         state.mice_gone();
         assert!(state.remove(&mut vram).mice.is_empty());
+    }
+
+    #[test]
+    fn follows_a_cat_carried_along_by_its_line() {
+        let p = patch(0x124);
+        let mut vram = drawn(&p);
+        let mut state = state_with(p.clone());
+        // The rows the line scrolls: the cat's, in both planes.
+        let ranges = [0x100..0x200, PLANE_OFFSET + 0x100..PLANE_OFFSET + 0x200];
+        for r in &ranges {
+            vram.copy_within(r.clone(), r.start + 1);
+        }
+        state.bytes_moved(&ranges, 1);
+        let replaced = state.remove(&mut vram);
+        let (cat, rect) = replaced.cat.expect("still the cat");
+        assert_eq!(cat.x, 4);
+        assert_eq!(rect.x, p.rect().x + 4);
+        // Blits outside the moved bytes stay where they are.
+        let mut state = state_with(p.clone());
+        state.bytes_moved(
+            &[0x300..0x400, PLANE_OFFSET + 0x300..PLANE_OFFSET + 0x400],
+            1,
+        );
+        assert!(state.remove(&mut drawn(&p)).cat.is_some());
     }
 }

@@ -20,6 +20,7 @@ use crate::scene::{CatInfo, CatPose, Rect};
 
 mod alley;
 mod cat;
+mod cheese_room;
 mod fence;
 mod laundry;
 mod motion;
@@ -42,6 +43,10 @@ const MAX_CLIMB: f32 = 50.0;
 const MAX_DIVE: f32 = 40.0;
 /// How quickly the tilt follows the direction of the leap, per frame drawn.
 const TILT_EASE: f32 = 0.3;
+/// Moving across at least this fast (world units a second), a leaping cat
+/// tilts the whole way to its heading; slower, it tilts less, and a hop
+/// straight up and down stays level. (A leap across goes about 240.)
+const FULL_TILT_ACROSS: f32 = 120.0;
 
 /// How long a cat that has just been in the air keeps its airborne art when
 /// the game says it stands (it does, briefly, at the top of a leap).
@@ -186,6 +191,7 @@ pub struct ModernRenderer {
     title: title::Title,
     mice: mouse::Mice,
     alley: alley::Alley,
+    cheese_room: cheese_room::CheeseRoom,
     /// Different for each run, so the fences laid out from the game's count
     /// of them (planks, graffiti, litter, windows) differ from run to run.
     run: u32,
@@ -224,6 +230,9 @@ pub struct ModernRenderer {
     /// The piece of art last drawn.
     shown: Option<usize>,
     tumbling_since: Option<Instant>,
+    /// A hop straight up: its phase (rising, falling, or landed) and since
+    /// when.
+    hop: Option<(CatPose, Instant)>,
     last_drawn: Option<(f32, f32)>,
     /// The way the cat last moved, which it keeps facing when it stops.
     facing_left: bool,
@@ -255,6 +264,7 @@ impl ModernRenderer {
             title: title::Title::new(fence.clone()),
             mice: mouse::Mice::new(),
             alley: alley::Alley::new(fence),
+            cheese_room: cheese_room::CheeseRoom::new(),
             run: seed_from_clock() | 1,
             fence: 0,
             cache: HashMap::new(),
@@ -274,6 +284,7 @@ impl ModernRenderer {
             airborne: None,
             shown: None,
             tumbling_since: None,
+            hop: None,
             last_drawn: None,
             facing_left: false,
         }
@@ -400,6 +411,20 @@ impl ModernRenderer {
         if frame.title {
             self.fence = self.layout(frame.fence);
             self.title.draw(out, view, self.fence);
+        } else if let Some((room, image)) = &frame.room {
+            // A room the game noted it drew: its art, where there is some.
+            if !(*room == u8::from(crate::room::RoomId::SwissCheeseRoom)
+                && self.cheese_room.draw(
+                    out,
+                    view,
+                    &frame.vram[..],
+                    &image[..],
+                    &self.small,
+                    frame.broom,
+                ))
+            {
+                stretch(&self.small, out, view);
+            }
         } else if !(frame.alley
             && self.alley.draw(
                 out,
@@ -439,14 +464,18 @@ impl ModernRenderer {
         now: Instant,
     ) -> Option<()> {
         // At the top of a leap the game briefly has the cat standing: it
-        // stays in the air until it has been standing a moment.
+        // stays in the air until it has been standing a moment. A cat that
+        // was falling has landed: it sits at once.
         let cat = match cat.pose {
             CatPose::Jump | CatPose::Fall => {
                 self.airborne = Some((now, cat.pose));
                 cat
             }
             CatPose::Stand => match self.airborne {
-                Some((t, pose)) if now.duration_since(t) < AIR_HOLD => CatInfo { pose, ..cat },
+                Some((t, CatPose::Jump)) if now.duration_since(t) < AIR_HOLD => CatInfo {
+                    pose: CatPose::Jump,
+                    ..cat
+                },
                 _ => cat,
             },
             _ => cat,
@@ -454,13 +483,13 @@ impl ModernRenderer {
         // Across, follow the game's own position, which moves evenly; the
         // original sprites sit at different offsets in their frames, so
         // their pixels wobble. Up and down, the art hangs from the sprite's
-        // top, leaps about its middle and otherwise stands on its bottom.
+        // top and otherwise has its paws on its bottom, so taking off and
+        // landing don't shift it.
         let anchor = Point {
             x: cat.x as f32 + CAT_CENTRE,
             y: match cat.pose {
                 CatPose::Hang => rect.y as f32,
-                CatPose::Jump | CatPose::Fall => rect.y as f32 + rect.h as f32 / 2.0,
-                CatPose::Walk | CatPose::Stand => (rect.y + rect.h) as f32,
+                _ => (rect.y + rect.h) as f32,
             },
         };
         match &mut self.motion {
@@ -520,6 +549,20 @@ impl ModernRenderer {
         } else {
             self.tumbling_since = None;
         }
+        // A hop is a leap with the cat going neither way (the game says so,
+        // not the drawn cat's speed, which lags).
+        let straight_up = cat.facing_left.is_none();
+        self.hop = match (cat.pose, self.hop) {
+            (CatPose::Jump | CatPose::Fall, _) if !straight_up => None,
+            (pose, Some((phase, t))) if pose == phase => Some((phase, t)),
+            (CatPose::Jump, None) if self.last_pose != Some(CatPose::Jump) => {
+                Some((CatPose::Jump, now))
+            }
+            (CatPose::Fall, Some((CatPose::Jump, _))) => Some((CatPose::Fall, now)),
+            (CatPose::Stand, Some((CatPose::Fall, _))) => Some((CatPose::Stand, now)),
+            _ => None,
+        };
+        let hopping = self.hop.map(|(_, t)| now.duration_since(t).as_secs_f32());
         self.last_pose = Some(cat.pose);
         let tumbling = self
             .tumbling_since
@@ -527,15 +570,17 @@ impl ModernRenderer {
 
         let (sx, sy) = (view.x(at.x), view.y(at.y));
         let (pixmap, x, y) = match cat.pose {
-            CatPose::Jump | CatPose::Fall => {
+            CatPose::Jump | CatPose::Fall if hopping.is_none() => {
                 // Point the leap where the cat is going.
                 let target = if heading.x.abs() + heading.y.abs() < 1.0 {
                     self.tilt
                 } else {
+                    let across = (heading.x.abs() / FULL_TILT_ACROSS).min(1.0);
                     (-heading.y)
                         .atan2(heading.x.abs())
                         .to_degrees()
                         .clamp(-MAX_DIVE, MAX_CLIMB)
+                        * across
                 };
                 self.tilt += (target - self.tilt) * TILT_EASE;
                 let angle = if flip { self.tilt } else { -self.tilt };
@@ -547,15 +592,19 @@ impl ModernRenderer {
                         standing,
                         idler: &mut self.idler,
                         tumbling,
+                        hopping,
                     },
                 );
                 // Drawn from its SVG at this angle, not a turned bitmap.
                 let p = rasterise_turned(&self.art[art], CAT_SCALE * view.scale, flip, angle)?;
+                // Its lowest paw, as turned, on the sprite's bottom, as on
+                // the ground.
                 let x = sx.round() as i32 - p.width() as i32 / 2;
-                let y = sy.round() as i32 - p.height() as i32 / 2;
+                let y = sy.round() as i32 - lowest_ink(&p)? as i32 - 1;
                 (p, x, y)
             }
-            CatPose::Walk | CatPose::Hang | CatPose::Stand => {
+            // Upright: walking, hanging, standing, and hopping straight up.
+            _ => {
                 self.tilt = 0.0;
                 let art = cat::frame_for(
                     cat,
@@ -565,6 +614,7 @@ impl ModernRenderer {
                         standing,
                         idler: &mut self.idler,
                         tumbling,
+                        hopping,
                     },
                 );
                 self.shown = Some(art);
@@ -632,6 +682,15 @@ fn rasterise_turned(tree: &usvg::Tree, scale: f32, flip: bool, degrees: f32) -> 
     Some(out)
 }
 
+/// The lowest row of `p` with ink (not just a faint shadow), if any.
+fn lowest_ink(p: &Pixmap) -> Option<u32> {
+    let w = p.width() as usize * 4;
+    p.data()
+        .chunks_exact(w)
+        .rposition(|row| row.chunks_exact(4).any(|px| px[3] > 64))
+        .map(|y| y as u32)
+}
+
 fn rasterise(tree: &usvg::Tree, scale: f32, flip: bool) -> Option<Pixmap> {
     let size = tree.size();
     let w = (size.width() * scale).ceil() as u32;
@@ -677,27 +736,33 @@ fn stretch(src: &[u8], dst: &mut [u8], view: &View) {
 
 /// Draw a premultiplied pixmap over an opaque RGBA canvas.
 fn blend(dst: &mut [u8], dst_w: u32, src: &Pixmap, x: i32, y: i32) {
-    let dst_h = (dst.len() / 4) as u32 / dst_w;
+    let (dst_w, sw) = (dst_w as i64, i64::from(src.width()));
+    let dst_h = (dst.len() / 4) as i64 / dst_w.max(1);
+    let (x, y) = (i64::from(x), i64::from(y));
+    // The part of the pixmap inside the canvas.
+    let (x0, x1) = ((-x).max(0), sw.min(dst_w - x));
+    let (y0, y1) = ((-y).max(0), i64::from(src.height()).min(dst_h - y));
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
     let data = src.data();
-    for sy in 0..src.height() as i32 {
-        let dy = y + sy;
-        if dy < 0 || dy >= dst_h as i32 {
-            continue;
-        }
-        for sx in 0..src.width() as i32 {
-            let dx = x + sx;
-            if dx < 0 || dx >= dst_w as i32 {
-                continue;
-            }
-            let s = ((sy as u32 * src.width() + sx as u32) * 4) as usize;
-            let a = u32::from(data[s + 3]);
-            if a == 0 {
-                continue;
-            }
-            let d = ((dy as u32 * dst_w + dx as u32) * 4) as usize;
-            for c in 0..3 {
-                let under = u32::from(dst[d + c]);
-                dst[d + c] = (u32::from(data[s + c]) + under * (255 - a) / 255) as u8;
+    let n = ((x1 - x0) * 4) as usize;
+    for sy in y0..y1 {
+        let s = ((sy * sw + x0) * 4) as usize;
+        let d = (((y + sy) * dst_w + x + x0) * 4) as usize;
+        for (over, under) in data[s..s + n]
+            .chunks_exact(4)
+            .zip(dst[d..d + n].chunks_exact_mut(4))
+        {
+            match over[3] {
+                0 => {}
+                255 => under[..3].copy_from_slice(&over[..3]),
+                a => {
+                    let keep = 255 - u32::from(a);
+                    for c in 0..3 {
+                        under[c] = (u32::from(over[c]) + u32::from(under[c]) * keep / 255) as u8;
+                    }
+                }
             }
         }
     }
@@ -774,6 +839,27 @@ mod tests {
         assert!(r.cache.keys().all(|k| k.scale == big.key()));
         let w_big = r.cache.values().map(Pixmap::width).max().unwrap();
         assert!(w_big >= w_small * 3 - 2, "{w_small} -> {w_big}");
+    }
+
+    #[test]
+    fn blends_inside_the_canvas_only() {
+        // A 3 by 1 pixmap: opaque red, half-covering green (premultiplied),
+        // clear.
+        let mut p = Pixmap::new(3, 1).unwrap();
+        p.data_mut()
+            .copy_from_slice(&[255, 0, 0, 255, 0, 100, 0, 128, 0, 0, 0, 0]);
+        let mut dst = vec![200u8; 4 * 2 * 4];
+        // Half off the left edge, on the second row.
+        blend(&mut dst, 4, &p, -1, 1);
+        let px = |dst: &[u8], x: usize, y: usize| dst[(y * 4 + x) * 4..][..3].to_vec();
+        assert_eq!(px(&dst, 0, 1), vec![99, 199, 99]);
+        assert_eq!(px(&dst, 1, 1), vec![200, 200, 200]);
+        assert_eq!(px(&dst, 0, 0), vec![200, 200, 200]);
+        // Off the bottom: nothing.
+        blend(&mut dst, 4, &p, 0, 2);
+        assert!(dst.iter().all(|&c| c == 200 || c == 99 || c == 199));
+        blend(&mut dst, 4, &p, 3, 0);
+        assert_eq!(px(&dst, 3, 0), vec![255, 0, 0]);
     }
 
     #[test]

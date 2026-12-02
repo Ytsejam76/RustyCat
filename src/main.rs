@@ -65,6 +65,12 @@ struct App {
     start_game: Arc<AtomicBool>,
     /// Size of the pixel buffer.
     canvas: (u32, u32),
+    /// Presenting waits for the display's refresh (the modern look, which
+    /// moves things every frame and is paced by it).
+    vsync: bool,
+    /// When to look for a new frame next: a steady beat, whatever the time
+    /// spent drawing.
+    next_frame: Instant,
 }
 
 fn run_game(
@@ -113,6 +119,8 @@ impl App {
             modern_loading: None,
             start_game,
             canvas: (width, height),
+            vsync: false,
+            next_frame: Instant::now(),
         }
     }
 
@@ -416,6 +424,10 @@ impl ApplicationHandler for App {
                 let resized = self.fit_canvas(modern);
                 let view = View::fit(self.canvas.0, self.canvas.1);
                 let pixels = self.pixels.as_mut().expect("pixels not initialized");
+                if self.vsync != modern {
+                    self.vsync = modern;
+                    pixels.enable_vsync(modern);
+                }
 
                 if let Some(view) = &self.sprite_display {
                     redraw_with_custom_bg(&self.fb, pixels, view.viewer.mask());
@@ -478,7 +490,19 @@ impl ApplicationHandler for App {
         {
             window.request_redraw();
         }
-        event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + FRAME_INTERVAL));
+        if gliding && self.vsync {
+            // Presenting waits for the display: draw again straight away.
+            event_loop.set_control_flow(ControlFlow::Poll);
+            return;
+        }
+        let now = Instant::now();
+        if self.next_frame <= now {
+            self.next_frame += FRAME_INTERVAL;
+            if self.next_frame <= now {
+                self.next_frame = now + FRAME_INTERVAL;
+            }
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
     }
 }
 

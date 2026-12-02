@@ -1,0 +1,76 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="892 449.25 111.75 178.75" width="111.75" height="178.75" version="1.1">
+  <defs>
+    
+    <linearGradient id="warmBackWallGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c9a581" />
+      <stop offset="65%" stop-color="#b58d67" />
+      <stop offset="100%" stop-color="#98704e" />
+    </linearGradient>
+    <linearGradient id="warmSideWallGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8b6343" />
+      <stop offset="100%" stop-color="#a87e59" />
+    </linearGradient>
+    <linearGradient id="warmSideWallGradR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0%" stop-color="#8b6343" />
+      <stop offset="100%" stop-color="#a87e59" />
+    </linearGradient>
+    <linearGradient id="warmCeilingGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7c563a" />
+      <stop offset="100%" stop-color="#9e7652" />
+    </linearGradient>
+    <linearGradient id="warmFloorGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5c3a28" />
+      <stop offset="40%" stop-color="#754c36" />
+      <stop offset="100%" stop-color="#472b1d" />
+    </linearGradient>
+
+    
+    <linearGradient id="cheeseFrontGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f5a638" />
+      <stop offset="55%" stop-color="#e58b24" />
+      <stop offset="100%" stop-color="#c96e16" />
+    </linearGradient>
+    <linearGradient id="cheeseTopGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffd269" />
+      <stop offset="100%" stop-color="#f7b340" />
+    </linearGradient>
+
+    
+    <linearGradient id="woodCrimsonGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#9c3834" />
+      <stop offset="55%" stop-color="#7d2825" />
+      <stop offset="100%" stop-color="#581917" />
+    </linearGradient>
+    <linearGradient id="strawGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e8c36b" />
+      <stop offset="60%" stop-color="#cfa248" />
+      <stop offset="100%" stop-color="#a67a29" />
+    </linearGradient>
+  </defs>
+
+  
+  
+  
+  <g id="layer_furniture_props" inkscape:groupmode="layer" inkscape:label="04_Furniture_And_Props">
+
+    
+    <g id="prop_chair" transform="translate(888, 430)">
+      <ellipse cx="58" cy="188" rx="54" ry="10" fill="#161318" opacity="0.45" />
+      
+      <rect x="34" y="136" width="9" height="44" rx="3" fill="#4f1614" stroke="#161318" stroke-width="3" />
+      <rect x="92" y="136" width="9" height="44" rx="3" fill="#4f1614" stroke="#161318" stroke-width="3" />
+      
+      <path d="M 10,118 L 10,48 C 10,12 68,12 68,48 L 68,118 Z" fill="url(#woodCrimsonGrad)" stroke="#161318" stroke-width="3.5" stroke-linejoin="round" />
+      <path d="M 18,112 L 18,52 C 18,24 58,24 58,52 L 58,112 Z" fill="#6b211e" stroke="#161318" stroke-width="2.5" />
+      
+      <path d="M 8,118 L 68,114 L 114,124 L 114,136 L 8,136 Z" fill="#9c3834" stroke="#161318" stroke-width="3.5" stroke-linejoin="round" />
+      <line x1="12" y1="122" x2="108" y2="127" stroke="#d4625d" stroke-width="2.5" stroke-linecap="round" />
+      
+      <rect x="12" y="136" width="10" height="52" rx="3" fill="#7d2825" stroke="#161318" stroke-width="3" />
+      <rect x="74" y="136" width="10" height="54" rx="3" fill="#7d2825" stroke="#161318" stroke-width="3" />
+    </g>
+
+    
+    </g>
+</svg>
