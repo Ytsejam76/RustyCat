@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8" width="16" height="8">
+<g transform="translate(16, 0) scale(-1, 1)">
+<g opacity="0.96">
+  <circle cx="1.6" cy="3.45" r="0.45" fill="#4a3023"/>
+  <circle cx="7.4" cy="0.75" r="0.4" fill="#4a3023"/>
+  <circle cx="13.6" cy="3.55" r="0.45" fill="#4a3023"/>
+  <circle cx="6.8" cy="7.15" r="0.42" fill="#4a3023"/>
+  <path d="M 2.2,3.96 C 2.2,2.36 4.2,1.96 6.2,2.56 C 7.3,2.96 7.4,4.96 6.2,5.36 C 4.2,5.96 2.2,5.46 2.2,3.96 Z" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.75"/>
+  <ellipse cx="8.6" cy="1.45" rx="1.25" ry="0.7" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.65"/>
+  <ellipse cx="11.6" cy="2.55" rx="1.4" ry="0.75" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.65"/>
+  <ellipse cx="11.7" cy="4.65" rx="1.4" ry="0.75" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.65"/>
+  <ellipse cx="8.8" cy="5.85" rx="1.25" ry="0.7" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.65"/>
+</g>
+</g>
+</svg>

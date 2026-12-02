@@ -13,6 +13,7 @@ use crate::cga::cga_emu::{BYTES_PER_LINE, CGAEmulator, PLANE_OFFSET};
 use crate::collidable::{Bounds, Collidable};
 use crate::game_data::{WordTable, ds};
 use crate::random::random;
+use crate::scene::FOOTPRINT_ROWS;
 use crate::types::{BlockDesc, MemoryReference};
 
 /// DS:32F2 — broom tick period per scene.
@@ -26,7 +27,7 @@ const BROOM_DESC: BlockDesc = BlockDesc::new(30, 2);
 
 /// DS:32B8 — footprint marker sprites, one 5x1 sprite per footprint count (0..4).
 const FOOTPRINT_MARKERS: u16 = 0x32B8;
-const FOOTPRINT_MARKER_DESC: BlockDesc = BlockDesc::new(5, 1);
+const FOOTPRINT_MARKER_DESC: BlockDesc = BlockDesc::new(FOOTPRINT_ROWS as u8, 1);
 
 /// VRAM offset of footprint zone 0.
 const FOOTPRINT_ROW_OFFSET: usize = 0x1E00;
@@ -174,7 +175,7 @@ impl Broom {
                 // CS:3288 — erase the broom, then the footprint marker.
                 self.restore_background(gc, true);
                 self.footprints[zone] -= 1;
-                draw_footprint_marker(gc, zone, self.footprints[zone]);
+                draw_footprint_marker(gc, zone, self.footprints[zone], None);
                 self.no_background = true;
             }
             return;
@@ -321,15 +322,19 @@ impl Broom {
     }
 
     /// CS:3445 — the cat leaves a footprint each time it walks into a new
-    /// 8-pixel zone of the floor (up to 4 per zone).
+    /// 8-pixel zone of the floor (up to 4 per zone), when it is walking
+    /// (left or not).
     pub(crate) fn update_footprints(
         &mut self,
         gc: &mut CGAEmulator,
         cat_x: u32,
         cat_y: u32,
-        cat_moving: bool,
+        walking_left: Option<bool>,
     ) {
-        if cat_y < 0xB4 || !cat_moving {
+        let Some(walking_left) = walking_left else {
+            return;
+        };
+        if cat_y < 0xB4 {
             return;
         }
 
@@ -343,7 +348,7 @@ impl Broom {
         if *count < MAX_FOOTPRINTS {
             *count += 1;
             let count = *count;
-            draw_footprint_marker(gc, zone, count);
+            draw_footprint_marker(gc, zone, count, Some(walking_left));
         }
     }
 
@@ -374,13 +379,26 @@ impl Collidable for Broom {
     }
 }
 
-/// CS:3481 — draw the footprint marker for `zone` showing `count` footprints.
-fn draw_footprint_marker(gc: &mut CGAEmulator, zone: usize, count: u8) {
-    let sprite = MemoryReference::from_addr(
-        FOOTPRINT_MARKERS + u16::from(count) * 10,
-        FOOTPRINT_MARKER_DESC,
+/// CS:3481 — draw the footprint marker for `zone` showing `count` footprints,
+/// after one laid walking left or not, or one swept away (None).
+fn draw_footprint_marker(gc: &mut CGAEmulator, zone: usize, count: u8, walking_left: Option<bool>) {
+    let marker = |count: u8| FOOTPRINT_MARKERS + u16::from(count) * 10;
+    let words = |count: u8| -> [u16; FOOTPRINT_ROWS] {
+        ds().words(usize::from(marker(count)), FOOTPRINT_ROWS)
+            .try_into()
+            .expect("a footprint marker's rows")
+    };
+    let offset = FOOTPRINT_ROW_OFFSET + (zone << 1);
+    gc.framebuffer_ref().footprints_marked(
+        zone,
+        offset,
+        usize::from(count),
+        words(count),
+        words(0),
+        walking_left,
     );
-    bitblt_blocks(gc, FOOTPRINT_ROW_OFFSET + (zone << 1), &sprite);
+    let sprite = MemoryReference::from_addr(marker(count), FOOTPRINT_MARKER_DESC);
+    bitblt_blocks(gc, offset, &sprite);
 }
 
 #[cfg(test)]

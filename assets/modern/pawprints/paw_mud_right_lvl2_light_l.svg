@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8" width="16" height="8">
+<g opacity="0.85">
+  <path d="M 2.6,4.24 C 2.6,2.94 4.2,2.54 5.8,3.04 C 6.8,3.34 7.0,5.04 5.8,5.44 C 4.2,5.94 2.6,5.44 2.6,4.24 Z" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.65"/>
+  <ellipse cx="8.5" cy="2.25" rx="1.1" ry="0.6" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.55"/>
+  <ellipse cx="11.2" cy="3.25" rx="1.25" ry="0.65" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.55"/>
+  <ellipse cx="11.3" cy="5.25" rx="1.25" ry="0.65" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.55"/>
+  <ellipse cx="8.7" cy="6.45" rx="1.1" ry="0.6" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.55"/>
+</g>
+</svg>

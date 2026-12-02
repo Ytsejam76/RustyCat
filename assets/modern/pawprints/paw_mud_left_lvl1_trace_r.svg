@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8" width="16" height="8">
+<g transform="translate(16, 0) scale(-1, 1)">
+<g opacity="0.52">
+  <ellipse cx="4.8" cy="4.06" rx="1.8" ry="1.15" fill="#5c3d2e" stroke="#140e0c" stroke-width="0.45"/>
+  <ellipse cx="8.6" cy="1.85" rx="0.85" ry="0.48" fill="#5c3d2e"/>
+  <ellipse cx="10.8" cy="2.75" rx="0.95" ry="0.52" fill="#5c3d2e"/>
+  <ellipse cx="10.9" cy="4.45" rx="0.95" ry="0.52" fill="#5c3d2e"/>
+  <ellipse cx="8.8" cy="5.55" rx="0.85" ry="0.48" fill="#5c3d2e"/>
+</g>
+</g>
+</svg>

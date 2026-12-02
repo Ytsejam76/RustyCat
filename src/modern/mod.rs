@@ -25,6 +25,7 @@ mod fence;
 mod laundry;
 mod motion;
 mod mouse;
+mod pawprints;
 mod title;
 
 use motion::{Motion, Point};
@@ -192,6 +193,7 @@ pub struct ModernRenderer {
     mice: mouse::Mice,
     alley: alley::Alley,
     cheese_room: cheese_room::CheeseRoom,
+    pawprints: pawprints::Pawprints,
     /// Different for each run, so the fences laid out from the game's count
     /// of them (planks, graffiti, litter, windows) differ from run to run.
     run: u32,
@@ -265,6 +267,7 @@ impl ModernRenderer {
             mice: mouse::Mice::new(),
             alley: alley::Alley::new(fence),
             cheese_room: cheese_room::CheeseRoom::new(),
+            pawprints: pawprints::Pawprints::new(),
             run: seed_from_clock() | 1,
             fence: 0,
             cache: HashMap::new(),
@@ -413,7 +416,7 @@ impl ModernRenderer {
             self.title.draw(out, view, self.fence);
         } else if let Some((room, image)) = &frame.room {
             // A room the game noted it drew: its art, where there is some.
-            if !(*room == u8::from(crate::room::RoomId::SwissCheeseRoom)
+            if *room == u8::from(crate::room::RoomId::SwissCheeseRoom)
                 && self.cheese_room.draw(
                     out,
                     view,
@@ -421,8 +424,10 @@ impl ModernRenderer {
                     &image[..],
                     &self.small,
                     frame.broom,
-                ))
+                )
             {
+                self.cheese_room.draw_mice(out, view, &frame.hole_mice);
+            } else {
                 stretch(&self.small, out, view);
             }
         } else if !(frame.alley
@@ -441,6 +446,10 @@ impl ModernRenderer {
             ))
         {
             stretch(&self.small, out, view);
+        }
+        if !frame.title && !frame.footprints.is_empty() {
+            let dirt = dirt_for(out, view, &frame.footprints);
+            self.pawprints.draw(out, view, &frame.footprints, dirt);
         }
         self.mice.draw(out, view, &frame.mice, Instant::now());
 
@@ -704,6 +713,38 @@ fn rasterise(tree: &usvg::Tree, scale: f32, flip: bool) -> Option<Pixmap> {
     resvg::render(tree, transform, &mut pixmap.as_mut());
     Some(pixmap)
 }
+
+/// The dirt the cat tracks onto the floor under `strips`, as drawn on `out`
+/// (the canvas of `view`): mud, unless the floor is too dark for it to show;
+/// then cream on a warm floor and dust on a cool one.
+fn dirt_for(out: &[u8], view: &View, strips: &[crate::scene::Footprints]) -> pawprints::Dirt {
+    let mut sum = [0u32; 3];
+    let mut n = 0;
+    for s in strips {
+        let y = view.y(s.at.y as f32 + s.at.h as f32 / 2.0) as usize;
+        for x in s.at.x..s.at.x + s.at.w {
+            let x = view.x(x as f32 + 0.5) as usize;
+            let at = (y * view.width as usize + x) * 4;
+            if let Some(p) = out.get(at..at + 3) {
+                for (s, &v) in sum.iter_mut().zip(p) {
+                    *s += u32::from(v);
+                }
+                n += 1;
+            }
+        }
+    }
+    let [r, g, b] = sum.map(|s| s / n.max(1));
+    if (r * 3 + g * 6 + b) / 10 >= MUD_SHOWS_ON {
+        pawprints::Dirt::Mud
+    } else if r > b {
+        pawprints::Dirt::Cream
+    } else {
+        pawprints::Dirt::Dust
+    }
+}
+
+/// Mud shows on a floor this light or lighter (its luma, out of 255).
+const MUD_SHOWS_ON: u32 = 110;
 
 /// The original screen stretched over the view's world, nearest pixel; the
 /// canvas outside it is black.

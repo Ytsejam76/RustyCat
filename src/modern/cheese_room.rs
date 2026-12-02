@@ -52,6 +52,16 @@ const PIECES: [Piece; 5] = [
 ];
 
 const BROOM: &str = include_str!("../../assets/modern/rooms/cheese/broom.svg");
+
+/// The mice peeking out of the holes: the clotheslines' mouse sitting up.
+const MOUSE: &str = include_str!("../../assets/modern/mouse/mouse_sitting.svg");
+/// The mouse's height, all the way out (world units): the original's is 9
+/// rows.
+const MOUSE_HEIGHT: f32 = 12.0;
+/// An original mouse this many rows tall or more is all the way out; a
+/// shorter one is coming out or going back, its head peeking out of its
+/// hole.
+const MOUSE_OUT: u32 = 8;
 /// The original broom's sprite, in pixels.
 const BROOM_SIZE: (usize, usize) = (16, 30);
 /// The broom art in its sprite's box: from the box's corner to the art's
@@ -75,6 +85,9 @@ const MOST_CHANGED: usize = WIDTH * HEIGHT / 4;
 pub(super) struct CheeseRoom {
     pieces: Vec<(usvg::Tree, [f32; 4])>,
     broom: usvg::Tree,
+    mouse: usvg::Tree,
+    /// The mouse at one view's scale (its key).
+    mouse_raster: Option<(u32, Pixmap)>,
     /// The room laid on one canvas, for one view (its key and size).
     base: Option<((u32, u32, u32), Vec<u8>)>,
     /// The broom at each sway, for one view (its key).
@@ -122,6 +135,14 @@ fn render(
     resvg::render(tree, t, &mut pixmap.as_mut());
 }
 
+/// The top `rows` of `p`.
+fn top_rows(p: &Pixmap, rows: u32) -> Option<Pixmap> {
+    let mut out = Pixmap::new(p.width(), rows)?;
+    let n = (p.width() * rows * 4) as usize;
+    out.data_mut().copy_from_slice(&p.data()[..n]);
+    Some(out)
+}
+
 /// Where the byte at `offset` of the screen is, in pixels.
 fn at(offset: usize) -> (usize, usize) {
     let in_plane = offset % PLANE_OFFSET;
@@ -136,6 +157,8 @@ impl CheeseRoom {
         Self {
             pieces: PIECES.iter().map(|&(svg, r)| (parse(svg), r)).collect(),
             broom: parse(BROOM),
+            mouse: parse(MOUSE),
+            mouse_raster: None,
             base: None,
             brooms: None,
             mask: vec![false; WIDTH * HEIGHT],
@@ -185,6 +208,42 @@ impl CheeseRoom {
             self.brooms = Some((key, all));
         }
         self.brooms.as_ref().map(|(_, b)| b)
+    }
+
+    /// Draw the mice peeking out of their holes into `out`, the canvas of
+    /// `view`, one for each original mouse's ink in `mice`.
+    pub(super) fn draw_mice(&mut self, out: &mut [u8], view: &View, mice: &[crate::scene::Rect]) {
+        if mice.is_empty() {
+            return;
+        }
+        let key = view.key();
+        if !matches!(&self.mouse_raster, Some((k, _)) if *k == key) {
+            let scale = MOUSE_HEIGHT / self.mouse.size().height() * view.scale;
+            let Some(p) = super::rasterise(&self.mouse, scale, false) else {
+                return;
+            };
+            self.mouse_raster = Some((key, p));
+        }
+        let Some((_, p)) = &self.mouse_raster else {
+            return;
+        };
+        for m in mice {
+            let bottom = (m.y + m.h) as f32;
+            // All the way out it stands where the original's feet are;
+            // peeking, its head is where the original's top is and the rest
+            // is still in the hole.
+            let top = if m.h >= MOUSE_OUT {
+                bottom - MOUSE_HEIGHT
+            } else {
+                m.y as f32 - 1.0
+            };
+            let x = view.x(m.x as f32 + m.w as f32 / 2.0) - p.width() as f32 / 2.0;
+            let y = view.y(top);
+            let rows = ((view.y(bottom) - y).round().max(0.0) as u32).min(p.height());
+            if let Some(shown) = top_rows(p, rows) {
+                super::blend(out, view.width, &shown, x.round() as i32, y.round() as i32);
+            }
+        }
     }
 
     /// Draw the room into `out`, the canvas of `view`: `vram` is the screen

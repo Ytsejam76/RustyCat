@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8" width="16" height="8">
+<g>
+  <path d="M 0.8,4.31 Q 2.4,3.31 4.2,3.71 Q 2.5,5.21 0.8,4.31 Z" fill="#a69ea8" opacity="0.8"/>
+  <circle cx="1.4" cy="1.95" r="0.55" fill="#dcd8e0" stroke="#181216" stroke-width="0.35"/>
+  <circle cx="7.2" cy="1.25" r="0.5" fill="#c8c2ce"/>
+  <circle cx="14.3" cy="2.95" r="0.55" fill="#dcd8e0" stroke="#181216" stroke-width="0.35"/>
+  <circle cx="14.5" cy="5.65" r="0.6" fill="#dcd8e0" stroke="#181216" stroke-width="0.35"/>
+  <circle cx="6.5" cy="6.65" r="0.55" fill="#c8c2ce"/>
+  <path d="M 1.9,4.24 C 1.9,2.34 4.3,1.94 6.6,2.64 C 7.8,3.14 7.9,5.34 6.6,5.84 C 4.3,6.54 1.9,6.04 1.9,4.24 Z" fill="#dcd8e0" stroke="#181216" stroke-width="0.85"/>
+  <ellipse cx="8.8" cy="2.05" rx="1.4" ry="0.8" fill="#dcd8e0" stroke="#181216" stroke-width="0.75"/>
+  <ellipse cx="12.0" cy="3.20" rx="1.55" ry="0.85" fill="#dcd8e0" stroke="#181216" stroke-width="0.75"/>
+  <ellipse cx="12.1" cy="5.40" rx="1.55" ry="0.85" fill="#dcd8e0" stroke="#181216" stroke-width="0.75"/>
+  <ellipse cx="9.0" cy="6.65" rx="1.4" ry="0.8" fill="#dcd8e0" stroke="#181216" stroke-width="0.75"/>
+</g>
+</svg>

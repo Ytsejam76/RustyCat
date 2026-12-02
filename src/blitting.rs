@@ -238,11 +238,25 @@ pub(crate) fn plot_the_mouse(
     plot_and_save(gc, offset, backbuf, sprite, Some(Noted::Mouse(info)));
 }
 
+/// [`plot_cat_and_bg`] for mouse `i` of the Swiss cheese room's holes: also
+/// notes the blit for the modern look, which draws its own mouse in its
+/// place.
+pub(crate) fn plot_the_hole_mouse(
+    gc: &mut CGAEmulator,
+    offset: usize,
+    backbuf: MemoryReference,
+    sprite: MemoryReference,
+    i: usize,
+) {
+    plot_and_save(gc, offset, backbuf, sprite, Some(Noted::HoleMouse(i)));
+}
+
 /// What a blit drew, for the modern look.
 #[derive(Clone, Copy)]
 enum Noted {
     Cat(CatInfo),
     Mouse(MouseInfo),
+    HoleMouse(usize),
 }
 
 fn plot_and_save(
@@ -368,6 +382,7 @@ fn note(
     match what {
         Noted::Cat(info) => gc.framebuffer_ref().cat_drawn(patch, info),
         Noted::Mouse(info) => gc.framebuffer_ref().mouse_drawn(patch, info),
+        Noted::HoleMouse(i) => gc.framebuffer_ref().hole_mouse_drawn(patch, i),
     }
 }
 

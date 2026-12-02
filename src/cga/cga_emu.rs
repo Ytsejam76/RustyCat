@@ -6,7 +6,9 @@ use bytemuck::{cast_slice, cast_slice_mut};
 use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
-use crate::scene::{CatInfo, CatPatch, Garment, MouseInfo, Rect, SceneState};
+use crate::scene::{
+    CatInfo, CatPatch, FOOTPRINT_ROWS, Footprints, Garment, MouseInfo, Rect, SceneState,
+};
 use crate::screen_metrics::SCREEN;
 
 // --- Geometry & CGA layout ---
@@ -160,6 +162,9 @@ pub struct ModernFrame {
     pub cat: Option<(CatInfo, Rect)>,
     /// The clothesline mice, where the modern look replaces them.
     pub mice: Vec<(MouseInfo, Rect)>,
+    /// The cheese room's mice peeking out of their holes: where each
+    /// original mouse's ink is.
+    pub hole_mice: Vec<Rect>,
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; crate::scene::MICE],
     /// The caught mice's score badges: their line and place.
@@ -179,6 +184,8 @@ pub struct ModernFrame {
     pub room: Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>,
     /// The room's broom: the byte its sprite starts at, and its step.
     pub broom: Option<(usize, usize)>,
+    /// The room floor's strips with footprints on them.
+    pub footprints: Vec<Footprints>,
 }
 
 impl Default for Framebuffer {
@@ -251,7 +258,26 @@ impl Framebuffer {
     /// The game is off to another screen than the room it drew.
     pub fn room_left(&self) {
         *self.room.lock().expect("room mutex poisoned") = None;
-        self.scene().broom = None;
+        let mut scene = self.scene();
+        scene.broom = None;
+        scene.footprints.clear();
+        scene.hole_mice_gone();
+    }
+
+    /// The game is about to mark `count` footprints on the floor's strip
+    /// `zone` (see `SceneState::footprints_marked`). Noted before the
+    /// marker is drawn, so the modern look never shows the marker itself.
+    pub fn footprints_marked(
+        &self,
+        zone: usize,
+        offset: usize,
+        count: usize,
+        marker: [u16; FOOTPRINT_ROWS],
+        floor: [u16; FOOTPRINT_ROWS],
+        walking_left: Option<bool>,
+    ) {
+        self.scene()
+            .footprints_marked(zone, offset, count, marker, floor, walking_left);
     }
 
     /// The game drew the broom at byte `offset` of the screen, at animation
@@ -313,6 +339,16 @@ impl Framebuffer {
         self.scene().badge_shown(line, offset);
     }
 
+    /// The game drew mouse `i` of the cheese room's holes with this blit.
+    pub fn hole_mouse_drawn(&self, patch: CatPatch, i: usize) {
+        self.scene().hole_mouse_drawn(patch, i);
+    }
+
+    /// The game put the background back over hole mouse `i`.
+    pub fn hole_mouse_erased(&self, i: usize) {
+        self.scene().hole_mouse_erased(i);
+    }
+
     /// The game put the background back over a line's mouse.
     pub fn mouse_erased(&self, line: usize) {
         self.scene().mouse_erased(line);
@@ -328,7 +364,7 @@ impl Framebuffer {
     /// they match.
     pub fn modern_frame(&self) -> ModernFrame {
         let mut vram = Box::new([0u8; FRAMEBUFFER_SIZE]);
-        let (replaced, alley, laundry, badges, dirt, broom) = {
+        let (replaced, alley, laundry, badges, dirt, broom, footprints) = {
             let g = self.buf.lock().expect("framebuffer mutex poisoned");
             vram.copy_from_slice(g.as_ref().as_ref());
             let scene = self.scene();
@@ -345,6 +381,7 @@ impl Framebuffer {
                 badges,
                 scene.dirt.clone(),
                 scene.broom,
+                scene.footprints.iter().flatten().cloned().collect(),
             )
         };
         ModernFrame {
@@ -353,6 +390,7 @@ impl Framebuffer {
             background: self.background.load(Ordering::Acquire),
             cat: replaced.cat,
             mice: replaced.mice,
+            hole_mice: replaced.hole_mice,
             laundry,
             badges,
             dirt,
@@ -366,6 +404,7 @@ impl Framebuffer {
                 .clone(),
             room: self.room.lock().expect("room mutex poisoned").clone(),
             broom,
+            footprints,
         }
     }
 

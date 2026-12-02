@@ -113,7 +113,7 @@ impl AlleyCat {
             return;
         }
         self.cat.restore_background(gc);
-        self.cheese.mice[i].restore(gc);
+        self.cheese.mice[i].restore(gc, i);
         self.cheese.mice[i].caught = true;
         self.cat.save_background(gc);
         self.cat.dangling = DanglingState::Normal;
@@ -150,13 +150,13 @@ impl AlleyCat {
         }
         let picture = self.cheese.mice[i].picture();
         let offset = mouse_offset(&self.cheese.mice[i]);
-        self.cheese.mice[i].restore(gc);
+        self.cheese.mice[i].restore(gc, i);
         if self.mouse_touches_broom(i) {
             return;
         }
         match picture {
             None => self.cheese.mice[i].hidden = true,
-            Some(sprite) => self.cheese.mice[i].draw(gc, offset, sprite),
+            Some(sprite) => self.cheese.mice[i].draw(gc, i, offset, sprite),
         }
     }
 

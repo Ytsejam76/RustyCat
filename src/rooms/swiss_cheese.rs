@@ -8,7 +8,7 @@
 
 use crate::blitting::{
     allocate_slot, bitblt_blocks, bitblt_indirect, compute_offset, global_back_buffer,
-    plot_cat_and_bg,
+    plot_cat_and_bg, plot_the_hole_mouse,
 };
 use crate::cga::cga_emu::CGAEmulator;
 use crate::game_data::{ByteTable, WordTable, ds};
@@ -120,23 +120,25 @@ impl Mouse {
         self.x = u32::from(HOLE_X.get(self.hole)) + 8;
     }
 
-    /// CS:4254 — wipe it off.
-    pub fn restore(&self, gc: &mut CGAEmulator) {
+    /// CS:4254 — wipe it off (it is mouse `i`).
+    pub fn restore(&self, gc: &mut CGAEmulator, i: usize) {
         if self.hidden {
             return;
         }
         bitblt_blocks(gc, self.drawn, &self.back.with_desc(MOUSE_DESC));
+        gc.framebuffer_ref().hole_mouse_erased(i);
     }
 
-    /// CS:4238 — draw `sprite` at `offset`.
-    pub fn draw(&mut self, gc: &mut CGAEmulator, offset: usize, sprite: u16) {
+    /// CS:4238 — draw `sprite` at `offset` (it is mouse `i`).
+    pub fn draw(&mut self, gc: &mut CGAEmulator, i: usize, offset: usize, sprite: u16) {
         self.hidden = false;
         self.drawn = offset;
-        plot_cat_and_bg(
+        plot_the_hole_mouse(
             gc,
             offset,
             self.back.with_desc(MOUSE_DESC),
             MemoryReference::from_addr(sprite, MOUSE_DESC),
+            i,
         );
         gc.set_needs_redraw();
     }

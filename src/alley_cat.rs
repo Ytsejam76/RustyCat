@@ -2354,7 +2354,10 @@ impl AlleyCat {
                     gc,
                     self.cat.x,
                     self.cat.y,
-                    !self.cat.horiz_dir.is_still(),
+                    match self.cat.horiz_dir {
+                        HorizDirection::Still => None,
+                        dir => Some(dir == HorizDirection::Leftward),
+                    },
                 );
             }
 

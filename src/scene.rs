@@ -79,6 +79,46 @@ pub struct CatPatch {
     pub mask: Vec<u16>,
 }
 
+/// A strip of a room's floor the cat has walked over, as the game marks
+/// it: up to four footprints, each with the way the cat was walking when it
+/// laid it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Footprints {
+    /// The strip's marker, in pixels.
+    pub at: Rect,
+    /// Walking left, for each footprint, oldest first; the broom sweeps the
+    /// newest away.
+    pub walks: Vec<bool>,
+    /// The marker's bytes as the game drew it, and the floor's (its marker
+    /// for no footprints), row by row, for taking it off the screen.
+    offset: usize,
+    marker: [u16; FOOTPRINT_ROWS],
+    floor: [u16; FOOTPRINT_ROWS],
+}
+
+/// The rows of a footprint marker (one word across).
+pub const FOOTPRINT_ROWS: usize = 5;
+
+impl Footprints {
+    /// Put the floor back where the game's marker still is.
+    fn erase_from(&self, vram: &mut [u8]) {
+        let mut row = self.offset;
+        for (marker, floor) in self.marker.iter().zip(&self.floor) {
+            for (at, (m, f)) in
+                (row..row + 2).zip(marker.to_le_bytes().into_iter().zip(floor.to_le_bytes()))
+            {
+                if vram.get(at) == Some(&m) {
+                    vram[at] = f;
+                }
+            }
+            row ^= PLANE_OFFSET;
+            if row & PLANE_OFFSET == 0 {
+                row += BYTES_PER_LINE;
+            }
+        }
+    }
+}
+
 /// A screen rectangle in pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -239,11 +279,18 @@ pub struct SceneState {
     /// The room's broom, while it is on the screen: the byte of the screen
     /// its sprite starts at, and its animation step.
     pub broom: Option<(usize, usize)>,
+    /// The cheese room's hole mice, each while it is out.
+    hole_mice: [Option<(u64, CatPatch)>; HOLE_MICE],
+    /// The room floor's strips with footprints marked, by strip.
+    pub footprints: Vec<Option<Footprints>>,
     drawn: u64,
 }
 
 /// The clotheslines, each with its mouse.
 pub const MICE: usize = 3;
+
+/// The cheese room's mice.
+pub const HOLE_MICE: usize = 4;
 
 /// More blits than this means something drew the cat without erasing it;
 /// the oldest are dropped.
@@ -260,6 +307,8 @@ pub struct Replaced {
     pub cat: Option<(CatInfo, Rect)>,
     /// Each mouse with its sprite's whole block (its feet on the bottom).
     pub mice: Vec<(MouseInfo, Rect)>,
+    /// Each hole mouse's ink.
+    pub hole_mice: Vec<Rect>,
 }
 
 impl SceneState {
@@ -281,6 +330,24 @@ impl SceneState {
             self.drawn += 1;
             *slot = Some((self.drawn, patch, info));
         }
+    }
+
+    pub fn hole_mouse_drawn(&mut self, patch: CatPatch, i: usize) {
+        if let Some(slot) = self.hole_mice.get_mut(i) {
+            self.drawn += 1;
+            *slot = Some((self.drawn, patch));
+        }
+    }
+
+    pub fn hole_mouse_erased(&mut self, i: usize) {
+        if let Some(slot) = self.hole_mice.get_mut(i) {
+            *slot = None;
+        }
+    }
+
+    /// The room with the holes is gone.
+    pub fn hole_mice_gone(&mut self) {
+        self.hole_mice = Default::default();
     }
 
     pub fn mouse_erased(&mut self, line: usize) {
@@ -326,6 +393,40 @@ impl SceneState {
         self.dirt.clear();
     }
 
+    /// The game marked `count` footprints on the floor's strip `zone`, with
+    /// `marker` at byte `offset` (`floor` is its marker for none). A new
+    /// footprint was laid walking left or right (`walking_left`), or the
+    /// broom swept one away (None).
+    pub fn footprints_marked(
+        &mut self,
+        zone: usize,
+        offset: usize,
+        count: usize,
+        marker: [u16; FOOTPRINT_ROWS],
+        floor: [u16; FOOTPRINT_ROWS],
+        walking_left: Option<bool>,
+    ) {
+        if self.footprints.len() <= zone {
+            self.footprints.resize(zone + 1, None);
+        }
+        let in_plane = offset % PLANE_OFFSET;
+        let strip = self.footprints[zone].get_or_insert_with(|| Footprints {
+            at: Rect {
+                x: (in_plane % BYTES_PER_LINE) as u32 * 4,
+                y: (in_plane / BYTES_PER_LINE) as u32 * 2 + u32::from(offset >= PLANE_OFFSET),
+                w: 8,
+                h: FOOTPRINT_ROWS as u32,
+            },
+            walks: Vec::new(),
+            offset,
+            marker,
+            floor,
+        });
+        strip.marker = marker;
+        let last = strip.walks.last().copied().unwrap_or(false);
+        strip.walks.resize(count, walking_left.unwrap_or(last));
+    }
+
     /// The game strewed a piece of litter, `width_words` by `rows`, at byte
     /// `offset` of the screen.
     pub fn dirt_drawn(&mut self, offset: usize, width_words: usize, rows: usize) {
@@ -354,8 +455,18 @@ impl SceneState {
 
     /// Take the cat and the mice off `vram`, where the game says they can be
     /// replaced and their last blits are still there (things drawn over part
-    /// of them, a thrown object, a mouse, stay). Returns where each was.
+    /// of them, a thrown object, a mouse, stay), and the room floor's
+    /// footprint markers. Returns where the cat and the mice were.
     pub fn remove(&self, vram: &mut [u8; FRAMEBUFFER_SIZE]) -> Replaced {
+        let replaced = self.remove_sprites(vram);
+        // After the cat: what it saved under it may hold a marker.
+        for strip in self.footprints.iter().flatten() {
+            strip.erase_from(&mut vram[..]);
+        }
+        replaced
+    }
+
+    fn remove_sprites(&self, vram: &mut [u8; FRAMEBUFFER_SIZE]) -> Replaced {
         if !self.cat_replaceable {
             return Replaced::default();
         }
@@ -370,8 +481,18 @@ impl SceneState {
             .flatten()
             .filter(|(_, p, _)| p.intact_drawn(&vram[..]) >= MIN_INTACT)
             .collect();
+        let hole_mice: Vec<_> = self
+            .hole_mice
+            .iter()
+            .flatten()
+            .filter(|(_, p)| p.intact_drawn(&vram[..]) >= MIN_INTACT)
+            .collect();
         // Newest first: an older blit's background lies under a newer one.
-        let mut blits: Vec<(u64, &CatPatch)> = mice.iter().map(|(n, p, _)| (*n, p)).collect();
+        let mut blits: Vec<(u64, &CatPatch)> = mice
+            .iter()
+            .map(|(n, p, _)| (*n, p))
+            .chain(hole_mice.iter().map(|(n, p)| (*n, p)))
+            .collect();
         if cat.is_some() {
             blits.extend(self.patches.iter().map(|(n, p)| (*n, p)));
         }
@@ -396,6 +517,10 @@ impl SceneState {
         Replaced {
             cat: cat.zip(cat_rect),
             mice: mice.iter().map(|(_, p, info)| (*info, p.rect())).collect(),
+            hole_mice: hole_mice
+                .iter()
+                .filter_map(|(_, p)| p.visible_rect())
+                .collect(),
         }
     }
 }
