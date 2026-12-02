@@ -40,6 +40,23 @@ pub(super) const LITTER: &[&str] = litter!(
     "22", "23", "24", "25", "26", "27", "28", "29", "31", "32", "33", "35", "36", "37", "39", "42",
     "43", "44", "45", "46",
 );
+
+/// The pieces of `LITTER` the alley strews in place of the game's dirt. Not
+/// the hollow ones (the pavement's colour shows through them, a magenta
+/// disc on the later levels' pavement) nor the small heaps (shrunk to one
+/// original piece's size, they turn to specks).
+pub(super) const ALLEY_LITTER: &[usize] = &[
+    // 02 06 07 09 10 15 16 17 18 23 24 27 28 31 33 35 37 39 44
+    0, 2, 3, 4, 5, 10, 11, 12, 13, 17, 18, 21, 22, 24, 26, 27, 29, 30, 33,
+];
+const _: () = {
+    let mut i = 0;
+    while i < ALLEY_LITTER.len() {
+        assert!(ALLEY_LITTER[i] < LITTER.len());
+        i += 1;
+    }
+};
+
 /// Where litter lies: its pieces' bottoms between these (page units), as
 /// many pieces as these, at least and at most, this far apart at least.
 const LITTER_GROUND: (f32, f32) = (645.0, 690.0);

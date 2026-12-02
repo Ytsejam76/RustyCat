@@ -299,6 +299,7 @@ impl ModernRenderer {
         // A standing cat sits down to wash after a while: keep drawing.
         self.standing_since.is_some()
             || self.mice.animating()
+            || self.alley.fading()
             || self
                 .motion
                 .as_ref()
@@ -777,6 +778,11 @@ fn stretch(src: &[u8], dst: &mut [u8], view: &View) {
 
 /// Draw a premultiplied pixmap over an opaque RGBA canvas.
 fn blend(dst: &mut [u8], dst_w: u32, src: &Pixmap, x: i32, y: i32) {
+    blend_faded(dst, dst_w, src, x, y, 255);
+}
+
+/// [`blend`] with `src` faded to `opacity` (255 is opaque).
+fn blend_faded(dst: &mut [u8], dst_w: u32, src: &Pixmap, x: i32, y: i32, opacity: u8) {
     let (dst_w, sw) = (dst_w as i64, i64::from(src.width()));
     let dst_h = (dst.len() / 4) as i64 / dst_w.max(1);
     let (x, y) = (i64::from(x), i64::from(y));
@@ -795,13 +801,15 @@ fn blend(dst: &mut [u8], dst_w: u32, src: &Pixmap, x: i32, y: i32) {
             .chunks_exact(4)
             .zip(dst[d..d + n].chunks_exact_mut(4))
         {
-            match over[3] {
-                0 => {}
-                255 => under[..3].copy_from_slice(&over[..3]),
-                a => {
-                    let keep = 255 - u32::from(a);
+            match (over[3], opacity) {
+                (0, _) | (_, 0) => {}
+                (255, 255) => under[..3].copy_from_slice(&over[..3]),
+                (a, o) => {
+                    let o = u32::from(o);
+                    let keep = 255 - u32::from(a) * o / 255;
                     for c in 0..3 {
-                        under[c] = (u32::from(over[c]) + u32::from(under[c]) * keep / 255) as u8;
+                        under[c] =
+                            (u32::from(over[c]) * o / 255 + u32::from(under[c]) * keep / 255) as u8;
                     }
                 }
             }
@@ -880,6 +888,21 @@ mod tests {
         assert!(r.cache.keys().all(|k| k.scale == big.key()));
         let w_big = r.cache.values().map(Pixmap::width).max().unwrap();
         assert!(w_big >= w_small * 3 - 2, "{w_small} -> {w_big}");
+    }
+
+    #[test]
+    fn fades_what_it_blends() {
+        let mut src = Pixmap::new(1, 1).unwrap();
+        src.data_mut().copy_from_slice(&[200, 100, 0, 255]);
+        let blended = |opacity| {
+            let mut dst = vec![0, 0, 200, 255];
+            blend_faded(&mut dst, 1, &src, 0, 0, opacity);
+            dst
+        };
+        assert_eq!(blended(255), [200, 100, 0, 255]);
+        assert_eq!(blended(0), [0, 0, 200, 255]);
+        let half = blended(128);
+        assert!((99..=101).contains(&half[0]) && (99..=101).contains(&half[2]));
     }
 
     #[test]

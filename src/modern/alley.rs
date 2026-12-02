@@ -17,6 +17,7 @@
 //! black letters: the modern fence shows around them.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
@@ -65,6 +66,10 @@ const BADGES: [&str; 3] = [
 ];
 const BADGE_MIDDLE: (f32, f32) = (131.0, 87.0);
 const BADGE_ART: (f32, f32) = (206.0, 102.0);
+/// A badge fades away over this long from when it shows (the original's
+/// stays until the line's next mouse comes out; it stays hidden).
+const BADGE_FADE: Duration = Duration::from_secs(2);
+
 /// A badge's width, in world units: the original's.
 const BADGE_WIDTH: f32 = 16.0;
 
@@ -132,6 +137,8 @@ pub(super) struct Alley {
     litter_raster: Option<((u32, u32, usize), Vec<Strewn>)>,
     /// The badges rasterised for one view (its scale key).
     badge_raster: Option<(u32, Vec<Pixmap>)>,
+    /// Each line's badge, where it is and when it first showed there.
+    badge_shown: [Option<(SceneRect, Instant)>; crate::scene::MICE],
     fence: Arc<Fence>,
     /// The fence rasterised for one view and fence (scale key, fence count),
     /// over the world, transparent around it.
@@ -149,6 +156,14 @@ pub(super) struct Alley {
 }
 
 impl Alley {
+    /// Whether a badge is still fading.
+    pub(super) fn fading(&self) -> bool {
+        self.badge_shown
+            .iter()
+            .flatten()
+            .any(|(_, since)| since.elapsed() < BADGE_FADE)
+    }
+
     pub(super) fn new(fence: Arc<Fence>) -> Self {
         let wall = usvg::Tree::from_str(BRICK_WALL, &usvg::Options::default())
             .unwrap_or_else(|e| panic!("brick wall doesn't parse: {e}"));
@@ -185,8 +200,10 @@ impl Alley {
                 })
                 .collect(),
             badge_raster: None,
-            litter: super::title::LITTER
+            badge_shown: Default::default(),
+            litter: super::title::ALLEY_LITTER
                 .iter()
+                .map(|&i| super::title::LITTER[i])
                 .map(|svg| {
                     usvg::Tree::from_str(svg, &usvg::Options::default())
                         .unwrap_or_else(|e| panic!("litter doesn't parse: {e}"))
@@ -599,17 +616,40 @@ impl Alley {
         }
         laundry::draw_lines(above_fence, view);
         self.laundry.draw(above_fence, view, laundry);
-        // The caught mice's badges, over all that.
+        // The caught mice's badges, over all that, fading as they show.
+        let now = Instant::now();
+        let shown = &mut self.badge_shown;
+        for (line, slot) in shown.iter_mut().enumerate() {
+            let b = badges.iter().find(|(l, _)| *l == line).map(|&(_, b)| b);
+            *slot = match (b, *slot) {
+                (Some(b), Some((at, since))) if at == b => Some((at, since)),
+                (Some(b), _) => Some((b, now)),
+                (None, _) => None,
+            };
+        }
         let scale = BADGE_WIDTH / BADGE_ART.0;
         for &(line, b) in badges {
             let Some(p) = badge_art.get(line) else {
                 continue;
             };
+            let since = shown[line].map_or(now, |(_, t)| t);
+            let left = 1.0 - now.duration_since(since).as_secs_f32() / BADGE_FADE.as_secs_f32();
+            if left <= 0.0 {
+                continue;
+            }
             let x = view.x(b.x as f32 + b.w as f32 / 2.0 - BADGE_MIDDLE.0 * scale);
             // Its middle where the original's was, but inside the screen.
             let middle = (b.y as f32 + b.h as f32 / 2.0).max(BADGE_ART.1 * scale / 2.0 + 0.5);
             let y = view.y(middle - BADGE_MIDDLE.1 * scale);
-            super::blend(out, view.width, p, x.round() as i32, y.round() as i32);
+            let opacity = (left * 255.0).round() as u8;
+            super::blend_faded(
+                out,
+                view.width,
+                p,
+                x.round() as i32,
+                y.round() as i32,
+                opacity,
+            );
         }
         // The original screen over it, but for the backdrop's pixels.
         // The world's column under each of the canvas's.
