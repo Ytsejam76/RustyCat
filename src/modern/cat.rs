@@ -187,7 +187,7 @@ pub(super) static FRAMES: std::sync::LazyLock<Vec<(&str, &str)>> = std::sync::La
     .concat()
 });
 
-const JUMP_UP: usize = 1;
+pub(super) const JUMP_UP: usize = 1;
 const JUMP_DOWN: usize = 2;
 const TUMBLE: [usize; 2] = [3, 4];
 const SIT: usize = 5;

@@ -16,7 +16,7 @@ use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
 
 use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, convert_cga_to_rgba};
-use crate::scene::{CatInfo, CatPose, Rect};
+use crate::scene::{CatInfo, CatPose, Dive, Rect};
 
 mod alley;
 mod cat;
@@ -236,6 +236,9 @@ pub struct ModernRenderer {
     /// when.
     hop: Option<(CatPose, Instant)>,
     last_drawn: Option<(f32, f32)>,
+    /// The step of the cat's dive through the cheese last drawn, when the
+    /// game showed it, and where the cat leapt from (world units).
+    dive_seen: Option<(u8, Instant, (f32, f32))>,
     /// The way the cat last moved, which it keeps facing when it stops.
     facing_left: bool,
 }
@@ -289,6 +292,7 @@ impl ModernRenderer {
             tumbling_since: None,
             hop: None,
             last_drawn: None,
+            dive_seen: None,
             facing_left: false,
         }
     }
@@ -301,6 +305,7 @@ impl ModernRenderer {
             || self.mice.animating()
             || self.alley.fading()
             || self.cheese_room.animating()
+            || self.dive_seen.is_some()
             || self
                 .motion
                 .as_ref()
@@ -419,17 +424,16 @@ impl ModernRenderer {
         } else if let Some((room, image)) = &frame.room {
             // A room the game noted it drew: its art, where there is some.
             if *room == u8::from(crate::room::RoomId::SwissCheeseRoom)
-                && self.cheese_room.draw(
-                    out,
-                    view,
-                    &frame.vram[..],
-                    &image[..],
-                    &self.small,
-                    frame.broom,
-                )
+                && self
+                    .cheese_room
+                    .draw(out, view, frame, &image[..], &self.small)
             {
                 self.cheese_room
                     .draw_mice(out, view, &frame.hole_mice, Instant::now());
+                match &frame.dive {
+                    Some(dive) => self.draw_dive(out, view, dive, Instant::now()),
+                    None => self.dive_seen = None,
+                }
             } else {
                 stretch(&self.small, out, view);
             }
@@ -465,6 +469,89 @@ impl ModernRenderer {
             // timer, so a frame without it doesn't restart the washing.
             None => self.motion = None,
         }
+    }
+
+    /// Draw the cat diving through the cheese (`dive`) at `now`: it leaps
+    /// into one hole, shrinking into its dark as it goes deeper, what's
+    /// outside the hole fading; then out of the one paired with it, the same
+    /// backwards. It follows the game's steps, easing from one to the next.
+    fn draw_dive(&mut self, out: &mut [u8], view: &View, dive: &Dive, now: Instant) {
+        let hole_middle = |h: Rect| (h.x as f32 + h.w as f32 / 2.0, h.y as f32 + h.h as f32 / 2.0);
+        let (since, leapt_from) = match self.dive_seen {
+            Some((step, t, from)) if step == dive.step => (t, from),
+            seen => {
+                // From where the cat was last drawn (its middle, a little
+                // above its feet or below its top as it hangs), or above the
+                // hole.
+                let from = seen.map(|(_, _, f)| f).unwrap_or_else(|| {
+                    self.last_drawn.map_or_else(
+                        || {
+                            let (x, y) = hole_middle(dive.from);
+                            (x, y - DIVE_ABOVE)
+                        },
+                        // Hanging, the anchor is its top: its middle is below.
+                        |(x, y)| match self.last_pose {
+                            Some(CatPose::Hang) => (x, y + DIVE_CAT_MIDDLE),
+                            _ => (x, y - DIVE_CAT_MIDDLE),
+                        },
+                    )
+                });
+                self.dive_seen = Some((dive.step, now, from));
+                (now, from)
+            }
+        };
+        // The step's place in the dive, and the way through it.
+        let k = f32::from(DIVE_FIRST_STEP.saturating_sub(dive.step) / 2);
+        let within = (now.duration_since(since).as_secs_f32() / DIVE_TICK.as_secs_f32()).min(1.0);
+        let along = ((k + within) / DIVE_STEPS).min(1.0);
+        // How deep in the hole: 0 out, 1 all the way in.
+        let (hole, going_in, deep) = if along < DIVE_IN {
+            (dive.from, true, along / DIVE_IN)
+        } else {
+            (dive.to, false, 1.0 - (along - DIVE_IN) / (1.0 - DIVE_IN))
+        };
+        let size = 1.0 - deep * (1.0 - DIVE_SMALLEST);
+        let flip = self.facing_left;
+        // Nose down going in, up coming out.
+        let tilt = if going_in { DIVE_TILT } else { -DIVE_TILT } * if flip { -1.0 } else { 1.0 };
+        let Some(mut p) = rasterise_turned(
+            &self.art[cat::JUMP_UP],
+            CAT_SCALE * view.scale * size,
+            flip,
+            tilt,
+        ) else {
+            return;
+        };
+        let (hx, hy) = hole_middle(hole);
+        // Leaping from where it was into the hole; out of the other, up
+        // above it.
+        let (ox, oy) = if going_in {
+            leapt_from
+        } else {
+            (hx, hy - DIVE_ABOVE)
+        };
+        let (cx, cy) = (view.x(ox + (hx - ox) * deep), view.y(oy + (hy - oy) * deep));
+        let x0 = (cx - p.width() as f32 / 2.0).round();
+        let y0 = (cy - p.height() as f32 / 2.0).round();
+        // Outside the hole it fades as it goes in; inside, it darkens.
+        let (hx, hy) = (view.x(hx), view.y(hy));
+        let r = DIVE_HOLE_RADIUS * view.scale;
+        let outside = 1.0 - deep;
+        let inside = 1.0 - deep * DIVE_DARKEN;
+        let w = p.width() as usize;
+        for (i, px) in p.data_mut().chunks_exact_mut(4).enumerate() {
+            let (x, y) = (x0 + (i % w) as f32 + 0.5, y0 + (i / w) as f32 + 0.5);
+            if (x - hx).powi(2) + (y - hy).powi(2) <= r * r {
+                for c in &mut px[..3] {
+                    *c = (f32::from(*c) * inside) as u8;
+                }
+            } else {
+                for c in px.iter_mut() {
+                    *c = (f32::from(*c) * outside) as u8;
+                }
+            }
+        }
+        blend(out, view.width, &p, x0 as i32, y0 as i32);
     }
 
     fn draw_cat(
@@ -745,6 +832,26 @@ fn dirt_for(out: &[u8], view: &View, strips: &[crate::scene::Footprints]) -> paw
         pawprints::Dirt::Dust
     }
 }
+
+/// The cat's dive through the cheese: the game's first step (it counts
+/// down by twos to 0), its steps, and a step's length (a clock tick).
+const DIVE_FIRST_STEP: u8 = 12;
+const DIVE_STEPS: f32 = 7.0;
+const DIVE_TICK: std::time::Duration = std::time::Duration::from_millis(55);
+/// The share of the dive spent going in (the game's first three steps).
+const DIVE_IN: f32 = 3.0 / 7.0;
+/// The diving cat's size all the way in the hole, as a share of its own.
+const DIVE_SMALLEST: f32 = 0.2;
+/// How far it tips nose down going in (up coming out), in degrees.
+const DIVE_TILT: f32 = 35.0;
+/// How far above the hole's middle it starts (and ends), in world units.
+const DIVE_ABOVE: f32 = 7.0;
+/// From the cat's feet (or, hanging, its top) to its middle (world units).
+const DIVE_CAT_MIDDLE: f32 = 6.0;
+/// The hole's radius (world units): outside it the diving cat fades.
+const DIVE_HOLE_RADIUS: f32 = 7.0;
+/// How much darker it gets all the way in.
+const DIVE_DARKEN: f32 = 0.6;
 
 /// Mud shows on a floor this light or lighter (its luma, out of 255).
 const MUD_SHOWS_ON: u32 = 110;

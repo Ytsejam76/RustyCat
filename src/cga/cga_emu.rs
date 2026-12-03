@@ -7,7 +7,8 @@ use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
 use crate::scene::{
-    CatInfo, CatPatch, FOOTPRINT_ROWS, Footprints, Garment, HoleMouse, MouseInfo, Rect, SceneState,
+    CatInfo, CatPatch, Dive, FOOTPRINT_ROWS, Footprints, Garment, HoleMouse, MouseInfo, Rect,
+    SceneState,
 };
 use crate::screen_metrics::SCREEN;
 
@@ -186,6 +187,8 @@ pub struct ModernFrame {
     pub broom: Option<(usize, usize)>,
     /// The room floor's strips with footprints on them.
     pub footprints: Vec<Footprints>,
+    /// The cat diving through the cheese, while it is.
+    pub dive: Option<Dive>,
 }
 
 impl Default for Framebuffer {
@@ -262,6 +265,7 @@ impl Framebuffer {
         scene.broom = None;
         scene.footprints.clear();
         scene.hole_mice_gone();
+        scene.dive = None;
     }
 
     /// The game is about to mark `count` footprints on the floor's strip
@@ -344,6 +348,11 @@ impl Framebuffer {
         self.scene().hole_mouse_drawn(patch, i, lip);
     }
 
+    /// The cat is diving through the cheese (see `scene::Dive`), or done.
+    pub fn cat_diving(&self, dive: Option<Dive>) {
+        self.scene().dive = dive;
+    }
+
     /// The game put the background back over hole mouse `i`.
     pub fn hole_mouse_erased(&self, i: usize) {
         self.scene().hole_mouse_erased(i);
@@ -364,7 +373,7 @@ impl Framebuffer {
     /// they match.
     pub fn modern_frame(&self) -> ModernFrame {
         let mut vram = Box::new([0u8; FRAMEBUFFER_SIZE]);
-        let (replaced, alley, laundry, badges, dirt, broom, footprints) = {
+        let (replaced, alley, laundry, badges, dirt, broom, footprints, dive) = {
             let g = self.buf.lock().expect("framebuffer mutex poisoned");
             vram.copy_from_slice(g.as_ref().as_ref());
             let scene = self.scene();
@@ -382,6 +391,7 @@ impl Framebuffer {
                 scene.dirt.clone(),
                 scene.broom,
                 scene.footprints.iter().flatten().cloned().collect(),
+                scene.dive,
             )
         };
         ModernFrame {
@@ -405,6 +415,7 @@ impl Framebuffer {
             room: self.room.lock().expect("room mutex poisoned").clone(),
             broom,
             footprints,
+            dive,
         }
     }
 

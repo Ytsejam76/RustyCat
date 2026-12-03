@@ -131,6 +131,30 @@ pub struct HoleMouse {
     pub lip: u32,
 }
 
+/// The cat diving through the cheese room's holes, as the original draws
+/// it: into one hole and out of the one paired with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dive {
+    /// The hole it goes into and the one it comes out of: the block the
+    /// original draws the dive in, in pixels.
+    pub from: Rect,
+    pub to: Rect,
+    /// How far along: the original's step, 12 down to 0 by twos (12, 10
+    /// and 8 going in, the rest coming out).
+    pub step: u8,
+}
+
+/// The pixel at byte `offset` of the screen, as a `w` by `h` rectangle.
+pub fn rect_at(offset: usize, w: u32, h: u32) -> Rect {
+    let in_plane = offset % PLANE_OFFSET;
+    Rect {
+        x: (in_plane % BYTES_PER_LINE) as u32 * 4,
+        y: (in_plane / BYTES_PER_LINE) as u32 * 2 + u32::from(offset >= PLANE_OFFSET),
+        w,
+        h,
+    }
+}
+
 /// A screen rectangle in pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -293,6 +317,8 @@ pub struct SceneState {
     pub broom: Option<(usize, usize)>,
     /// The cheese room's hole mice, each while it is out.
     hole_mice: [Option<(u64, CatPatch, u32)>; HOLE_MICE],
+    /// The cat diving through the cheese, while it is.
+    pub dive: Option<Dive>,
     /// The room floor's strips with footprints marked, by strip.
     pub footprints: Vec<Option<Footprints>>,
     drawn: u64,

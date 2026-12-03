@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use super::View;
 use super::alley::pixel;
+use crate::cga::cga_emu::ModernFrame;
 use crate::cga::cga_emu::{BYTES_PER_LINE, HEIGHT, PLANE_OFFSET, WIDTH};
 use crate::scene::{HOLE_MICE, HoleMouse};
 
@@ -337,19 +338,20 @@ impl CheeseRoom {
         }
     }
 
-    /// Draw the room into `out`, the canvas of `view`: `vram` is the screen
-    /// now (without the cat, where the modern look draws it), `image` the
-    /// screen as the room was drawn, `small` the screen now in colour, and
-    /// `broom` the game's broom. False if the room isn't on the screen.
+    /// Draw the room into `out`, the canvas of `view`: `frame` is what the
+    /// game shows now (its screen without the cat, where the modern look
+    /// draws it, its broom and the cat diving), `image` the screen as the
+    /// room was drawn, `small` the screen now in colour. False if the room
+    /// isn't on the screen.
     pub(super) fn draw(
         &mut self,
         out: &mut [u8],
         view: &View,
-        vram: &[u8],
+        frame: &ModernFrame,
         image: &[u8],
         small: &[u8],
-        broom: Option<(usize, usize)>,
     ) -> bool {
+        let (vram, broom, dive) = (&frame.vram[..], frame.broom, frame.dive.as_ref());
         let mut changed = 0;
         for y in 0..HEIGHT {
             for x in 0..WIDTH {
@@ -371,6 +373,16 @@ impl CheeseRoom {
                     if pixel(vram, x, y) != 0 {
                         self.mask[y * WIDTH + x] = false;
                     }
+                }
+            }
+        }
+
+        // The original's pictures of the cat diving: the modern look draws
+        // its own.
+        for hole in dive.iter().flat_map(|d| [d.from, d.to]) {
+            for y in hole.y as usize..((hole.y + hole.h) as usize).min(HEIGHT) {
+                for x in hole.x as usize..((hole.x + hole.w) as usize).min(WIDTH) {
+                    self.mask[y * WIDTH + x] = false;
                 }
             }
         }

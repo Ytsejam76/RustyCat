@@ -228,6 +228,7 @@ fn main() {
                     room: frame.room.clone(),
                     broom: frame.broom,
                     footprints: frame.footprints.clone(),
+                    dive: frame.dive,
                 };
                 bare_renderer.render(&bare, &mut under, &view);
                 let mask: Vec<u8> = out

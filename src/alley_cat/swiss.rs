@@ -61,12 +61,20 @@ impl AlleyCat {
             self.cat.x = self.cheese.dive_x;
             self.cheese.dive_to
         };
+        // Noted first, so the modern look never shows the picture itself.
+        let block = |hole| crate::scene::rect_at(hole_offset(hole), 16, 16);
+        gc.framebuffer_ref().cat_diving(Some(crate::scene::Dive {
+            from: block(self.cheese.dive_from),
+            to: block(self.cheese.dive_to),
+            step,
+        }));
         bitblt_blocks(gc, hole_offset(hole), &dive_frame(hole, step));
         if !self.dog.on_screen {
             self.broom.show(gc);
         }
         self.cheese.dive_tick = now;
         if self.swiss_event_timer == 0 {
+            gc.framebuffer_ref().cat_diving(None);
             // CS:1112
             self.cat.cur_offset = compute_offset(self.cat.x, self.cat.y);
             self.cat.save_background(gc);
