@@ -300,6 +300,7 @@ impl ModernRenderer {
         self.standing_since.is_some()
             || self.mice.animating()
             || self.alley.fading()
+            || self.cheese_room.animating()
             || self
                 .motion
                 .as_ref()
@@ -427,7 +428,8 @@ impl ModernRenderer {
                     frame.broom,
                 )
             {
-                self.cheese_room.draw_mice(out, view, &frame.hole_mice);
+                self.cheese_room
+                    .draw_mice(out, view, &frame.hole_mice, Instant::now());
             } else {
                 stretch(&self.small, out, view);
             }

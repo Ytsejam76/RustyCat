@@ -44,6 +44,9 @@ const MOUSE_DESC: BlockDesc = BlockDesc::new(0x0C, 2);
 const MOUSE_EMERGING: u16 = 0x3D80;
 const MOUSE_HIDING: u16 = 0x3DB0;
 const MOUSE_LOOKING: WordTable = WordTable(0x3DE0);
+/// The rows from the top of the mouse's sprite to just below its feet, in
+/// the lower of its looking pictures.
+const MOUSE_LOOKING_FEET: u32 = 12;
 /// DS:3D20 — a caught mouse, shown at the top.
 pub(crate) const CAUGHT_MOUSE: u16 = 0x3D20;
 pub(crate) const CAUGHT_DESC: BlockDesc = MOUSE_DESC;
@@ -120,6 +123,14 @@ impl Mouse {
         self.x = u32::from(HOLE_X.get(self.hole)) + 8;
     }
 
+    /// The pixel row its feet stand on, all the way out of its hole (the
+    /// lowest of its looking pictures' ink, `MOUSE_LOOKING_FEET` rows down
+    /// from where it sits), for the modern look.
+    fn lip(&self) -> u32 {
+        let lower = if self.hole < 3 { 0 } else { 0x0A };
+        u32::from(HOLE_Y.get(self.hole).wrapping_sub(lower).wrapping_add(3)) + MOUSE_LOOKING_FEET
+    }
+
     /// CS:4254 — wipe it off (it is mouse `i`).
     pub fn restore(&self, gc: &mut CGAEmulator, i: usize) {
         if self.hidden {
@@ -139,6 +150,7 @@ impl Mouse {
             self.back.with_desc(MOUSE_DESC),
             MemoryReference::from_addr(sprite, MOUSE_DESC),
             i,
+            self.lip(),
         );
         gc.set_needs_redraw();
     }

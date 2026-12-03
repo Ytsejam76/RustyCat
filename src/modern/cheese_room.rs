@@ -11,9 +11,12 @@
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
 
+use std::time::{Duration, Instant};
+
 use super::View;
 use super::alley::pixel;
 use crate::cga::cga_emu::{BYTES_PER_LINE, HEIGHT, PLANE_OFFSET, WIDTH};
+use crate::scene::{HOLE_MICE, HoleMouse};
 
 /// A piece of the room and where it goes in the world: left, top, width
 /// and height, its page stretched to fill them.
@@ -60,10 +63,26 @@ const MOUSE: &str = include_str!("../../assets/modern/mouse/mouse_sitting.svg");
 /// The mouse's height, all the way out (world units): the original's is 9
 /// rows.
 const MOUSE_HEIGHT: f32 = 12.0;
-/// An original mouse this many rows tall or more is all the way out; a
-/// shorter one is coming out or going back, its head peeking out of its
-/// hole.
-const MOUSE_OUT: u32 = 8;
+/// The original mouse's height all the way out, in rows: a shorter picture
+/// (coming out or going back in) has that share of it out of the hole.
+const MOUSE_ROWS: u32 = 9;
+/// How fast a mouse comes out of its hole or sinks back in: its whole
+/// height in this long.
+const MOUSE_SINK: Duration = Duration::from_millis(170);
+/// Gone from the room this long, the mice start afresh.
+const MICE_FORGOTTEN: Duration = Duration::from_millis(500);
+
+/// A mouse as shown: its hole's lip and middle (world units), how far out
+/// it is (0 in, 1 all the way out), and how far out the game has it, and
+/// how far above the lip its feet are, all the way out (it bobs).
+#[derive(Clone, Copy, Debug)]
+struct Peeking {
+    lip: f32,
+    middle: f32,
+    out: f32,
+    wanted: f32,
+    raised: f32,
+}
 /// The original broom's sprite, in pixels.
 const BROOM_SIZE: (usize, usize) = (16, 30);
 /// The broom art in its sprite's box: from the box's corner to the art's
@@ -88,6 +107,9 @@ pub(super) struct CheeseRoom {
     mouse: usvg::Tree,
     /// The mouse at one view's scale (its key).
     mouse_raster: Option<(u32, Pixmap)>,
+    /// Each of the room's mice as shown, and when they were last drawn.
+    peeking: [Option<Peeking>; HOLE_MICE],
+    peeked: Option<Instant>,
     /// The room laid on one canvas, for one view (its key and size).
     base: Option<((u32, u32, u32), Vec<u8>)>,
     /// The broom at each sway, for one view (its key).
@@ -159,6 +181,8 @@ impl CheeseRoom {
             broom: parse(BROOM),
             mouse: parse(MOUSE),
             mouse_raster: None,
+            peeking: [None; HOLE_MICE],
+            peeked: None,
             base: None,
             brooms: None,
             mask: vec![false; WIDTH * HEIGHT],
@@ -210,10 +234,82 @@ impl CheeseRoom {
         self.brooms.as_ref().map(|(_, b)| b)
     }
 
+    /// Whether a mouse is still coming out of its hole or sinking back in.
+    pub(super) fn animating(&self) -> bool {
+        self.peeking
+            .iter()
+            .flatten()
+            .any(|p| (p.out - p.wanted).abs() > f32::EPSILON)
+    }
+
     /// Draw the mice peeking out of their holes into `out`, the canvas of
-    /// `view`, one for each original mouse's ink in `mice`.
-    pub(super) fn draw_mice(&mut self, out: &mut [u8], view: &View, mice: &[crate::scene::Rect]) {
-        if mice.is_empty() {
+    /// `view`, as the game has them (`mice`) at `now`. A mouse comes out of
+    /// its hole and sinks back into it smoothly, below its lip: the
+    /// original's shorter pictures say how far out it is.
+    pub(super) fn draw_mice(
+        &mut self,
+        out: &mut [u8],
+        view: &View,
+        mice: &[HoleMouse],
+        now: Instant,
+    ) {
+        let dt = self
+            .peeked
+            .map_or(Duration::ZERO, |t| now.duration_since(t));
+        self.peeked = Some(now);
+        if dt > MICE_FORGOTTEN {
+            self.peeking = [None; HOLE_MICE];
+        }
+        for (i, shown) in self.peeking.iter_mut().enumerate() {
+            match mice.iter().find(|m| m.index == i) {
+                Some(m) => {
+                    let ink = m.ink;
+                    let lip = m.lip as f32;
+                    let wanted = (ink.h as f32 / MOUSE_ROWS as f32).min(1.0);
+                    let raised = if ink.h >= MOUSE_ROWS {
+                        (m.lip as f32 - (ink.y + ink.h) as f32).max(0.0)
+                    } else {
+                        0.0
+                    };
+                    let middle = ink.x as f32 + ink.w as f32 / 2.0;
+                    let p = shown.get_or_insert(Peeking {
+                        lip,
+                        middle,
+                        out: 0.0,
+                        wanted,
+                        raised,
+                    });
+                    if (p.lip, p.middle) != (lip, middle) {
+                        // Another hole: it starts from inside it.
+                        *p = Peeking { out: 0.0, ..*p };
+                    }
+                    *p = Peeking {
+                        lip,
+                        middle,
+                        wanted,
+                        raised,
+                        ..*p
+                    };
+                }
+                None => {
+                    if let Some(p) = shown {
+                        p.wanted = 0.0;
+                    }
+                }
+            }
+            if let Some(p) = shown {
+                let step = dt.as_secs_f32() / MOUSE_SINK.as_secs_f32();
+                p.out = if p.out < p.wanted {
+                    (p.out + step).min(p.wanted)
+                } else {
+                    (p.out - step).max(p.wanted)
+                };
+                if p.out <= 0.0 && p.wanted <= 0.0 {
+                    *shown = None;
+                }
+            }
+        }
+        if self.peeking.iter().all(Option::is_none) {
             return;
         }
         let key = view.key();
@@ -224,24 +320,19 @@ impl CheeseRoom {
             };
             self.mouse_raster = Some((key, p));
         }
-        let Some((_, p)) = &self.mouse_raster else {
+        let Some((_, pixmap)) = &self.mouse_raster else {
             return;
         };
-        for m in mice {
-            let bottom = (m.y + m.h) as f32;
-            // All the way out it stands where the original's feet are;
-            // peeking, its head is where the original's top is and the rest
-            // is still in the hole.
-            let top = if m.h >= MOUSE_OUT {
-                bottom - MOUSE_HEIGHT
-            } else {
-                m.y as f32 - 1.0
-            };
-            let x = view.x(m.x as f32 + m.w as f32 / 2.0) - p.width() as f32 / 2.0;
-            let y = view.y(top);
-            let rows = ((view.y(bottom) - y).round().max(0.0) as u32).min(p.height());
-            if let Some(shown) = top_rows(p, rows) {
-                super::blend(out, view.width, &shown, x.round() as i32, y.round() as i32);
+        for p in self.peeking.iter().flatten() {
+            // Its feet on the lip all the way out (a little above as it
+            // bobs); further in, lower, and hidden below the lip.
+            let feet = p.lip - p.raised * p.out;
+            let top = feet - p.out * MOUSE_HEIGHT;
+            let x = view.x(p.middle) - pixmap.width() as f32 / 2.0;
+            let y = view.y(top).round();
+            let rows = ((view.y(p.lip).round() - y).max(0.0) as u32).min(pixmap.height());
+            if let Some(shown) = top_rows(pixmap, rows) {
+                super::blend(out, view.width, &shown, x.round() as i32, y as i32);
             }
         }
     }

@@ -119,6 +119,18 @@ impl Footprints {
     }
 }
 
+/// One of the cheese room's mice out of its hole, as the original drew it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HoleMouse {
+    /// Which of the room's mice it is.
+    pub index: usize,
+    /// Its ink, in pixels.
+    pub ink: Rect,
+    /// The pixel row its feet stand on when it is all the way out: the lip
+    /// of its hole.
+    pub lip: u32,
+}
+
 /// A screen rectangle in pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -280,7 +292,7 @@ pub struct SceneState {
     /// its sprite starts at, and its animation step.
     pub broom: Option<(usize, usize)>,
     /// The cheese room's hole mice, each while it is out.
-    hole_mice: [Option<(u64, CatPatch)>; HOLE_MICE],
+    hole_mice: [Option<(u64, CatPatch, u32)>; HOLE_MICE],
     /// The room floor's strips with footprints marked, by strip.
     pub footprints: Vec<Option<Footprints>>,
     drawn: u64,
@@ -307,8 +319,8 @@ pub struct Replaced {
     pub cat: Option<(CatInfo, Rect)>,
     /// Each mouse with its sprite's whole block (its feet on the bottom).
     pub mice: Vec<(MouseInfo, Rect)>,
-    /// Each hole mouse's ink.
-    pub hole_mice: Vec<Rect>,
+    /// The hole mice.
+    pub hole_mice: Vec<HoleMouse>,
 }
 
 impl SceneState {
@@ -332,10 +344,12 @@ impl SceneState {
         }
     }
 
-    pub fn hole_mouse_drawn(&mut self, patch: CatPatch, i: usize) {
+    /// Hole mouse `i` was drawn with this blit; its feet stand on row `lip`
+    /// when it is all the way out.
+    pub fn hole_mouse_drawn(&mut self, patch: CatPatch, i: usize, lip: u32) {
         if let Some(slot) = self.hole_mice.get_mut(i) {
             self.drawn += 1;
-            *slot = Some((self.drawn, patch));
+            *slot = Some((self.drawn, patch, lip));
         }
     }
 
@@ -484,14 +498,15 @@ impl SceneState {
         let hole_mice: Vec<_> = self
             .hole_mice
             .iter()
-            .flatten()
-            .filter(|(_, p)| p.intact_drawn(&vram[..]) >= MIN_INTACT)
+            .enumerate()
+            .filter_map(|(i, m)| Some((i, m.as_ref()?)))
+            .filter(|(_, (_, p, _))| p.intact_drawn(&vram[..]) >= MIN_INTACT)
             .collect();
         // Newest first: an older blit's background lies under a newer one.
         let mut blits: Vec<(u64, &CatPatch)> = mice
             .iter()
             .map(|(n, p, _)| (*n, p))
-            .chain(hole_mice.iter().map(|(n, p)| (*n, p)))
+            .chain(hole_mice.iter().map(|(_, (n, p, _))| (*n, p)))
             .collect();
         if cat.is_some() {
             blits.extend(self.patches.iter().map(|(n, p)| (*n, p)));
@@ -519,7 +534,13 @@ impl SceneState {
             mice: mice.iter().map(|(_, p, info)| (*info, p.rect())).collect(),
             hole_mice: hole_mice
                 .iter()
-                .filter_map(|(_, p)| p.visible_rect())
+                .filter_map(|&(index, (_, p, lip))| {
+                    Some(HoleMouse {
+                        index,
+                        ink: p.visible_rect()?,
+                        lip: *lip,
+                    })
+                })
                 .collect(),
         }
     }

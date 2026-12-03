@@ -7,7 +7,7 @@ use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
 use crate::scene::{
-    CatInfo, CatPatch, FOOTPRINT_ROWS, Footprints, Garment, MouseInfo, Rect, SceneState,
+    CatInfo, CatPatch, FOOTPRINT_ROWS, Footprints, Garment, HoleMouse, MouseInfo, Rect, SceneState,
 };
 use crate::screen_metrics::SCREEN;
 
@@ -164,7 +164,7 @@ pub struct ModernFrame {
     pub mice: Vec<(MouseInfo, Rect)>,
     /// The cheese room's mice peeking out of their holes: where each
     /// original mouse's ink is.
-    pub hole_mice: Vec<Rect>,
+    pub hole_mice: Vec<HoleMouse>,
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; crate::scene::MICE],
     /// The caught mice's score badges: their line and place.
@@ -340,8 +340,8 @@ impl Framebuffer {
     }
 
     /// The game drew mouse `i` of the cheese room's holes with this blit.
-    pub fn hole_mouse_drawn(&self, patch: CatPatch, i: usize) {
-        self.scene().hole_mouse_drawn(patch, i);
+    pub fn hole_mouse_drawn(&self, patch: CatPatch, i: usize, lip: u32) {
+        self.scene().hole_mouse_drawn(patch, i, lip);
     }
 
     /// The game put the background back over hole mouse `i`.
