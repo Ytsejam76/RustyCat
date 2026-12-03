@@ -25,9 +25,11 @@ type Swayed = (Pixmap, f32, f32);
 
 /// The room, back to front. The room fills the screen with its floor line
 /// on the original's; the cheese is placed so its holes are on the game's
-/// (fitted across and down to the sixteen holes, within two pixels); the
+/// (fitted to the sixteen holes at one scale, within half a pixel); the
 /// window, chair and table keep their proportions where the original's are,
-/// standing on its floor.
+/// standing on its floor: the window as wide as the original's, its rod
+/// where it was; the chair as tall as before; the table as wide as the
+/// original's, its top where the cat stands on it.
 const PIECES: [Piece; 5] = [
     (
         include_str!("../../assets/modern/rooms/cheese/room.svg"),
@@ -35,19 +37,19 @@ const PIECES: [Piece; 5] = [
     ),
     (
         include_str!("../../assets/modern/rooms/cheese/window.svg"),
-        [231.5, 82.6, 64.5, 32.8],
+        [231.5, 82.6, 64.5, 38.55],
     ),
     (
         include_str!("../../assets/modern/rooms/cheese/cheese.svg"),
-        [-4.49, -5.228, 347.2, 205.73],
+        [23.48, 31.28, 201.98, 137.88],
     ),
     (
         include_str!("../../assets/modern/rooms/cheese/chair.svg"),
-        [226.7, 126.6, 35.3, 56.5],
+        [226.44, 126.6, 35.83, 56.5],
     ),
     (
         include_str!("../../assets/modern/rooms/cheese/table.svg"),
-        [256.4, 142.4, 40.2, 40.0],
+        [255.75, 144.95, 41.5, 37.45],
     ),
 ];
 
