@@ -1,6 +1,6 @@
 # RustyCat
 
-![RustyCat](data/RustyCat.png)
+![RustyCat](data/title.png)
 
 RustyCat is a reimplementation in Rust of [Alley Cat](https://en.wikipedia.org/wiki/Alley_Cat_(video_game)),
 the 1984 IBM PC game by Bill Williams.
