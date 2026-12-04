@@ -961,6 +961,9 @@ impl AlleyCat {
             gc.framebuffer_ref().room_drawn(self.room.into());
         }
         if self.room == RoomId::SleepingDogsRoom {
+            // Noted before the dogs and bowls are laid: the modern look
+            // draws its own.
+            gc.framebuffer_ref().room_drawn(self.room.into());
             self.kennel.draw(gc, self.cur_difficulty_level, random); // CS:4B47
             self.dogs_event_active_flag = false;
         }
@@ -2021,11 +2024,11 @@ impl AlleyCat {
     // CS:08e5
     fn execute_animation_step(&mut self, gc: &mut CGAEmulator) {
         let now = ClockTick::now();
-        // The modern look has art for the cat in the alley and the Swiss
-        // cheese room, so far.
+        // The modern look has art for the cat in the alley, the Swiss
+        // cheese room and the sleeping dogs room, so far.
         gc.framebuffer_ref().set_cat_replaceable(matches!(
             self.room,
-            RoomId::MainOutside | RoomId::SwissCheeseRoom
+            RoomId::MainOutside | RoomId::SwissCheeseRoom | RoomId::SleepingDogsRoom
         ));
 
         // INT 1Ah tick pacing (08E5..091B)

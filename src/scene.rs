@@ -119,6 +119,15 @@ impl Footprints {
     }
 }
 
+/// The cat eating from a bowl, as the original draws it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Eating {
+    pub facing_left: bool,
+    /// How far through a bite it is: the game's chew count, which takes a
+    /// bite each time it comes round (its second picture from half way).
+    pub chew: u8,
+}
+
 /// One of the cheese room's mice out of its hole, as the original drew it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HoleMouse {
@@ -154,6 +163,91 @@ pub fn rect_at(offset: usize, w: u32, h: u32) -> Rect {
         h,
     }
 }
+
+/// One of the sleeping dogs room's dogs, as the original drew it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SleepingDog {
+    /// Which of the room's spots it sleeps on.
+    pub spot: usize,
+    /// Its picture's block, in pixels.
+    pub at: Rect,
+    pub facing_left: bool,
+    /// How close it is to waking: 0 asleep, 1 stirring, 2 about to wake.
+    pub stir: u8,
+    /// Its block as the game drew it (with its stir marks).
+    drawn: Drawn,
+}
+
+/// One of the sleeping dogs room's bowls of food, as the original drew it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bowl {
+    /// Which of the room's bowls it is.
+    pub index: usize,
+    /// Its picture's block, in pixels.
+    pub at: Rect,
+    /// How much food is left in it (0 is empty).
+    pub food: u8,
+    drawn: Drawn,
+}
+
+/// A block of the screen as the game drew it: where it is, and its bytes
+/// row by row, for taking it off the screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Drawn {
+    offset: usize,
+    width_bytes: usize,
+    rows: usize,
+    bytes: Vec<u8>,
+}
+
+impl Drawn {
+    /// The block of `width_bytes` by `rows` at byte `offset`, as `vram`
+    /// has it.
+    fn from(vram: &[u8], (offset, width_bytes, rows): (usize, usize, usize)) -> Self {
+        let bytes = block_bytes(offset, width_bytes, rows)
+            .map(|at| vram.get(at).copied().unwrap_or(0))
+            .collect();
+        Self {
+            offset,
+            width_bytes,
+            rows,
+            bytes,
+        }
+    }
+
+    /// Its block, in pixels.
+    fn rect(&self) -> Rect {
+        rect_at(self.offset, self.width_bytes as u32 * 4, self.rows as u32)
+    }
+
+    /// Put `wall` back where the game's picture still is on `vram`.
+    fn erase_from(&self, vram: &mut [u8], wall: u8) {
+        let at = block_bytes(self.offset, self.width_bytes, self.rows);
+        for (at, &drawn) in at.zip(&self.bytes) {
+            if vram.get(at) == Some(&drawn) {
+                vram[at] = wall;
+            }
+        }
+    }
+}
+
+/// The byte offset of each byte of a block of `width_bytes` by `rows` at
+/// `offset`, row by row, following the screen's interleaved lines.
+fn block_bytes(offset: usize, width_bytes: usize, rows: usize) -> impl Iterator<Item = usize> {
+    let mut row_start = offset;
+    (0..rows).flat_map(move |_| {
+        let start = row_start;
+        row_start ^= PLANE_OFFSET;
+        if row_start & PLANE_OFFSET == 0 {
+            row_start += BYTES_PER_LINE;
+        }
+        start..start + width_bytes
+    })
+}
+
+/// The byte the sleeping dogs room's floor is made of, behind its dogs and
+/// bowls.
+pub const DOG_WALL: u8 = 0xAA;
 
 /// A screen rectangle in pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,8 +411,16 @@ pub struct SceneState {
     pub broom: Option<(usize, usize)>,
     /// The cheese room's hole mice, each while it is out.
     hole_mice: [Option<(u64, CatPatch, u32)>; HOLE_MICE],
+    /// The cat eating from a bowl, while it is.
+    eating: Option<(u64, CatPatch, Eating)>,
     /// The cat diving through the cheese, while it is.
     pub dive: Option<Dive>,
+    /// The sleeping dogs room's dogs, by spot.
+    pub sleeping_dogs: Vec<Option<SleepingDog>>,
+    /// The cheese room's caught mice, shown at its top: where each is.
+    pub caught: Vec<Rect>,
+    /// The sleeping dogs room's bowls, by index.
+    pub bowls: Vec<Option<Bowl>>,
     /// The room floor's strips with footprints marked, by strip.
     pub footprints: Vec<Option<Footprints>>,
     drawn: u64,
@@ -347,6 +449,8 @@ pub struct Replaced {
     pub mice: Vec<(MouseInfo, Rect)>,
     /// The hole mice.
     pub hole_mice: Vec<HoleMouse>,
+    /// The cat eating, and its picture's block.
+    pub eating: Option<(Eating, Rect)>,
 }
 
 impl SceneState {
@@ -383,6 +487,17 @@ impl SceneState {
         if let Some(slot) = self.hole_mice.get_mut(i) {
             *slot = None;
         }
+    }
+
+    /// The cat eating from a bowl was drawn with this blit.
+    pub fn eating_drawn(&mut self, patch: CatPatch, eating: Eating) {
+        self.drawn += 1;
+        self.eating = Some((self.drawn, patch, eating));
+    }
+
+    /// The game took the eating cat off the screen.
+    pub fn eating_erased(&mut self) {
+        self.eating = None;
     }
 
     /// The room with the holes is gone.
@@ -467,6 +582,58 @@ impl SceneState {
         strip.walks.resize(count, walking_left.unwrap_or(last));
     }
 
+    /// The game drew sleeping dog `spot`, `stir` close to waking, in the
+    /// block of `width_bytes` by `rows` at byte `offset`, as `vram` now has
+    /// it.
+    pub fn sleeping_dog_drawn(
+        &mut self,
+        spot: usize,
+        block: (usize, usize, usize),
+        facing_left: bool,
+        stir: u8,
+        vram: &[u8],
+    ) {
+        if self.sleeping_dogs.len() <= spot {
+            self.sleeping_dogs.resize(spot + 1, None);
+        }
+        let drawn = Drawn::from(vram, block);
+        self.sleeping_dogs[spot] = Some(SleepingDog {
+            spot,
+            at: drawn.rect(),
+            facing_left,
+            stir,
+            drawn,
+        });
+    }
+
+    /// The game drew bowl `index`, with `food` left in it, in the block of
+    /// `width_bytes` by `rows` at byte `offset`, as `vram` now has it.
+    pub fn bowl_drawn(
+        &mut self,
+        index: usize,
+        block: (usize, usize, usize),
+        food: u8,
+        vram: &[u8],
+    ) {
+        if self.bowls.len() <= index {
+            self.bowls.resize(index + 1, None);
+        }
+        let drawn = Drawn::from(vram, block);
+        self.bowls[index] = Some(Bowl {
+            index,
+            at: drawn.rect(),
+            food,
+            drawn,
+        });
+    }
+
+    /// Sleeping dog `spot` woke up and left.
+    pub fn sleeping_dog_gone(&mut self, spot: usize) {
+        if let Some(dog) = self.sleeping_dogs.get_mut(spot) {
+            *dog = None;
+        }
+    }
+
     /// The game strewed a piece of litter, `width_words` by `rows`, at byte
     /// `offset` of the screen.
     pub fn dirt_drawn(&mut self, offset: usize, width_words: usize, rows: usize) {
@@ -499,6 +666,12 @@ impl SceneState {
     /// footprint markers. Returns where the cat and the mice were.
     pub fn remove(&self, vram: &mut [u8; FRAMEBUFFER_SIZE]) -> Replaced {
         let replaced = self.remove_sprites(vram);
+        for dog in self.sleeping_dogs.iter().flatten() {
+            dog.drawn.erase_from(&mut vram[..], DOG_WALL);
+        }
+        for bowl in self.bowls.iter().flatten() {
+            bowl.drawn.erase_from(&mut vram[..], DOG_WALL);
+        }
         // After the cat: what it saved under it may hold a marker.
         for strip in self.footprints.iter().flatten() {
             strip.erase_from(&mut vram[..]);
@@ -521,6 +694,10 @@ impl SceneState {
             .flatten()
             .filter(|(_, p, _)| p.intact_drawn(&vram[..]) >= MIN_INTACT)
             .collect();
+        let eating = self
+            .eating
+            .as_ref()
+            .filter(|(_, p, _)| p.intact_drawn(&vram[..]) >= MIN_INTACT);
         let hole_mice: Vec<_> = self
             .hole_mice
             .iter()
@@ -533,6 +710,7 @@ impl SceneState {
             .iter()
             .map(|(n, p, _)| (*n, p))
             .chain(hole_mice.iter().map(|(_, (n, p, _))| (*n, p)))
+            .chain(eating.iter().map(|(n, p, _)| (*n, p)))
             .collect();
         if cat.is_some() {
             blits.extend(self.patches.iter().map(|(n, p)| (*n, p)));
@@ -558,6 +736,7 @@ impl SceneState {
         Replaced {
             cat: cat.zip(cat_rect),
             mice: mice.iter().map(|(_, p, info)| (*info, p.rect())).collect(),
+            eating: eating.map(|(_, p, e)| (*e, p.rect())),
             hole_mice: hole_mice
                 .iter()
                 .filter_map(|&(index, (_, p, lip))| {

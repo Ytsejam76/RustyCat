@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     viewBox="0 0 96 108" width="96" height="108" version="1.1">
+  <g id="layer_framed_portrait" inkscape:groupmode="layer" inkscape:label="Framed_Portrait" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Wall Drop Shadow -->
+    <rect x="12" y="12" width="76" height="88" rx="2" fill="#181318" opacity="0.32"/>
+
+    <!-- Outer Dark Wood Frame -->
+    <rect x="8" y="8" width="76" height="88" rx="2" fill="#5e3a2c" stroke="#181318" stroke-width="3.5"/>
+    <!-- Frame Bevel Highlight -->
+    <polyline points="11,92 11,11 80,11" fill="none" stroke="#8a5a46" stroke-width="2"/>
+
+    <!-- Inner Frame Opening & Dark Backdrop -->
+    <rect x="19" y="19" width="54" height="66" fill="#231c29" stroke="#181318" stroke-width="3"/>
+
+    <!-- Portrait Bust / Shoulders (Plum/Magenta Coat) -->
+    <path d="M 26 83 C 27 69 36 64 46 64 C 56 64 65 69 66 83 Z"
+          fill="#7a306c" stroke="#181318" stroke-width="2.5"/>
+    <!-- Collar V-neck -->
+    <polygon points="41,64 46,74 51,64" fill="#d8d4de" stroke="#181318" stroke-width="2"/>
+
+    <!-- Pale Face / Head -->
+    <path d="M 32 45 C 32 34 38 28 46 28 C 54 28 60 34 60 45 C 60 55 54 62 46 62 C 38 62 32 55 32 45 Z"
+          fill="#e6e2eb" stroke="#181318" stroke-width="2.5"/>
+    <!-- Cheek Puffs -->
+    <circle cx="34" cy="49" r="5.5" fill="#e6e2eb" stroke="#181318" stroke-width="2.2"/>
+    <circle cx="58" cy="49" r="5.5" fill="#e6e2eb" stroke="#181318" stroke-width="2.2"/>
+
+    <!-- Purple Beret / Cap -->
+    <path d="M 32 36 C 33 26 40 23 48 23 C 56 23 61 28 60 36 Q 46 33 32 36 Z"
+          fill="#8c3b7a" stroke="#181318" stroke-width="2.5"/>
+
+    <!-- Eyes, Nose & Mouth -->
+    <circle cx="41" cy="43" r="2.3" fill="#181318"/>
+    <circle cx="51" cy="43" r="2.3" fill="#181318"/>
+    <ellipse cx="46" cy="49" rx="3" ry="2.2" fill="#181318"/>
+    <path d="M 41 55 Q 46 58 51 55" fill="none" stroke="#181318" stroke-width="2"/>
+  </g>
+</svg>

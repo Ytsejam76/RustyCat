@@ -12,11 +12,11 @@ use std::f32::consts::TAU;
 use std::time::Instant;
 
 use log::{info, warn};
-use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use resvg::usvg;
 
 use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, convert_cga_to_rgba};
-use crate::scene::{CatInfo, CatPose, Dive, Rect};
+use crate::scene::{self, CatInfo, CatPose, Dive, Rect};
 
 mod alley;
 mod cat;
@@ -26,6 +26,7 @@ mod laundry;
 mod motion;
 mod mouse;
 mod pawprints;
+mod sleeping_dogs;
 mod title;
 
 use motion::{Motion, Point};
@@ -193,7 +194,9 @@ pub struct ModernRenderer {
     mice: mouse::Mice,
     alley: alley::Alley,
     cheese_room: cheese_room::CheeseRoom,
+    dogs_room: cheese_room::CheeseRoom,
     pawprints: pawprints::Pawprints,
+    sleeping_dogs: sleeping_dogs::SleepingDogs,
     /// Different for each run, so the fences laid out from the game's count
     /// of them (planks, graffiti, litter, windows) differ from run to run.
     run: u32,
@@ -221,6 +224,15 @@ pub struct ModernRenderer {
     tilt: f32,
     /// Since when the cat has been standing still, and its idle animations.
     standing_since: Option<Instant>,
+    /// The cat as last drawn: where, when, and at which scale (its key).
+    cat_drawn: Option<(Pixmap, i32, i32, Instant, u32)>,
+    /// When the cat started hanging, while it is.
+    hanging_since: Option<Instant>,
+    /// The cat eating, as last drawn: its picture's block, and since when it
+    /// has been eating; and since when it has been finishing a bowl it
+    /// emptied.
+    eating: Option<(scene::Rect, Instant)>,
+    finishing_since: Option<Instant>,
     idler: cat::Idler,
     /// Whether the cat was last shown running.
     shown_running: bool,
@@ -269,8 +281,10 @@ impl ModernRenderer {
             title: title::Title::new(fence.clone()),
             mice: mouse::Mice::new(),
             alley: alley::Alley::new(fence),
-            cheese_room: cheese_room::CheeseRoom::new(),
+            cheese_room: cheese_room::CheeseRoom::new(&cheese_room::CHEESE),
+            dogs_room: cheese_room::CheeseRoom::new(&cheese_room::DOGS),
             pawprints: pawprints::Pawprints::new(),
+            sleeping_dogs: sleeping_dogs::SleepingDogs::new(),
             run: seed_from_clock() | 1,
             fence: 0,
             cache: HashMap::new(),
@@ -284,6 +298,10 @@ impl ModernRenderer {
             walked: 0.0,
             tilt: 0.0,
             standing_since: None,
+            hanging_since: None,
+            cat_drawn: None,
+            eating: None,
+            finishing_since: None,
             idler: cat::Idler::new(1),
             shown_running: false,
             last_pose: None,
@@ -306,6 +324,7 @@ impl ModernRenderer {
             || self.alley.fading()
             || self.cheese_room.animating()
             || self.dive_seen.is_some()
+            || self.sleeping_dogs.animating()
             || self
                 .motion
                 .as_ref()
@@ -430,11 +449,16 @@ impl ModernRenderer {
             {
                 self.cheese_room
                     .draw_mice(out, view, &frame.hole_mice, Instant::now());
+                self.cheese_room.draw_caught(out, view, &frame.caught);
                 match &frame.dive {
                     Some(dive) => self.draw_dive(out, view, dive, Instant::now()),
                     None => self.dive_seen = None,
                 }
-            } else {
+            } else if !(*room == u8::from(crate::room::RoomId::SleepingDogsRoom)
+                && self
+                    .dogs_room
+                    .draw(out, view, frame, &image[..], &self.small))
+            {
                 stretch(&self.small, out, view);
             }
         } else if !(frame.alley
@@ -458,17 +482,89 @@ impl ModernRenderer {
             let dirt = dirt_for(out, view, &frame.footprints);
             self.pawprints.draw(out, view, &frame.footprints, dirt);
         }
+        // The sleeping dogs room's dogs and bowls behind the cat (the rest
+        // are drawn after it).
+        let cat_top = frame.cat.map(|(c, _)| c.y).or(frame
+            .eating
+            .map(|(_, r)| r.y.saturating_sub(EATING_BELOW_CAT)));
+        self.sleeping_dogs.draw(
+            out,
+            view,
+            (&frame.sleeping_dogs, &frame.bowls),
+            (cat_top, sleeping_dogs::Pass::Behind),
+            Instant::now(),
+        );
         self.mice.draw(out, view, &frame.mice, Instant::now());
 
+        let now = Instant::now();
+        // The cat eating from a bowl; done with an empty bowl, it finishes:
+        // lifts its head, sits back and licks its lips.
+        let bowl_at = |at: scene::Rect| {
+            frame
+                .bowls
+                .iter()
+                .filter(|b| b.at.y.abs_diff(at.y) <= 8)
+                .min_by_key(|b| (b.at.x + b.at.w / 2).abs_diff(at.x + at.w / 2))
+        };
+        match frame.eating {
+            Some((eating, rect)) => {
+                let since = match self.eating {
+                    Some((_, t)) => t,
+                    None => now,
+                };
+                self.eating = Some((rect, since));
+                self.finishing_since = None;
+                let last = bowl_at(rect).is_some_and(|b| b.food <= 1);
+                let art =
+                    cat::eating_frame(now.duration_since(since).as_secs_f32(), eating.chew, last);
+                let bowl = bowl_at(rect).map(|b| b.at);
+                self.draw_eating(out, view, art, (eating.facing_left, bowl), rect);
+            }
+            None => {
+                if let Some((ate, _)) = self.eating.take() {
+                    let near = |b: &&scene::Bowl| b.at.x.abs_diff(ate.x) <= ate.w + b.at.w;
+                    let emptied = frame
+                        .bowls
+                        .iter()
+                        .filter(|b| b.at.y.abs_diff(ate.y) <= 8)
+                        .filter(near)
+                        .any(|b| b.food == 0);
+                    if emptied {
+                        self.finishing_since = Some(now);
+                    }
+                }
+            }
+        }
         match frame.cat {
             Some((cat, rect)) => {
-                self.draw_cat(out, view, cat, rect, Instant::now());
+                self.draw_cat(out, view, cat, rect, now);
             }
             // The cat isn't shown (a room without its art, a cutscene): it
             // starts afresh when it's back. A standing cat keeps its idle
             // timer, so a frame without it doesn't restart the washing.
-            None => self.motion = None,
+            None => {
+                self.motion = None;
+                // Gone for a moment (the game takes the cat off just before
+                // drawing it eating, say): the last cat stays a little. Not
+                // when something else stands in for it (eating, diving).
+                if frame.eating.is_none()
+                    && frame.dive.is_none()
+                    && let Some((p, x, y, at, key)) = &self.cat_drawn
+                    && *key == view.key()
+                    && now.duration_since(*at) < CAT_HOLD
+                {
+                    blend(out, view.width, p, *x, *y);
+                }
+            }
         }
+        // What's in front of the cat in the sleeping dogs room.
+        self.sleeping_dogs.draw(
+            out,
+            view,
+            (&frame.sleeping_dogs, &frame.bowls),
+            (cat_top, sleeping_dogs::Pass::Front),
+            now,
+        );
     }
 
     /// Draw the cat diving through the cheese (`dive`) at `now`: it leaps
@@ -554,6 +650,56 @@ impl ModernRenderer {
         blend(out, view.width, &p, x0 as i32, y0 as i32);
     }
 
+    /// Draw the cat eating, as drawing `art`, where the original's picture
+    /// is (`rect`): facing the bowl it eats from, if there is one (else the
+    /// way the game has it), its mouth in the bowl, its paws on the
+    /// picture's bottom (its step).
+    fn draw_eating(
+        &mut self,
+        out: &mut [u8],
+        view: &View,
+        art: usize,
+        (facing_left, bowl): (bool, Option<scene::Rect>),
+        rect: scene::Rect,
+    ) {
+        let middle = rect.x as f32 + rect.w as f32 / 2.0;
+        let (flip, nose) = match bowl {
+            Some(b) => {
+                let bowl = b.x as f32 + b.w as f32 / 2.0;
+                let left = bowl < middle;
+                (
+                    left,
+                    if left {
+                        bowl - NOSE_IN_BOWL
+                    } else {
+                        bowl + NOSE_IN_BOWL
+                    },
+                )
+            }
+            None => (
+                facing_left,
+                if facing_left {
+                    rect.x as f32
+                } else {
+                    (rect.x + rect.w) as f32
+                },
+            ),
+        };
+        self.facing_left = flip;
+        let Some(p) = self.art_pixmap(art, flip, view).cloned() else {
+            return;
+        };
+        let ay = self.anchors[art].foot_y;
+        // The drawing's nose is at its page's edge.
+        let x = if flip {
+            view.x(nose)
+        } else {
+            view.x(nose) - p.width() as f32
+        };
+        let y = view.y((rect.y + rect.h) as f32) - ay * p.height() as f32;
+        blend(out, view.width, &p, x.round() as i32, y.round() as i32);
+    }
+
     fn draw_cat(
         &mut self,
         out: &mut [u8],
@@ -637,6 +783,14 @@ impl ModernRenderer {
             self.standing_since = None;
             0.0
         };
+        // How long it has hung, for its dangling.
+        let hanging = if cat.pose == CatPose::Hang {
+            now.duration_since(*self.hanging_since.get_or_insert(now))
+                .as_secs_f32()
+        } else {
+            self.hanging_since = None;
+            0.0
+        };
         // A fall that doesn't follow a jump is a tumble.
         if cat.pose == CatPose::Fall {
             if self.tumbling_since.is_none()
@@ -703,19 +857,92 @@ impl ModernRenderer {
                 (p, x, y)
             }
             // Upright: walking, hanging, standing, and hopping straight up.
+            CatPose::Hang => {
+                // Hanging by its paws: swaying about them, now and then
+                // kicking (its two drawings lined up at the grip).
+                self.tilt = 0.0;
+                self.shown = Some(cat::HANG);
+                let (kick, sway) = cat::dangle(hanging);
+                let grip = |s: &Self, art: usize, p: &Pixmap| {
+                    let a = &s.anchors[art];
+                    let ax = if flip { 1.0 - a.top_x } else { a.top_x };
+                    (ax * p.width() as f32, a.top_y * p.height() as f32)
+                };
+                let still = self.art_pixmap(cat::HANG, flip, view)?.clone();
+                let kicked = self.art_pixmap(cat::HANG_KICK, flip, view)?.clone();
+                let (gs, gk) = (
+                    grip(self, cat::HANG, &still),
+                    grip(self, cat::HANG_KICK, &kicked),
+                );
+                // Both on one canvas, the grip at (left, top).
+                let left = gs.0.max(gk.0).ceil();
+                let top = gs.1.max(gk.1).ceil();
+                let w =
+                    (left + (still.width() as f32 - gs.0).max(kicked.width() as f32 - gk.0)).ceil();
+                let h = (top + (still.height() as f32 - gs.1).max(kicked.height() as f32 - gk.1))
+                    .ceil();
+                let place = |p: &Pixmap, g: (f32, f32)| {
+                    let mut c = Pixmap::new(w as u32, h as u32)?;
+                    c.draw_pixmap(
+                        (left - g.0).round() as i32,
+                        (top - g.1).round() as i32,
+                        p.as_ref(),
+                        &PixmapPaint::default(),
+                        Transform::identity(),
+                        None,
+                    );
+                    Some(c)
+                };
+                let hung = place(&still, gs)?;
+                // A kick is sudden: the kicking drawing through the middle
+                // of it (faded, the two poses would show at once).
+                let hung = if kick > 0.5 {
+                    place(&kicked, gk)?
+                } else {
+                    hung
+                };
+                // Turned about the grip, on a canvas that holds it at any
+                // sway.
+                let reach = (w * w + h * h).sqrt().ceil();
+                let mut turned = Pixmap::new(2 * reach as u32, 2 * reach as u32)?;
+                turned.draw_pixmap(
+                    0,
+                    0,
+                    hung.as_ref(),
+                    &PixmapPaint {
+                        quality: FilterQuality::Bilinear,
+                        ..PixmapPaint::default()
+                    },
+                    Transform::from_translate(-left, -top)
+                        .post_rotate(sway)
+                        .post_translate(reach, reach),
+                    None,
+                );
+                let x = (sx - reach).round() as i32;
+                let y = (sy - reach).round() as i32;
+                (turned, x, y)
+            }
             _ => {
                 self.tilt = 0.0;
-                let art = cat::frame_for(
-                    cat,
-                    cat::Moment {
-                        stride: self.stride,
-                        running,
-                        standing,
-                        idler: &mut self.idler,
-                        tumbling,
-                        hopping,
-                    },
-                );
+                let finishing = (cat.pose == CatPose::Stand)
+                    .then_some(self.finishing_since)
+                    .flatten()
+                    .and_then(|t| cat::finishing_frame(now.duration_since(t).as_secs_f32()));
+                let art = if let Some(art) = finishing {
+                    art
+                } else {
+                    cat::frame_for(
+                        cat,
+                        cat::Moment {
+                            stride: self.stride,
+                            running,
+                            standing,
+                            idler: &mut self.idler,
+                            tumbling,
+                            hopping,
+                        },
+                    )
+                };
                 self.shown = Some(art);
                 let p = self.art_pixmap(art, flip, view)?.clone();
                 // The art's own paws (or, hanging, its top) go on the anchor,
@@ -732,6 +959,7 @@ impl ModernRenderer {
             }
         };
         blend(out, view.width, &pixmap, x, y);
+        self.cat_drawn = Some((pixmap, x, y, now, view.key()));
         Some(())
     }
 
@@ -846,6 +1074,16 @@ const DIVE_SMALLEST: f32 = 0.2;
 const DIVE_TILT: f32 = 35.0;
 /// How far above the hole's middle it starts (and ends), in world units.
 const DIVE_ABOVE: f32 = 7.0;
+/// The eating cat's nose reaches this far past the middle of its bowl
+/// (world units), its mouth in the food.
+const NOSE_IN_BOWL: f32 = 3.0;
+
+/// A cat missing from a frame or two stays drawn this long.
+const CAT_HOLD: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// The eating cat's picture starts this far below the cat's top (pixels).
+const EATING_BELOW_CAT: u32 = 3;
+
 /// From the cat's feet (or, hanging, its top) to its middle (world units).
 const DIVE_CAT_MIDDLE: f32 = 6.0;
 /// The hole's radius (world units): outside it the diving cat fades.

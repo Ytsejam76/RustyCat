@@ -1,0 +1,98 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 1280 720" width="1280" height="720" version="1.1">
+  <defs>
+    
+    <linearGradient id="warmBackWallGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c9a581" />
+      <stop offset="65%" stop-color="#b58d67" />
+      <stop offset="100%" stop-color="#98704e" />
+    </linearGradient>
+    <linearGradient id="warmSideWallGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8b6343" />
+      <stop offset="100%" stop-color="#a87e59" />
+    </linearGradient>
+    <linearGradient id="warmSideWallGradR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0%" stop-color="#8b6343" />
+      <stop offset="100%" stop-color="#a87e59" />
+    </linearGradient>
+    <linearGradient id="warmCeilingGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7c563a" />
+      <stop offset="100%" stop-color="#9e7652" />
+    </linearGradient>
+    <linearGradient id="warmFloorGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5c3a28" />
+      <stop offset="40%" stop-color="#754c36" />
+      <stop offset="100%" stop-color="#472b1d" />
+    </linearGradient>
+
+    
+    <linearGradient id="cheeseFrontGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f5a638" />
+      <stop offset="55%" stop-color="#e58b24" />
+      <stop offset="100%" stop-color="#c96e16" />
+    </linearGradient>
+    <linearGradient id="cheeseTopGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffd269" />
+      <stop offset="100%" stop-color="#f7b340" />
+    </linearGradient>
+
+    
+    <linearGradient id="woodCrimsonGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#9c3834" />
+      <stop offset="55%" stop-color="#7d2825" />
+      <stop offset="100%" stop-color="#581917" />
+    </linearGradient>
+    <linearGradient id="strawGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e8c36b" />
+      <stop offset="60%" stop-color="#cfa248" />
+      <stop offset="100%" stop-color="#a67a29" />
+    </linearGradient>
+  </defs>
+
+  
+  
+  
+  <g id="layer_room_background" inkscape:groupmode="layer" inkscape:label="01_Room_Background">
+    <polygon points="0.0,0.0 1280.0,0.0 1208.0,57.6 72.0,57.6" fill="url(#warmCeilingGrad)" />
+    <rect x="72" y="57.6" width="1136" height="345.6" fill="url(#warmBackWallGrad)" />
+    <path d="M 180.0,105.6 Q 240.0,96.0 290.0,118.1 T 360.0,110.4" fill="none" stroke="#9d7553" stroke-width="4" opacity="0.55" stroke-linecap="round" />
+    <path d="M 880.0,86.4 L 892.0,108.5 L 885.0,125.8" fill="none" stroke="#161318" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+    <path d="M 1090.0,254.4 L 1102.0,275.5 L 1096.0,290.9 L 1106.0,304.3" fill="none" stroke="#161318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.65" />
+    <polygon points="0.0,0.0 72.0,57.6 72.0,403.2 0.0,611.4" fill="url(#warmSideWallGrad)" />
+    <polygon points="1280.0,0.0 1208.0,57.6 1208.0,403.2 1280.0,611.4" fill="url(#warmSideWallGradR)" />
+
+    
+    <polygon points="72.0,403.2 1208.0,403.2 1280.0,611.4 1280.0,720.0 0.0,720.0 0.0,611.4" fill="url(#warmFloorGrad)" />
+    <g stroke="#2d1a11" stroke-width="2" opacity="0.65">
+      <line x1="210" y1="403.2" x2="110" y2="720.0" />
+      <line x1="360" y1="403.2" x2="310" y2="720.0" />
+      <line x1="510" y1="403.2" x2="495" y2="720.0" />
+      <line x1="660" y1="403.2" x2="665" y2="720.0" />
+      <line x1="810" y1="403.2" x2="845" y2="720.0" />
+      <line x1="960" y1="403.2" x2="1030" y2="720.0" />
+      <line x1="1110" y1="403.2" x2="1215" y2="720.0" />
+      <line x1="36" y1="529.9" x2="1244" y2="529.9" stroke-width="1.6" opacity="0.45" />
+      <line x1="0" y1="638.5" x2="1280" y2="638.5" stroke-width="1.8" opacity="0.45" />
+    </g>
+    <polygon points="0.0,567.9 72.0,385.9 72.0,403.2 0.0,611.4" fill="#3b2318" stroke="#161318" stroke-width="3" stroke-linejoin="round" />
+    <rect x="72" y="385.9" width="1136" height="17.3" fill="#4a2d20" stroke="#161318" stroke-width="3" stroke-linejoin="round" />
+    <line x1="74" y1="388.8" x2="1206" y2="388.8" stroke="#6c4533" stroke-width="2" />
+    <polygon points="1208.0,385.9 1280.0,567.9 1280.0,611.4 1208.0,403.2" fill="#3b2318" stroke="#161318" stroke-width="3" stroke-linejoin="round" />
+
+    
+    <g fill="none" stroke="#161318" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="0" y1="0.0" x2="72" y2="57.6" />
+      <line x1="1280" y1="0.0" x2="1208" y2="57.6" />
+      <line x1="72" y1="57.6" x2="1208" y2="57.6" />
+      <line x1="72" y1="57.6" x2="72" y2="403.2" />
+      <line x1="1208" y1="57.6" x2="1208" y2="403.2" />
+      <line x1="72" y1="403.2" x2="1208" y2="403.2" />
+      <line x1="72" y1="403.2" x2="0" y2="611.4" />
+      <line x1="1208" y1="403.2" x2="1280" y2="611.4" />
+    </g>
+  </g>
+
+  
+  
+  
+  </svg>

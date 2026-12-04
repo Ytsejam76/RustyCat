@@ -218,6 +218,7 @@ fn main() {
                     cat: None,
                     mice: frame.mice.clone(),
                     hole_mice: frame.hole_mice.clone(),
+                    eating: frame.eating,
                     laundry: frame.laundry.clone(),
                     badges: frame.badges.clone(),
                     dirt: frame.dirt.clone(),
@@ -229,6 +230,9 @@ fn main() {
                     broom: frame.broom,
                     footprints: frame.footprints.clone(),
                     dive: frame.dive,
+                    sleeping_dogs: frame.sleeping_dogs.clone(),
+                    bowls: frame.bowls.clone(),
+                    caught: frame.caught.clone(),
                 };
                 bare_renderer.render(&bare, &mut under, &view);
                 let mask: Vec<u8> = out

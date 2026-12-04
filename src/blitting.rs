@@ -1,7 +1,7 @@
 use crate::cat_state::Cat;
 use crate::cga::cga_emu::*;
 use crate::game_data::ds;
-use crate::scene::{CatInfo, CatPatch, MouseInfo};
+use crate::scene::{CatInfo, CatPatch, Eating, MouseInfo};
 use crate::screen_elements::ScreenElement;
 use crate::screen_metrics::SCREEN;
 use crate::sprite_mapping_iter::{SpriteMapping, SpriteMappingIter};
@@ -252,12 +252,25 @@ pub(crate) fn plot_the_hole_mouse(
     plot_and_save(gc, offset, backbuf, sprite, Some(Noted::HoleMouse(i, lip)));
 }
 
+/// [`plot_cat_and_bg`] for the cat eating from a bowl: also notes the blit
+/// for the modern look, which draws its own cat in its place.
+pub(crate) fn plot_the_eating_cat(
+    gc: &mut CGAEmulator,
+    offset: usize,
+    backbuf: MemoryReference,
+    sprite: MemoryReference,
+    eating: Eating,
+) {
+    plot_and_save(gc, offset, backbuf, sprite, Some(Noted::Eating(eating)));
+}
+
 /// What a blit drew, for the modern look.
 #[derive(Clone, Copy)]
 enum Noted {
     Cat(CatInfo),
     Mouse(MouseInfo),
     HoleMouse(usize, u32),
+    Eating(Eating),
 }
 
 fn plot_and_save(
@@ -384,6 +397,7 @@ fn note(
         Noted::Cat(info) => gc.framebuffer_ref().cat_drawn(patch, info),
         Noted::Mouse(info) => gc.framebuffer_ref().mouse_drawn(patch, info),
         Noted::HoleMouse(i, lip) => gc.framebuffer_ref().hole_mouse_drawn(patch, i, lip),
+        Noted::Eating(eating) => gc.framebuffer_ref().eating_drawn(patch, eating),
     }
 }
 

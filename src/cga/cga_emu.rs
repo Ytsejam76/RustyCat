@@ -7,8 +7,8 @@ use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
 use crate::scene::{
-    CatInfo, CatPatch, Dive, FOOTPRINT_ROWS, Footprints, Garment, HoleMouse, MouseInfo, Rect,
-    SceneState,
+    Bowl, CatInfo, CatPatch, Dive, Eating, FOOTPRINT_ROWS, Footprints, Garment, HoleMouse,
+    MouseInfo, Rect, SceneState, SleepingDog,
 };
 use crate::screen_metrics::SCREEN;
 
@@ -166,6 +166,8 @@ pub struct ModernFrame {
     /// The cheese room's mice peeking out of their holes: where each
     /// original mouse's ink is.
     pub hole_mice: Vec<HoleMouse>,
+    /// The cat eating from a bowl, and its picture's block.
+    pub eating: Option<(Eating, Rect)>,
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; crate::scene::MICE],
     /// The caught mice's score badges: their line and place.
@@ -189,6 +191,12 @@ pub struct ModernFrame {
     pub footprints: Vec<Footprints>,
     /// The cat diving through the cheese, while it is.
     pub dive: Option<Dive>,
+    /// The sleeping dogs room's dogs.
+    pub sleeping_dogs: Vec<SleepingDog>,
+    /// The sleeping dogs room's bowls.
+    pub bowls: Vec<Bowl>,
+    /// The cheese room's caught mice, shown at its top.
+    pub caught: Vec<Rect>,
 }
 
 impl Default for Framebuffer {
@@ -265,7 +273,11 @@ impl Framebuffer {
         scene.broom = None;
         scene.footprints.clear();
         scene.hole_mice_gone();
+        scene.eating_erased();
         scene.dive = None;
+        scene.sleeping_dogs.clear();
+        scene.bowls.clear();
+        scene.caught.clear();
     }
 
     /// The game is about to mark `count` footprints on the floor's strip
@@ -348,9 +360,52 @@ impl Framebuffer {
         self.scene().hole_mouse_drawn(patch, i, lip);
     }
 
+    /// The game drew sleeping dog `spot` (see
+    /// `SceneState::sleeping_dog_drawn`): noted from the screen as it is
+    /// now.
+    pub fn sleeping_dog_drawn(
+        &self,
+        spot: usize,
+        block: (usize, usize, usize),
+        facing_left: bool,
+        stir: u8,
+    ) {
+        let vram = self.buf.lock().expect("framebuffer mutex poisoned");
+        self.scene()
+            .sleeping_dog_drawn(spot, block, facing_left, stir, vram.as_ref().as_ref());
+    }
+
+    /// The game drew bowl `index` (see `SceneState::bowl_drawn`): noted
+    /// from the screen as it is now.
+    pub fn bowl_drawn(&self, index: usize, block: (usize, usize, usize), food: u8) {
+        let vram = self.buf.lock().expect("framebuffer mutex poisoned");
+        self.scene()
+            .bowl_drawn(index, block, food, vram.as_ref().as_ref());
+    }
+
+    /// A mouse the cat caught in the cheese room is shown in `at`.
+    pub fn mouse_caught(&self, at: Rect) {
+        self.scene().caught.push(at);
+    }
+
+    /// Sleeping dog `spot` woke up and left.
+    pub fn sleeping_dog_gone(&self, spot: usize) {
+        self.scene().sleeping_dog_gone(spot);
+    }
+
     /// The cat is diving through the cheese (see `scene::Dive`), or done.
     pub fn cat_diving(&self, dive: Option<Dive>) {
         self.scene().dive = dive;
+    }
+
+    /// The game drew the cat eating with this blit.
+    pub fn eating_drawn(&self, patch: CatPatch, eating: Eating) {
+        self.scene().eating_drawn(patch, eating);
+    }
+
+    /// The game took the eating cat off the screen.
+    pub fn eating_erased(&self) {
+        self.scene().eating_erased();
     }
 
     /// The game put the background back over hole mouse `i`.
@@ -373,7 +428,19 @@ impl Framebuffer {
     /// they match.
     pub fn modern_frame(&self) -> ModernFrame {
         let mut vram = Box::new([0u8; FRAMEBUFFER_SIZE]);
-        let (replaced, alley, laundry, badges, dirt, broom, footprints, dive) = {
+        let (
+            replaced,
+            alley,
+            laundry,
+            badges,
+            dirt,
+            broom,
+            footprints,
+            dive,
+            sleeping_dogs,
+            bowls,
+            caught,
+        ) = {
             let g = self.buf.lock().expect("framebuffer mutex poisoned");
             vram.copy_from_slice(g.as_ref().as_ref());
             let scene = self.scene();
@@ -392,6 +459,9 @@ impl Framebuffer {
                 scene.broom,
                 scene.footprints.iter().flatten().cloned().collect(),
                 scene.dive,
+                scene.sleeping_dogs.iter().flatten().cloned().collect(),
+                scene.bowls.iter().flatten().cloned().collect(),
+                scene.caught.clone(),
             )
         };
         ModernFrame {
@@ -401,6 +471,7 @@ impl Framebuffer {
             cat: replaced.cat,
             mice: replaced.mice,
             hole_mice: replaced.hole_mice,
+            eating: replaced.eating,
             laundry,
             badges,
             dirt,
@@ -416,6 +487,9 @@ impl Framebuffer {
             broom,
             footprints,
             dive,
+            sleeping_dogs,
+            bowls,
+            caught,
         }
     }
 

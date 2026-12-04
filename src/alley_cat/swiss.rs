@@ -136,6 +136,8 @@ impl AlleyCat {
             global_back_buffer(CAUGHT_DESC),
             MemoryReference::from_addr(CAUGHT_MOUSE, CAUGHT_DESC),
         );
+        gc.framebuffer_ref()
+            .mouse_caught(crate::scene::rect_at(0x51 + shown * 4, 16, 12));
         gc.set_needs_redraw();
         self.sound_service
             .play_two_notes(Divisor(0x03E8), Divisor(0x02EE));

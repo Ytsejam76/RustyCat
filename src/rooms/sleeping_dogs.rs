@@ -8,24 +8,27 @@
 //! the cat lives in `alley_cat::kennel`.
 
 use crate::blitting::{
-    allocate_slot, bitblt_blocks, bitblt_indirect, compute_offset, memcpy_to_vmem, plot_cat_and_bg,
+    allocate_slot, bitblt_blocks, bitblt_indirect, compute_offset, memcpy_to_vmem,
+    plot_the_eating_cat,
 };
 use crate::cga::cga_emu::CGAEmulator;
 use crate::game_data::{ByteTable, WordTable};
 use crate::room::RoomId;
 use crate::rooms::room::Room;
 use crate::rooms::room_draw::{draw_room_shell, plot_sprites_a, plot_sprites_b};
+use crate::scene::Eating;
 use crate::types::{BlockDesc, MemoryReference};
 
 pub(crate) const SPOTS: usize = 12;
 
 /// DS:43E1 / DS:43F9 — where each dog may sleep; DS:4411 its VRAM offset;
-/// DS:4429 its picture (DS:429C faces one way, DS:431E the other).
+/// DS:4429 its picture (DS:429C faces right, its marks drawn over its head
+/// on the right; DS:431E faces left).
 pub(crate) const DOG_X: WordTable = WordTable(0x43E1);
 pub(crate) const DOG_Y: WordTable = WordTable(0x43F9);
 const DOG_OFFSET: WordTable = WordTable(0x4411);
 const DOG_SPRITE: WordTable = WordTable(0x4429);
-const DOG_FACING_LEFT: u16 = 0x429C;
+const DOG_FACING_RIGHT: u16 = 0x429C;
 const DOG_DESC: BlockDesc = BlockDesc::new(0x0D, 5);
 /// DS:4471 — per difficulty, how many dogs sleep in the room.
 const DOGS_PER_LEVEL: ByteTable = ByteTable(0x4471);
@@ -134,6 +137,7 @@ impl Kennel {
                 usize::from(DOG_OFFSET.get(spot)),
                 &MemoryReference::from_addr(DOG_SPRITE.get(spot), DOG_DESC),
             );
+            self.note_dog(gc, spot);
         }
         for i in (0..SPOTS).rev() {
             self.food[i] = FOOD_PER_LEVEL.get(level);
@@ -153,13 +157,22 @@ impl Kennel {
             compute_offset(u32::from(BOWL_X.get(i)), u32::from(BOWL_Y.get(i))),
             &MemoryReference::from_addr(sprite, BOWL_DESC),
         );
+        gc.framebuffer_ref().bowl_drawn(
+            i,
+            (
+                compute_offset(u32::from(BOWL_X.get(i)), u32::from(BOWL_Y.get(i))),
+                BOWL_DESC.width() * 2,
+                BOWL_DESC.height(),
+            ),
+            self.food[i],
+        );
     }
 
     /// CS:4916 — the marks over dog `i` showing how close it is to waking.
     pub fn draw_stir(&self, gc: &mut CGAEmulator, i: usize) {
         let mut src = STIR_MARKS + u16::from(self.stir[i]) * 2;
         let mut dest = usize::from(DOG_OFFSET.get(i)) + 0xA7;
-        if DOG_SPRITE.get(i) != DOG_FACING_LEFT {
+        if DOG_SPRITE.get(i) != DOG_FACING_RIGHT {
             dest -= 6;
             src += 6;
         }
@@ -168,12 +181,28 @@ impl Kennel {
             dest,
             &MemoryReference::from_addr(src, BlockDesc::new(1, 1)),
         );
+        self.note_dog(gc, i);
+    }
+
+    /// Note dog `i` as it is on the screen now, for the modern look.
+    fn note_dog(&self, gc: &CGAEmulator, i: usize) {
+        gc.framebuffer_ref().sleeping_dog_drawn(
+            i,
+            (
+                usize::from(DOG_OFFSET.get(i)),
+                DOG_DESC.width() * 2,
+                DOG_DESC.height(),
+            ),
+            DOG_SPRITE.get(i) != DOG_FACING_RIGHT,
+            self.stir[i],
+        );
     }
 
     /// CS:48A1 — the dog wakes up: it leaves its spot.
     pub fn erase_dog(&self, gc: &mut CGAEmulator, i: usize) {
         let wall = [0xAAAAu16; 0x41];
         memcpy_to_vmem(gc, usize::from(DOG_OFFSET.get(i)), &wall, 0x0D, 5);
+        gc.framebuffer_ref().sleeping_dog_gone(i);
         gc.set_needs_redraw();
     }
 
@@ -187,6 +216,7 @@ impl Kennel {
             self.eating_drawn,
             &self.eating_back.with_desc(EATING_DESC),
         );
+        gc.framebuffer_ref().eating_erased();
     }
 
     /// CS:4B1D — draw the cat eating, chewing.
@@ -197,11 +227,15 @@ impl Kennel {
         if self.chew >= 0x80 {
             sprite += 0x3C;
         }
-        plot_cat_and_bg(
+        plot_the_eating_cat(
             gc,
             self.eating_drawn,
             self.eating_back.with_desc(EATING_DESC),
             MemoryReference::from_addr(sprite, EATING_DESC),
+            Eating {
+                facing_left: self.eating_sprite == EATING_LEFT,
+                chew: self.chew,
+            },
         );
         gc.set_needs_redraw();
     }

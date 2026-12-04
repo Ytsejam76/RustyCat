@@ -172,6 +172,20 @@ const SIT_TAIL_FRAMES: &[(&str, &str)] = cycle!(
 );
 
 const HOP_FRAMES: &[(&str, &str)] = art!("hop_1", "hop_2", "hop_3", "hop_4");
+/// The cat eating from a bowl: arriving, head down, biting (eyes open, then
+/// shut), the last crumbs; and after emptying it, lifting its head, sitting
+/// back and licking its lips.
+const EAT_FRAMES: &[(&str, &str)] = art!(
+    "eat_arrive",
+    "eat_down",
+    "eat_bite",
+    "eat_bite_shut",
+    "eat_crumbs",
+    "eat_lift",
+    "eat_sit",
+    "lick_open",
+    "lick_shut",
+);
 
 /// Every piece of art, in one list: the poses, the walk, the run, then the
 /// idle animations' frames.
@@ -183,6 +197,7 @@ pub(super) static FRAMES: std::sync::LazyLock<Vec<(&str, &str)>> = std::sync::La
         IDLE_FRAMES,
         SIT_TAIL_FRAMES,
         HOP_FRAMES,
+        EAT_FRAMES,
     ]
     .concat()
 });
@@ -192,7 +207,7 @@ const JUMP_DOWN: usize = 2;
 const TUMBLE: [usize; 2] = [3, 4];
 const SIT: usize = 5;
 const SIT_BLINK: usize = 6;
-const HANG: usize = 7;
+pub(super) const HANG: usize = 7;
 const WALK: usize = 9;
 const WALK_CYCLE: usize = 32;
 const RUN: usize = WALK + WALK_CYCLE;
@@ -211,6 +226,60 @@ pub(super) const HOP_CROUCH: usize = HOP;
 const HOP_UP: usize = HOP + 1;
 const HOP_TOP: usize = HOP + 2;
 const HOP_DOWN: usize = HOP + 3;
+/// The eating drawings, in `EAT_FRAMES`' order.
+const EAT: usize = HOP + 4;
+const EAT_ARRIVE: usize = EAT;
+const EAT_DOWN: usize = EAT + 1;
+const EAT_BITE: usize = EAT + 2;
+const EAT_BITE_SHUT: usize = EAT + 3;
+const EAT_CRUMBS: usize = EAT + 4;
+const EAT_LIFT: usize = EAT + 5;
+const EAT_SIT: usize = EAT + 6;
+const LICK_OPEN: usize = EAT + 7;
+const LICK_SHUT: usize = EAT + 8;
+
+/// Arriving at the bowl, the cat stops a moment before its head goes down
+/// (seconds).
+const ARRIVING: f32 = 0.1;
+/// Each bite: head down, the bite, eyes shut, the bite again; on the last
+/// helping it noses the crumbs instead of going down.
+const BITE: [usize; 4] = [EAT_DOWN, EAT_BITE, EAT_BITE_SHUT, EAT_BITE];
+
+/// The drawing for a cat that has eaten `eating` seconds, `chew` through
+/// its bite (the game's chew count), at a bowl with only its last helping
+/// left or not.
+pub(super) fn eating_frame(eating: f32, chew: u8, last_helping: bool) -> usize {
+    if eating < ARRIVING {
+        return EAT_ARRIVE;
+    }
+    match BITE[usize::from(chew) * BITE.len() / 256] {
+        EAT_DOWN if last_helping => EAT_CRUMBS,
+        art => art,
+    }
+}
+
+/// After emptying a bowl: lifting its head, sitting back, licking its lips
+/// eyes open, then shut, each this many seconds.
+const FINISHING: [(usize, f32); 4] = [
+    (EAT_LIFT, 0.35),
+    (EAT_SIT, 0.4),
+    (LICK_OPEN, 0.4),
+    (LICK_SHUT, 0.5),
+];
+
+/// The drawing for a cat that emptied a bowl `since` seconds ago, while it
+/// is still finishing.
+pub(super) fn finishing_frame(since: f32) -> Option<usize> {
+    let mut t = since;
+    for (art, long) in FINISHING {
+        if t < long {
+            return Some(art);
+        }
+        t -= long;
+    }
+    None
+}
+
 /// How long the hopping cat shows crouched as it springs, and tucked as it
 /// starts down, in seconds.
 const HOP_SPRING: f32 = 0.06;
@@ -383,6 +452,29 @@ pub(super) struct Moment<'a> {
     pub hopping: Option<f32>,
 }
 
+/// The hanging cat kicking its legs.
+pub(super) const HANG_KICK: usize = HANG + 1;
+/// It kicks every this many seconds, each kick this long; and sways this
+/// many degrees each way about its grip, once every this many seconds.
+const KICK_EVERY: f32 = 2.6;
+const KICK_TIME: f32 = 0.8;
+const SWAY_DEGREES: f32 = 4.0;
+const SWAY_TIME: f32 = 1.9;
+
+/// A cat that has hung `hanging` seconds: how far into a kick it is (0
+/// hanging still, 1 legs kicked out), and its sway, in degrees.
+pub(super) fn dangle(hanging: f32) -> (f32, f32) {
+    // The last part of each period is a kick.
+    let into = hanging % KICK_EVERY - (KICK_EVERY - KICK_TIME);
+    let kick = if into > 0.0 {
+        (std::f32::consts::PI * into / KICK_TIME).sin()
+    } else {
+        0.0
+    };
+    let sway = SWAY_DEGREES * (std::f32::consts::TAU * hanging / SWAY_TIME).sin();
+    (kick, sway)
+}
+
 /// The tumbling cat turns over every this many seconds.
 const TUMBLE_TIME: f32 = 0.15;
 
@@ -409,6 +501,8 @@ pub(super) fn frame_for(cat: CatInfo, m: Moment) -> usize {
             (None, Some(_)) => HOP_DOWN,
             (None, None) => JUMP_DOWN,
         },
+        // Hanging (the renderer sways it, and mixes in its kick: see
+        // `dangle`).
         CatPose::Hang => HANG,
         // Landing from a hop, it crouches a moment.
         CatPose::Stand if m.hopping.is_some_and(|t| t < HOP_LANDING) => HOP_CROUCH,
@@ -482,7 +576,23 @@ mod tests {
         {
             assert_eq!(FRAMES[art].0, format!("hop_{}", i + 1));
         }
-        assert_eq!(FRAMES.len(), HOP_DOWN + 1);
+        assert_eq!(FRAMES[HANG_KICK].0, "hang_2");
+        assert_eq!(FRAMES[EAT_ARRIVE].0, "eat_arrive");
+        assert_eq!(FRAMES[EAT_CRUMBS].0, "eat_crumbs");
+        assert_eq!(FRAMES[LICK_SHUT].0, "lick_shut");
+        assert_eq!(FRAMES.len(), LICK_SHUT + 1);
+    }
+
+    #[test]
+    fn eats_bite_by_bite_and_licks_its_lips_after() {
+        assert_eq!(eating_frame(0.0, 0, false), EAT_ARRIVE);
+        let bite: Vec<usize> = (0..4).map(|i| eating_frame(1.0, i * 64, false)).collect();
+        assert_eq!(bite, BITE);
+        assert_eq!(eating_frame(1.0, 0, true), EAT_CRUMBS);
+        assert_eq!(finishing_frame(0.0), Some(EAT_LIFT));
+        assert_eq!(finishing_frame(1.0), Some(LICK_OPEN));
+        assert_eq!(finishing_frame(1.6), Some(LICK_SHUT));
+        assert_eq!(finishing_frame(2.0), None);
     }
 
     #[test]
@@ -543,6 +653,19 @@ mod tests {
             );
             assert_eq!(last, SIT, "ends at {}", FRAMES[last].0);
         }
+    }
+
+    #[test]
+    fn a_hanging_cat_sways_and_now_and_then_kicks() {
+        // Still at first, then a kick, out and back.
+        assert_eq!(dangle(0.0), (0.0, 0.0));
+        let start = KICK_EVERY - KICK_TIME;
+        assert!(dangle(start + KICK_TIME / 2.0).0 > 0.99);
+        assert!(dangle(KICK_EVERY - 0.01).0 < 0.1);
+        assert_eq!(dangle(start / 2.0).0, 0.0);
+        let sways: Vec<f32> = (0..40).map(|i| dangle(i as f32 * 0.1).1).collect();
+        assert!(sways.iter().all(|s| s.abs() <= SWAY_DEGREES));
+        assert!(sways.iter().any(|&s| s > 3.0) && sways.iter().any(|&s| s < -3.0));
     }
 
     #[test]

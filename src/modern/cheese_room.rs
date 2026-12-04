@@ -17,7 +17,7 @@ use super::View;
 use super::alley::pixel;
 use crate::cga::cga_emu::ModernFrame;
 use crate::cga::cga_emu::{BYTES_PER_LINE, HEIGHT, PLANE_OFFSET, WIDTH};
-use crate::scene::{HOLE_MICE, HoleMouse};
+use crate::scene::{HOLE_MICE, HoleMouse, Rect};
 
 /// A piece of the room and where it goes in the world: left, top, width
 /// and height, its page stretched to fill them.
@@ -57,7 +57,70 @@ const PIECES: [Piece; 5] = [
     ),
 ];
 
-const BROOM: &str = include_str!("../../assets/modern/rooms/cheese/broom.svg");
+/// The rooms' broom.
+const BROOM: &str = include_str!("../../assets/modern/rooms/broom.svg");
+
+/// A room drawn from art: its pieces, and its broom with where it sits in
+/// the original broom's sprite (see `BROOM_ART`, `BROOM_PIVOT`).
+pub(super) struct RoomArt {
+    pieces: &'static [Piece],
+    broom: &'static str,
+    broom_art: [f32; 4],
+    broom_pivot: (f32, f32),
+}
+
+/// The Swiss cheese room.
+pub(super) const CHEESE: RoomArt = RoomArt {
+    pieces: &PIECES,
+    broom: BROOM,
+    broom_art: BROOM_ART,
+    broom_pivot: BROOM_PIVOT,
+};
+
+/// The sleeping dogs room: the cheese room's room, its back wall where the
+/// original draws it there (40 rows higher, so a shallower ceiling and a
+/// deeper floor); its window, portrait, chairs and
+/// lamp each keeping its proportions where the original's is, standing on
+/// its floor (the window as wide as the original's, a little taller; the
+/// portrait, lamp and chairs as tall; the chairs are the cheese room's, seen
+/// from the side, the right one mirrored: a negative width draws a piece
+/// right to left). Its dogs and bowls are drawn by `sleeping_dogs`.
+pub(super) const DOGS: RoomArt = RoomArt {
+    pieces: &[
+        (
+            include_str!("../../assets/modern/rooms/dogs/room.svg"),
+            [-2.19, 0.0, 323.38, 200.0],
+        ),
+        (
+            include_str!("../../assets/modern/rooms/dogs/curtain_window.svg"),
+            [39.0, 44.0, 66.0, 39.2],
+        ),
+        (
+            include_str!("../../assets/modern/rooms/dogs/framed_portrait.svg"),
+            [248.0, 39.0, 16.0, 18.0],
+        ),
+        (
+            include_str!("../../assets/modern/rooms/dogs/floor_lamp.svg"),
+            [269.4, 71.5, 29.2, 64.0],
+        ),
+        (
+            include_str!("../../assets/modern/rooms/cheese/chair.svg"),
+            [72.2, 88.0, 33.6, 53.0],
+        ),
+        (
+            include_str!("../../assets/modern/rooms/cheese/chair.svg"),
+            [247.8, 88.0, -33.6, 53.0],
+        ),
+    ],
+    broom: BROOM,
+    broom_art: BROOM_ART,
+    broom_pivot: BROOM_PIVOT,
+};
+
+/// The caught mice, shown at the top of the room: a mouse standing, facing
+/// out, as wide as the original's.
+const CAUGHT: &str = include_str!("../../assets/modern/mouse/mouse_front_standing.svg");
+const CAUGHT_WIDTH: f32 = 16.0;
 
 /// The mice peeking out of the holes: the clotheslines' mouse sitting up.
 const MOUSE: &str = include_str!("../../assets/modern/mouse/mouse_sitting.svg");
@@ -88,9 +151,9 @@ struct Peeking {
 const BROOM_SIZE: (usize, usize) = (16, 30);
 /// The broom art in its sprite's box: from the box's corner to the art's
 /// page, and the page's size.
-const BROOM_ART: [f32; 4] = [2.2, -0.27, 11.2, 31.3];
+const BROOM_ART: [f32; 4] = [2.25, -0.27, 11.5, 31.3];
 /// The handle's top, as a share of the page, which the broom sways about.
-const BROOM_PIVOT: (f32, f32) = (0.9, 0.04);
+const BROOM_PIVOT: (f32, f32) = (0.85, 0.02);
 /// The broom's sway at each of its animation steps, in degrees.
 const BROOM_SWAY: [f32; 4] = [-5.0, 0.0, 5.0, 0.0];
 
@@ -106,6 +169,9 @@ pub(super) struct CheeseRoom {
     pieces: Vec<(usvg::Tree, [f32; 4])>,
     broom: usvg::Tree,
     mouse: usvg::Tree,
+    caught: usvg::Tree,
+    /// The caught mouse at one view's scale (its key).
+    caught_raster: Option<(u32, Pixmap)>,
     /// The mouse at one view's scale (its key).
     mouse_raster: Option<(u32, Pixmap)>,
     /// Each of the room's mice as shown, and when they were last drawn.
@@ -115,6 +181,9 @@ pub(super) struct CheeseRoom {
     base: Option<((u32, u32, u32), Vec<u8>)>,
     /// The broom at each sway, for one view (its key).
     brooms: Option<(u32, Vec<Swayed>)>,
+    /// The broom art in its sprite's box, and the point it sways about.
+    broom_art: [f32; 4],
+    broom_pivot: (f32, f32),
     /// Which of the original screen's pixels show over the modern room.
     mask: Vec<bool>,
 }
@@ -176,11 +245,15 @@ fn at(offset: usize) -> (usize, usize) {
 }
 
 impl CheeseRoom {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(art: &RoomArt) -> Self {
         Self {
-            pieces: PIECES.iter().map(|&(svg, r)| (parse(svg), r)).collect(),
-            broom: parse(BROOM),
+            pieces: art.pieces.iter().map(|&(svg, r)| (parse(svg), r)).collect(),
+            broom: parse(art.broom),
+            broom_art: art.broom_art,
+            broom_pivot: art.broom_pivot,
             mouse: parse(MOUSE),
+            caught: parse(CAUGHT),
+            caught_raster: None,
             mouse_raster: None,
             peeking: [None; HOLE_MICE],
             peeked: None,
@@ -196,8 +269,8 @@ impl CheeseRoom {
         let key = view.key();
         if !matches!(&self.brooms, Some((k, _)) if *k == key) {
             // Room around the page for the sway.
-            let margin = BROOM_ART[3] * 0.15;
-            let rect = BROOM_ART;
+            let margin = self.broom_art[3] * 0.15;
+            let rect = self.broom_art;
             let w = ((rect[2] + 2.0 * margin) * view.scale).ceil() as u32;
             let h = ((rect[3] + 2.0 * margin) * view.scale).ceil() as u32;
             let mut all = Vec::new();
@@ -213,8 +286,8 @@ impl CheeseRoom {
                 };
                 let page = [margin, margin, rect[2], rect[3]];
                 let pivot = (
-                    local.x(margin + BROOM_PIVOT.0 * rect[2]),
-                    local.y(margin + BROOM_PIVOT.1 * rect[3]),
+                    local.x(margin + self.broom_pivot.0 * rect[2]),
+                    local.y(margin + self.broom_pivot.1 * rect[3]),
                 );
                 render(
                     &self.broom,
@@ -233,6 +306,30 @@ impl CheeseRoom {
             self.brooms = Some((key, all));
         }
         self.brooms.as_ref().map(|(_, b)| b)
+    }
+
+    /// Draw the mice the cat caught (`caught`, where the original shows
+    /// each) into `out`, the canvas of `view`.
+    pub(super) fn draw_caught(&mut self, out: &mut [u8], view: &View, caught: &[Rect]) {
+        if caught.is_empty() {
+            return;
+        }
+        let key = view.key();
+        if !matches!(&self.caught_raster, Some((k, _)) if *k == key) {
+            let scale = CAUGHT_WIDTH / self.caught.size().width() * view.scale;
+            let Some(p) = super::rasterise(&self.caught, scale, false) else {
+                return;
+            };
+            self.caught_raster = Some((key, p));
+        }
+        let Some((_, p)) = &self.caught_raster else {
+            return;
+        };
+        for at in caught {
+            let x = view.x(at.x as f32 + at.w as f32 / 2.0) - p.width() as f32 / 2.0;
+            let y = view.y(at.y as f32 + at.h as f32 / 2.0) - p.height() as f32 / 2.0;
+            super::blend(out, view.width, p, x.round() as i32, y.round() as i32);
+        }
     }
 
     /// Whether a mouse is still coming out of its hole or sinking back in.
@@ -377,9 +474,10 @@ impl CheeseRoom {
             }
         }
 
-        // The original's pictures of the cat diving: the modern look draws
-        // its own.
-        for hole in dive.iter().flat_map(|d| [d.from, d.to]) {
+        // The original's pictures of the cat diving, and of the mice it
+        // caught: the modern look draws its own.
+        let caught = frame.caught.iter().copied();
+        for hole in dive.iter().flat_map(|d| [d.from, d.to]).chain(caught) {
             for y in hole.y as usize..((hole.y + hole.h) as usize).min(HEIGHT) {
                 for x in hole.x as usize..((hole.x + hole.w) as usize).min(WIDTH) {
                     self.mask[y * WIDTH + x] = false;
@@ -445,7 +543,9 @@ mod tests {
 
     #[test]
     fn the_art_parses() {
-        let room = CheeseRoom::new();
+        let room = CheeseRoom::new(&CHEESE);
         assert_eq!(room.pieces.len(), PIECES.len());
+        let room = CheeseRoom::new(&DOGS);
+        assert_eq!(room.pieces.len(), DOGS.pieces.len());
     }
 }

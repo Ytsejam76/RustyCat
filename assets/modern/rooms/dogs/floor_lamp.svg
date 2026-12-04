@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     viewBox="0 0 130 285" width="130" height="285" version="1.1">
+  <defs>
+    <linearGradient id="lampShadeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f5b041"/>
+      <stop offset="45%" stop-color="#e59429"/>
+      <stop offset="100%" stop-color="#b86b14"/>
+    </linearGradient>
+    <linearGradient id="lampPoleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e5dfd5"/>
+      <stop offset="50%" stop-color="#bdb4a6"/>
+      <stop offset="100%" stop-color="#877e72"/>
+    </linearGradient>
+    <clipPath id="shadeClip">
+      <polygon points="24,16 106,16 114,80 16,80"/>
+    </clipPath>
+  </defs>
+
+  <g id="layer_floor_lamp" inkscape:groupmode="layer" inkscape:label="Floor_Lamp" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Floor Contact Shadow -->
+    <ellipse cx="65" cy="272" rx="44" ry="8" fill="#181318" opacity="0.38"/>
+
+    <!-- Circular Tiered Base -->
+    <ellipse cx="65" cy="268" rx="38" ry="8.5" fill="url(#lampPoleGrad)" stroke="#181318" stroke-width="3.5"/>
+    <ellipse cx="65" cy="264" rx="26" ry="5.5" fill="#d6cfc4" stroke="#181318" stroke-width="2.5"/>
+
+    <!-- Slender Vertical Stand Pole -->
+    <rect x="61" y="80" width="8" height="184" fill="url(#lampPoleGrad)" stroke="#181318" stroke-width="3.5"/>
+    <line x1="63.5" y1="82" x2="63.5" y2="262" stroke="#f7f3eb" stroke-width="1.8"/>
+
+    <!-- Hanging Pull Chain & Finial Bead on Right -->
+    <line x1="89" y1="80" x2="89" y2="112" stroke="#181318" stroke-width="2.5" stroke-dasharray="2 3"/>
+    <circle cx="89" cy="115" r="4.5" fill="#d6cfc4" stroke="#181318" stroke-width="2.5"/>
+
+    <!-- Tapered Lampshade -->
+    <polygon points="24,16 106,16 114,80 16,80" fill="url(#lampShadeGrad)" stroke="#181318" stroke-width="3.5"/>
+
+    <!-- Criss-Cross Diamond Lattice Pattern inside Shade -->
+    <g clip-path="url(#shadeClip)" stroke="#181318" stroke-width="2.3" fill="none">
+      <!-- Diagonal \ lines -->
+      <line x1="8" y1="36" x2="46" y2="82"/>
+      <line x1="18" y1="14" x2="74" y2="82"/>
+      <line x1="46" y1="14" x2="102" y2="82"/>
+      <line x1="74" y1="14" x2="122" y2="72"/>
+      <line x1="100" y1="14" x2="124" y2="42"/>
+      <!-- Diagonal / lines -->
+      <line x1="34" y1="14" x2="12" y2="42"/>
+      <line x1="62" y1="14" x2="14" y2="72"/>
+      <line x1="90" y1="14" x2="34" y2="82"/>
+      <line x1="112" y1="20" x2="62" y2="82"/>
+      <line x1="120" y1="44" x2="90" y2="82"/>
+    </g>
+
+    <!-- Re-stroke Outer Lampshade Border for Crisp Ink Line -->
+    <polygon points="24,16 106,16 114,80 16,80" fill="none" stroke="#181318" stroke-width="3.5"/>
+    <!-- Top & Bottom Rim Trim -->
+    <line x1="25" y1="19" x2="105" y2="19" stroke="#ffd685" stroke-width="2"/>
+    <line x1="18" y1="77" x2="112" y2="77" stroke="#8f4f0a" stroke-width="2"/>
+  </g>
+</svg>
