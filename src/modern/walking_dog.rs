@@ -31,15 +31,23 @@ const RUN: [&str; 16] = frames!(
 );
 
 /// The brawl, its frames in the order they tumble by, facing right.
-const BRAWL: [&str; 8] = [
-    include_str!("../../assets/modern/dog/brawl/brawl_1.svg"),
-    include_str!("../../assets/modern/dog/brawl/brawl_2.svg"),
-    include_str!("../../assets/modern/dog/brawl/brawl_3.svg"),
-    include_str!("../../assets/modern/dog/brawl/brawl_4.svg"),
-    include_str!("../../assets/modern/dog/brawl/brawl_5.svg"),
-    include_str!("../../assets/modern/dog/brawl/brawl_6.svg"),
-    include_str!("../../assets/modern/dog/brawl/brawl_7.svg"),
-    include_str!("../../assets/modern/dog/brawl/brawl_8.svg"),
+const BRAWL: [&str; 16] = [
+    include_str!("../../assets/modern/dog/brawl/brawl_01.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_02.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_03.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_04.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_05.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_06.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_07.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_08.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_09.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_10.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_11.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_12.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_13.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_14.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_15.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_16.svg"),
 ];
 /// Brawl frames a second.
 const BRAWL_RATE: f32 = 9.0;
