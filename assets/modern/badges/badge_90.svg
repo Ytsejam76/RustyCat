@@ -1,150 +1,126 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<svg
-   viewBox="55.0 65.0 260 190"
-   width="260"
-   height="190"
-   version="1.1"
-   id="svg8"
-   xmlns="http://www.w3.org/2000/svg"
-   xmlns:svg="http://www.w3.org/2000/svg">
-  <defs
-     id="defs8">
-    <!-- Soft cyan-tinted sky backdrop -->
-    <linearGradient
-       id="bgGrad"
-       x1="0%"
-       y1="0%"
-       x2="100%"
-       y2="100%">
-      <stop
-         offset="0%"
-         stop-color="#F0F9FF"
-         id="stop1" />
-      <stop
-         offset="100%"
-         stop-color="#E0F2FE"
-         id="stop2" />
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="210" height="140" viewBox="0 0 210 140"><defs>
+    <linearGradient id="tier90Grad" x1="0%" y1="0%" x2="10%" y2="100%">
+      <stop offset="0%" stop-color="#ff66dc"/>
+      <stop offset="50%" stop-color="#f024be"/>
+      <stop offset="100%" stop-color="#c21096"/>
     </linearGradient>
-    <!-- 90: Vivid, High-Saturation Magenta -->
-    <linearGradient
-       id="cloudGrad90"
-       x1="0%"
-       y1="0%"
-       x2="0%"
-       y2="100%">
-      <stop
-         offset="0%"
-         stop-color="#FF2A85"
-         id="stop3" />
-      <stop
-         offset="100%"
-         stop-color="#D90467"
-         id="stop4" />
+
+    <linearGradient id="tier70Grad" x1="0%" y1="0%" x2="10%" y2="100%">
+      <stop offset="0%" stop-color="#f28ad6"/>
+      <stop offset="50%" stop-color="#d45bb3"/>
+      <stop offset="100%" stop-color="#a83d8b"/>
     </linearGradient>
-    <filter
-       id="shadow90"
-       x="-0.047400864"
-       y="-0.064688632"
-       width="1.0948017"
-       height="1.1293773">
-      <feDropShadow
-         dx="0"
-         dy="14"
-         stdDeviation="12"
-         flood-color="#D90467"
-         flood-opacity="0.35" />
-    </filter>
-    <!-- 70: Medium Rose-Magenta -->
-    <linearGradient
-       id="cloudGrad70"
-       x1="0%"
-       y1="0%"
-       x2="0%"
-       y2="100%">
-      <stop
-         offset="0%"
-         stop-color="#EC6A9E"
-         id="stop5" />
-      <stop
-         offset="100%"
-         stop-color="#C9467C"
-         id="stop6" />
+
+    <linearGradient id="tier50Grad" x1="0%" y1="0%" x2="10%" y2="100%">
+      <stop offset="0%" stop-color="#cfa3c3"/>
+      <stop offset="50%" stop-color="#b07ca2"/>
+      <stop offset="100%" stop-color="#8a5b7d"/>
     </linearGradient>
-    <filter
-       id="shadow70"
-       x="-20%"
-       y="-20%"
-       width="140%"
-       height="150%">
-      <feDropShadow
-         dx="0"
-         dy="10"
-         stdDeviation="10"
-         flood-color="#C9467C"
-         flood-opacity="0.24" />
-    </filter>
-    <!-- 50: Muted, Desaturated Dusty Mauve-Pink -->
-    <linearGradient
-       id="cloudGrad50"
-       x1="0%"
-       y1="0%"
-       x2="0%"
-       y2="100%">
-      <stop
-         offset="0%"
-         stop-color="#CCA0B3"
-         id="stop7" />
-      <stop
-         offset="100%"
-         stop-color="#AD7E93"
-         id="stop8" />
-    </linearGradient>
-    <filter
-       id="shadow50"
-       x="-20%"
-       y="-20%"
-       width="140%"
-       height="150%">
-      <feDropShadow
-         dx="0"
-         dy="6"
-         stdDeviation="7"
-         flood-color="#8F6376"
-         flood-opacity="0.16" />
-    </filter>
-    <!-- Crisp smooth cloud silhouette centered around (0, 0) -->
-    <path
-       id="cloudShape"
-       d="       M -68,38       C -88,38 -102,24 -102,6       C -102,-10 -90,-23 -74,-26       C -70,-48 -50,-64 -26,-64       C -11,-64 3,-57 12,-46       C 20,-52 30,-56 41,-56       C 65,-56 84,-38 86,-14       C 97,-9 104,2 104,15       C 104,29 92,38 76,38       Z     " />
-    <style
-       id="style8">
-      .badge-num {
-        font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;
-        font-weight: 900;
-        font-size: 62px;
-        text-anchor: middle;
-        dominant-baseline: central;
-        letter-spacing: -1.5px;
-      }
-    </style>
+
+    <symbol id="tag_digit_0" viewBox="0 0 96 120">
+      <!-- Outer dark comic ink stroke -->
+      <path d="M 56,14 C 78,14 88,36 82,66 C 76,96 58,108 36,108 C 16,108 8,88 14,58 C 20,28 36,14 56,14 Z M 52,35 C 40,35 32,46 29,61 C 26,76 31,87 42,87 C 54,87 62,76 65,61 C 68,46 63,35 52,35 Z" fill-rule="evenodd" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <!-- Main flat fill (inherits fill from <use>) -->
+      <path d="M 56,14 C 78,14 88,36 82,66 C 76,96 58,108 36,108 C 16,108 8,88 14,58 C 20,28 36,14 56,14 Z M 52,35 C 40,35 32,46 29,61 C 26,76 31,87 42,87 C 54,87 62,76 65,61 C 68,46 63,35 52,35 Z" fill-rule="evenodd"/>
+      <!-- Crisp flat top marker sheen -->
+      <path d="M 27,32 C 35,21 48,17 61,19" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="tag_digit_1" viewBox="0 0 84 120">
+      <path d="M 18,36 L 48,14 L 62,16 L 46,92 L 66,90 L 63,106 L 16,108 L 19,93 L 31,92 L 42,36 L 24,48 Z" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 18,36 L 48,14 L 62,16 L 46,92 L 66,90 L 63,106 L 16,108 L 19,93 L 31,92 L 42,36 L 24,48 Z"/>
+      <path d="M 25,35 L 48,19 L 55,20" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="tag_digit_2" viewBox="0 0 98 120">
+      <path d="M 20,36 C 24,18 42,12 62,14 C 80,16 88,28 84,44 C 80,60 60,72 38,88 L 84,86 L 80,105 L 12,108 L 15,92 C 38,74 62,58 66,43 C 68,35 62,30 52,30 C 42,30 35,35 33,43 Z" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 20,36 C 24,18 42,12 62,14 C 80,16 88,28 84,44 C 80,60 60,72 38,88 L 84,86 L 80,105 L 12,108 L 15,92 C 38,74 62,58 66,43 C 68,35 62,30 52,30 C 42,30 35,35 33,43 Z"/>
+      <path d="M 28,26 C 38,18 54,17 68,20" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="tag_digit_3" viewBox="0 0 96 120">
+      <path d="M 22,22 L 78,14 L 82,28 L 54,50 C 74,52 84,64 80,82 C 76,100 56,108 32,106 C 20,105 12,100 10,94 L 22,82 C 26,88 34,90 44,90 C 56,90 63,84 64,76 C 65,68 58,63 42,64 L 34,64 L 37,50 L 58,32 L 20,36 Z" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 22,22 L 78,14 L 82,28 L 54,50 C 74,52 84,64 80,82 C 76,100 56,108 32,106 C 20,105 12,100 10,94 L 22,82 C 26,88 34,90 44,90 C 56,90 63,84 64,76 C 65,68 58,63 42,64 L 34,64 L 37,50 L 58,32 L 20,36 Z"/>
+      <path d="M 26,24 L 68,18" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="tag_digit_4" viewBox="0 0 100 120">
+      <path d="M 58,14 L 74,14 L 64,66 L 86,65 L 83,82 L 61,83 L 56,107 L 39,107 L 44,83 L 10,85 L 13,68 L 58,14 Z M 48,67 L 54,37 L 29,68 Z" fill-rule="evenodd" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 58,14 L 74,14 L 64,66 L 86,65 L 83,82 L 61,83 L 56,107 L 39,107 L 44,83 L 10,85 L 13,68 L 58,14 Z M 48,67 L 54,37 L 29,68 Z" fill-rule="evenodd"/>
+      <path d="M 20,66 L 56,22" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="tag_digit_5" viewBox="0 0 96 120">
+      <path d="M 26,15 L 80,14 L 77,31 L 39,31 L 35,48 C 42,46 50,45 58,47 C 76,51 85,64 81,82 C 77,100 58,108 34,106 C 21,105 13,100 10,93 L 23,81 C 27,87 35,90 45,90 C 56,90 64,84 65,75 C 66,66 59,61 46,61 C 38,61 31,63 26,66 L 16,61 Z" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 26,15 L 80,14 L 77,31 L 39,31 L 35,48 C 42,46 50,45 58,47 C 76,51 85,64 81,82 C 77,100 58,108 34,106 C 21,105 13,100 10,93 L 23,81 C 27,87 35,90 45,90 C 56,90 64,84 65,75 C 66,66 59,61 46,61 C 38,61 31,63 26,66 L 16,61 Z"/>
+      <path d="M 30,19 L 72,18" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="tag_digit_6" viewBox="0 0 96 120">
+      <path d="M 68,14 L 74,29 C 54,33 40,42 34,54 C 41,50 49,49 58,50 C 76,53 85,66 81,83 C 77,100 60,108 39,107 C 19,106 10,90 15,64 C 21,34 41,18 68,14 Z M 48,66 C 38,66 31,72 30,80 C 29,88 35,93 45,93 C 55,93 63,87 64,79 C 65,71 58,66 48,66 Z" fill-rule="evenodd" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 68,14 L 74,29 C 54,33 40,42 34,54 C 41,50 49,49 58,50 C 76,53 85,66 81,83 C 77,100 60,108 39,107 C 19,106 10,90 15,64 C 21,34 41,18 68,14 Z M 48,66 C 38,66 31,72 30,80 C 29,88 35,93 45,93 C 55,93 63,87 64,79 C 65,71 58,66 48,66 Z" fill-rule="evenodd"/>
+      <path d="M 26,44 C 35,28 49,21 65,19" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="tag_digit_7" viewBox="0 0 96 120">
+      <path d="M 16,16 L 84,14 L 81,30 L 45,107 L 26,107 L 59,32 L 13,34 Z" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 16,16 L 84,14 L 81,30 L 45,107 L 26,107 L 59,32 L 13,34 Z"/>
+      <!-- Street-tag horizontal crossbar tick -->
+      <path d="M 34,60 L 66,58 L 63,70 L 31,72 Z" stroke="#161318" stroke-width="9" stroke-linejoin="round"/>
+      <path d="M 34,60 L 66,58 L 63,70 L 31,72 Z"/>
+      <path d="M 20,20 L 75,18" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="tag_digit_8" viewBox="0 0 96 120">
+      <path d="M 54,13 C 73,13 82,24 79,39 C 77,48 70,54 62,58 C 75,62 82,73 79,87 C 75,102 58,108 38,108 C 18,108 9,97 13,82 C 16,70 24,63 34,59 C 24,54 19,45 22,34 C 25,20 38,13 54,13 Z M 51,28 C 43,28 38,32 37,39 C 36,46 41,50 49,50 C 57,50 62,46 63,39 C 64,32 59,28 51,28 Z M 46,67 C 37,67 31,72 30,80 C 29,88 34,93 43,93 C 52,93 59,88 60,80 C 61,72 55,67 46,67 Z" fill-rule="evenodd" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 54,13 C 73,13 82,24 79,39 C 77,48 70,54 62,58 C 75,62 82,73 79,87 C 75,102 58,108 38,108 C 18,108 9,97 13,82 C 16,70 24,63 34,59 C 24,54 19,45 22,34 C 25,20 38,13 54,13 Z M 51,28 C 43,28 38,32 37,39 C 36,46 41,50 49,50 C 57,50 62,46 63,39 C 64,32 59,28 51,28 Z M 46,67 C 37,67 31,72 30,80 C 29,88 34,93 43,93 C 52,93 59,88 60,80 C 61,72 55,67 46,67 Z" fill-rule="evenodd"/>
+      <path d="M 31,26 C 38,19 49,17 60,18" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="tag_digit_9" viewBox="0 0 96 120">
+      <path d="M 55,13 C 75,14 85,30 80,56 C 74,86 54,102 27,107 L 21,92 C 41,88 55,79 61,67 C 54,71 46,72 37,71 C 19,68 10,55 14,38 C 18,21 35,12 55,13 Z M 48,28 C 38,28 31,34 30,42 C 29,50 35,55 45,55 C 55,55 62,49 63,41 C 64,33 58,28 48,28 Z" fill-rule="evenodd" stroke="#161318" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 55,13 C 75,14 85,30 80,56 C 74,86 54,102 27,107 L 21,92 C 41,88 55,79 61,67 C 54,71 46,72 37,71 C 19,68 10,55 14,38 C 18,21 35,12 55,13 Z M 48,28 C 38,28 31,34 30,42 C 29,50 35,55 45,55 C 55,55 62,49 63,41 C 64,33 58,28 48,28 Z" fill-rule="evenodd"/>
+      <path d="M 26,28 C 35,19 48,17 61,19" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.75"/>
+    </symbol>
+
+    <symbol id="score_tag_90" viewBox="0 0 210 140">
+      <!-- Subtle flat dark ink backplate aura -->
+      <path d="M 22,38 C 28,16 56,10 88,16 C 118,10 158,14 176,34 C 194,54 188,92 164,108 C 138,124 86,126 52,116 C 22,108 14,66 22,38 Z" fill="#161318" opacity="0.28"/>
+      <g transform="translate(18, 12) rotate(-5 48 60)">
+        <use href="#tag_digit_9" width="96" height="120" fill="url(#tier90Grad)"/>
+      </g>
+      <g transform="translate(96, 16) rotate(4 48 60)">
+        <use href="#tag_digit_0" width="96" height="120" fill="url(#tier90Grad)"/>
+      </g>
+      <!-- Flat marker swoosh underline -->
+      <path d="M 28,124 Q 104,114 180,122" fill="none" stroke="#161318" stroke-width="8" stroke-linecap="round"/>
+      <path d="M 28,124 Q 104,114 180,122" fill="none" stroke="#ff66dc" stroke-width="3.5" stroke-linecap="round"/>
+    </symbol>
+
+    <symbol id="score_tag_70" viewBox="0 0 210 140">
+      <path d="M 22,38 C 28,16 56,10 88,16 C 118,10 158,14 176,34 C 194,54 188,92 164,108 C 138,124 86,126 52,116 C 22,108 14,66 22,38 Z" fill="#161318" opacity="0.22"/>
+      <g transform="translate(18, 12) rotate(-4 48 60)">
+        <use href="#tag_digit_7" width="96" height="120" fill="url(#tier70Grad)"/>
+      </g>
+      <g transform="translate(96, 16) rotate(3 48 60)">
+        <use href="#tag_digit_0" width="96" height="120" fill="url(#tier70Grad)"/>
+      </g>
+      <path d="M 34,124 Q 104,116 174,122" fill="none" stroke="#161318" stroke-width="7.5" stroke-linecap="round"/>
+      <path d="M 34,124 Q 104,116 174,122" fill="none" stroke="#f28ad6" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+
+    <symbol id="score_tag_50" viewBox="0 0 210 140">
+      <path d="M 22,38 C 28,16 56,10 88,16 C 118,10 158,14 176,34 C 194,54 188,92 164,108 C 138,124 86,126 52,116 C 22,108 14,66 22,38 Z" fill="#161318" opacity="0.18"/>
+      <g transform="translate(18, 12) rotate(-3 48 60)">
+        <use href="#tag_digit_5" width="96" height="120" fill="url(#tier50Grad)"/>
+      </g>
+      <g transform="translate(96, 16) rotate(3 48 60)">
+        <use href="#tag_digit_0" width="96" height="120" fill="url(#tier50Grad)"/>
+      </g>
+      <path d="M 40,124 Q 104,118 168,122" fill="none" stroke="#161318" stroke-width="7" stroke-linecap="round"/>
+      <path d="M 40,124 Q 104,118 168,122" fill="none" stroke="#cfa3c3" stroke-width="2.8" stroke-linecap="round"/>
+    </symbol>
   </defs>
-  <g
-     transform="translate(185, 165)"
-     filter="url(#shadow90)"
-     id="g8">
-    <use
-       href="#cloudShape"
-       fill="url(#cloudGrad90)"
-       stroke="#FFFFFF"
-       stroke-width="4"
-       stroke-linejoin="round"
-       id="use8" />
-    <!-- Dark magenta outer stroke for crisp contrast, white fill -->
-    <path
-       d="m -31.365985,5.968 c 0.186,6.758 5.89,11.718 13.454,11.718 5.642,0 9.9200001,-2.356 12.5240001,-6.82 2.294,-3.906 3.658,-10.54000005 3.658,-17.608 0,-6.448 -0.992,-11.408 -3.038,-14.756 -2.79,-4.712 -7.1300001,-7.192 -12.4000001,-7.192 -8.804,0 -14.818,6.324 -14.818,15.5 0,9.052 5.332,15.252 13.144,15.252 2.232,0 4.34,-0.62 5.704,-1.61200005 0.806,-0.558 1.302,-1.116 2.728,-2.72799995 0,8.494 -2.356,12.524 -7.254,12.524 -3.1,0 -5.146,-1.674 -5.332,-4.278 z m 13.95,-27.59 c 4.216,0 6.82,3.224 6.82,8.432 0,4.836 -2.666,8.06 -6.696,8.06 -3.968,0 -6.448,-3.1 -6.448,-8.184 0,-5.084 2.418,-8.308 6.324,-8.308 z M 16.176,-28.69 c -4.712,0 -8.742,1.984 -11.408,5.642 -2.542,3.41 -3.72,8.99 -3.72,17.546 0,7.812 0.992,13.268 3.1,16.616 2.604,4.216 6.882,6.51 12.028,6.51 4.774,0 8.68,-1.922 11.408,-5.58 2.48,-3.41 3.72,-9.052 3.72,-17.298 0,-8.06 -0.992,-13.516 -3.1,-16.926 -2.604,-4.216 -6.882,-6.51 -12.028,-6.51 z m 0,7.006 c 2.232,0 4.03,1.24 5.084,3.534 0.868,1.86 1.364,6.634 1.364,12.71 0,4.95999995 -0.434,9.796 -1.116,11.594 -0.992,2.604 -2.852,4.03 -5.332,4.03 -2.294,0 -4.03,-1.178 -5.084,-3.41 -0.868,-1.86 -1.364,-6.44800005 -1.364,-12.338 0,-5.208 0.434,-10.168 1.116,-11.966 0.93,-2.666 2.852,-4.154 5.332,-4.154 z"
-       id="text8"
-       class="badge-num"
-       style="font-weight:900;font-size:62px;font-family:'-apple-system', BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;letter-spacing:-1.5px;dominant-baseline:central;text-anchor:middle;fill:#ffffff;stroke:#9d0249;stroke-width:6;paint-order:stroke fill;filter:url(#shadow90)"
-       aria-label="90" />
-  </g>
-</svg>
+
+  <use href="#score_tag_90" width="210" height="140"/></svg>

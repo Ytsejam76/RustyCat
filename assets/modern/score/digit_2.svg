@@ -1,0 +1,183 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="120" viewBox="0 0 96 120"><defs>
+    <linearGradient id="grad_90" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ff4dd2"/>
+      <stop offset="55%" stop-color="#f024be"/>
+      <stop offset="100%" stop-color="#c41298"/>
+    </linearGradient>
+
+    <linearGradient id="grad_70" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e37bc6"/>
+      <stop offset="55%" stop-color="#d45bb3"/>
+      <stop offset="100%" stop-color="#ad3e8e"/>
+    </linearGradient>
+
+    <linearGradient id="grad_50" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c498b8"/>
+      <stop offset="55%" stop-color="#b07ca2"/>
+      <stop offset="100%" stop-color="#8c5c7f"/>
+    </linearGradient>
+
+    <symbol id="tag_digit_0" viewBox="0 0 96 120">
+      <!-- Outer chipped silhouette (uses inherited fill) -->
+      <path d="M 52,14                C 74,13 86,28 84,54                L 82,62 L 84,65                C 81,92 67,108 44,108                C 21,108 11,93 13,66                L 15,59 L 13,55                C 16,28 29,15 52,14 Z                M 49,33                C 38,33 32,44 31,61                C 30,78 35,89 46,89                C 57,89 64,78 65,61                C 66,44 61,33 49,33 Z" fill-rule="evenodd" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <!-- Subtle top marker highlight -->
+      <path d="M 32,23 C 42,18 58,18 68,23" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips & dry-brush scratches -->
+      <path d="M 79,41 L 84,43 L 80,46 Z" fill="#161318"/>
+      <path d="M 15,74 L 20,76 L 14,79 Z" fill="#161318"/>
+      <path d="M 54,104 L 56,108 L 51,108 Z" fill="#161318"/>
+      <path d="M 24,38 L 28,41 M 72,78 L 68,82" stroke="#161318" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+      <!-- Stray paint flecks -->
+      <circle cx="88" cy="24" r="1.8" fill="inherit"/>
+      <circle cx="9" cy="92" r="1.5" fill="inherit"/>
+    </symbol>
+
+    <symbol id="tag_digit_1" viewBox="0 0 96 120">
+      <path d="M 27,36                L 47,16                L 66,15                L 64,25 L 66,28                L 57,91                L 72,91                L 69,107                L 24,107                L 27,91                L 39,91                L 46,41                L 33,48                L 29,43 Z" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 48,21 L 61,20" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips -->
+      <path d="M 61,56 L 56,58 L 60,61 Z" fill="#161318"/>
+      <path d="M 41,72 L 45,74 L 40,76 Z" fill="#161318"/>
+      <path d="M 44,103 L 46,107 L 41,107 Z" fill="#161318"/>
+      <path d="M 53,34 L 58,37" stroke="#161318" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+      <circle cx="74" cy="20" r="1.6" fill="inherit"/>
+      <circle cx="21" cy="99" r="1.7" fill="inherit"/>
+    </symbol>
+
+    <symbol id="tag_digit_2" viewBox="0 0 96 120">
+      <path d="M 22,35                C 27,19 42,13 61,14                C 78,15 86,27 83,43                C 80,58 66,68 48,81                L 40,88                L 80,87                L 77,107                L 15,107                L 18,90                C 36,75 56,61 61,45                C 63,37 59,32 51,32                C 43,32 38,37 36,44                L 20,40 Z" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 35,21 C 46,17 62,18 71,23" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips -->
+      <path d="M 79,51 L 73,53 L 77,56 Z" fill="#161318"/>
+      <path d="M 31,79 L 36,81 L 30,84 Z" fill="#161318"/>
+      <path d="M 55,103 L 58,107 L 52,107 Z" fill="#161318"/>
+      <path d="M 65,33 L 70,36 M 24,95 L 31,94" stroke="#161318" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+      <circle cx="86" cy="31" r="1.6" fill="inherit"/>
+      <circle cx="12" cy="100" r="1.8" fill="inherit"/>
+    </symbol>
+
+    <symbol id="tag_digit_3" viewBox="0 0 96 120">
+      <path d="M 24,29                C 31,17 45,13 62,14                C 78,15 86,25 83,39                C 81,48 74,54 66,58                C 76,62 82,71 80,84                C 77,100 62,108 42,108                C 26,108 16,101 14,90                L 30,84                C 32,89 37,91 44,91                C 53,91 59,86 60,79                C 61,71 55,67 45,67                L 39,67                L 41,51                L 47,51                C 56,51 62,47 63,40                C 64,34 59,31 51,31                C 44,31 39,34 37,39                L 22,34 Z" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 36,20 C 48,17 62,18 71,22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips -->
+      <path d="M 79,72 L 73,74 L 78,77 Z" fill="#161318"/>
+      <path d="M 34,104 L 37,108 L 31,108 Z" fill="#161318"/>
+      <path d="M 67,29 L 72,32 M 23,93 L 28,96" stroke="#161318" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+      <circle cx="87" cy="46" r="1.5" fill="inherit"/>
+      <circle cx="11" cy="84" r="1.7" fill="inherit"/>
+    </symbol>
+
+    <symbol id="tag_digit_4" viewBox="0 0 96 120">
+      <path d="M 55,15                L 74,15                L 68,65                L 83,65                L 80,82                L 65,82                L 62,107                L 43,107                L 46,82                L 14,82                L 16,66                L 51,18 Z                M 52,39                L 33,65                L 49,65 Z" fill-rule="evenodd" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 56,20 L 69,20" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips -->
+      <path d="M 71,41 L 66,43 L 70,46 Z" fill="#161318"/>
+      <path d="M 27,78 L 29,82 L 24,82 Z" fill="#161318"/>
+      <path d="M 52,103 L 54,107 L 49,107 Z" fill="#161318"/>
+      <path d="M 60,91 L 55,94" stroke="#161318" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+      <circle cx="86" cy="59" r="1.6" fill="inherit"/>
+      <circle cx="11" cy="73" r="1.6" fill="inherit"/>
+    </symbol>
+
+    <symbol id="tag_digit_5" viewBox="0 0 96 120">
+      <path d="M 27,15                L 81,15                L 78,33                L 41,33                L 38,50                C 44,47 50,46 57,46                C 74,47 84,59 81,78                C 78,97 63,108 42,108                C 25,108 15,100 14,88                L 31,83                C 33,89 38,91 45,91                C 55,91 61,85 62,76                C 63,67 57,62 47,62                C 40,62 35,64 31,68                L 18,64 Z" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 33,20 L 73,20" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips -->
+      <path d="M 55,15 L 57,19 L 52,19 Z" fill="#161318"/>
+      <path d="M 79,68 L 73,70 L 78,73 Z" fill="#161318"/>
+      <path d="M 33,103 L 36,108 L 30,108 Z" fill="#161318"/>
+      <path d="M 24,41 L 29,43" stroke="#161318" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+      <circle cx="85" cy="24" r="1.6" fill="inherit"/>
+      <circle cx="11" cy="95" r="1.7" fill="inherit"/>
+    </symbol>
+
+    <symbol id="tag_digit_6" viewBox="0 0 96 120">
+      <path d="M 73,25                C 66,17 56,14 45,15                C 25,17 15,35 13,63                C 11,91 23,108 46,108                C 68,108 81,94 82,75                C 83,57 71,46 53,46                C 44,46 37,49 32,54                C 34,39 40,32 50,32                C 56,32 60,34 62,38                L 76,30 Z                M 48,63                C 38,63 32,69 32,77                C 32,85 38,91 47,91                C 56,91 62,85 62,77                C 62,69 56,63 48,63 Z" fill-rule="evenodd" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 33,23 C 42,18 54,18 63,21" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips -->
+      <path d="M 15,52 L 20,54 L 14,57 Z" fill="#161318"/>
+      <path d="M 78,84 L 73,86 L 77,89 Z" fill="#161318"/>
+      <path d="M 44,104 L 46,108 L 41,108 Z" fill="#161318"/>
+      <path d="M 24,35 L 29,38" stroke="#161318" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+      <circle cx="80" cy="21" r="1.5" fill="inherit"/>
+      <circle cx="11" cy="89" r="1.7" fill="inherit"/>
+    </symbol>
+
+    <symbol id="tag_digit_7" viewBox="0 0 96 120">
+      <path d="M 18,15                L 83,15                L 81,32                C 65,54 53,79 48,107                L 27,107                C 32,80 43,56 58,34                L 23,34                L 21,42                L 14,40 Z" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 24,20 L 75,20" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips & dry-brush scratches -->
+      <path d="M 47,15 L 49,19 L 44,19 Z" fill="#161318"/>
+      <path d="M 65,55 L 60,57 L 63,60 Z" fill="#161318"/>
+      <path d="M 35,81 L 40,83 L 34,86 Z" fill="#161318"/>
+      <path d="M 52,70 L 47,74 M 36,103 L 38,107 L 33,107 Z" stroke="#161318" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+      <circle cx="87" cy="22" r="1.7" fill="inherit"/>
+      <circle cx="22" cy="101" r="1.6" fill="inherit"/>
+    </symbol>
+
+    <symbol id="tag_digit_8" viewBox="0 0 96 120">
+      <path d="M 51,14                C 69,14 80,23 79,37                C 78,46 72,53 64,57                C 74,62 80,71 78,84                C 76,99 62,108 43,108                C 23,108 13,98 15,82                C 16,70 23,62 33,57                C 25,52 21,45 22,36                C 24,22 35,14 51,14 Z                M 50,30                C 43,30 39,34 39,40                C 39,46 43,50 50,50                C 57,50 61,46 61,40                C 61,34 57,30 50,30 Z                M 47,66                C 39,66 34,71 34,79                C 34,87 39,92 47,92                C 55,92 60,87 60,79                C 60,71 55,66 47,66 Z" fill-rule="evenodd" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 38,20 C 46,17 56,17 64,20" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips -->
+      <path d="M 76,73 L 71,75 L 75,78 Z" fill="#161318"/>
+      <path d="M 17,75 L 22,77 L 16,80 Z" fill="#161318"/>
+      <path d="M 45,104 L 47,108 L 42,108 Z" fill="#161318"/>
+      <path d="M 69,28 L 73,31" stroke="#161318" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+      <circle cx="83" cy="49" r="1.5" fill="inherit"/>
+      <circle cx="11" cy="95" r="1.7" fill="inherit"/>
+    </symbol>
+
+    <symbol id="tag_digit_9" viewBox="0 0 96 120">
+      <path d="M 23,95                C 30,103 40,106 51,105                C 71,103 81,85 83,57                C 85,29 73,14 50,14                C 28,14 15,28 14,47                C 13,65 25,76 43,76                C 52,76 59,73 64,68                C 62,82 56,89 46,89                C 40,89 36,87 34,83                L 20,90 Z                M 48,30                C 39,30 33,36 33,45                C 33,54 39,60 48,60                C 57,60 63,54 63,45                C 63,36 57,30 48,30 Z" fill-rule="evenodd" stroke="#161318" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M 33,21 C 43,17 57,17 67,22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+      <!-- Weathered distress chips -->
+      <path d="M 80,44 L 75,46 L 79,49 Z" fill="#161318"/>
+      <path d="M 16,38 L 21,40 L 15,43 Z" fill="#161318"/>
+      <path d="M 65,91 L 60,89 L 63,94 Z" fill="#161318"/>
+      <path d="M 46,14 L 48,18 L 43,18 Z" fill="#161318"/>
+      <circle cx="86" cy="72" r="1.6" fill="inherit"/>
+      <circle cx="13" cy="24" r="1.5" fill="inherit"/>
+    </symbol>
+
+    <symbol id="score_tag_90" viewBox="0 0 210 145">
+      <!-- Subtle distressed dark backplate aura -->
+      <path d="M 18,32 C 42,14 156,12 188,28 C 202,48 198,108 182,124 C 148,136 48,138 22,122 C 8,104 10,50 18,32 Z" fill="#161318" opacity="0.32"/>
+      <!-- Weathered chisel swoosh underline -->
+      <path d="M 24,124 Q 102,115 182,121 L 175,130 Q 100,124 28,131 Z" fill="url(#grad_90)" stroke="#161318" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M 84,121 L 87,126 L 81,126 Z M 138,125 L 141,129 L 135,129 Z" fill="#161318"/>
+      <!-- Digits 9 and 0 -->
+      <g transform="translate(14, 8) rotate(-4 48 60)">
+        <use href="#tag_digit_9" width="96" height="120" fill="url(#grad_90)"/>
+      </g>
+      <g transform="translate(98, 10) rotate(3 48 60)">
+        <use href="#tag_digit_0" width="96" height="120" fill="url(#grad_90)"/>
+      </g>
+    </symbol>
+
+    <symbol id="score_tag_70" viewBox="0 0 210 145">
+      <path d="M 18,32 C 42,14 156,12 188,28 C 202,48 198,108 182,124 C 148,136 48,138 22,122 C 8,104 10,50 18,32 Z" fill="#161318" opacity="0.28"/>
+      <path d="M 26,124 Q 102,116 180,121 L 174,129 Q 100,124 30,130 Z" fill="url(#grad_70)" stroke="#161318" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M 72,121 L 75,126 L 69,126 Z M 129,125 L 132,129 L 126,129 Z" fill="#161318"/>
+      <g transform="translate(14, 8) rotate(-4 48 60)">
+        <use href="#tag_digit_7" width="96" height="120" fill="url(#grad_70)"/>
+      </g>
+      <g transform="translate(98, 10) rotate(3 48 60)">
+        <use href="#tag_digit_0" width="96" height="120" fill="url(#grad_70)"/>
+      </g>
+    </symbol>
+
+    <symbol id="score_tag_50" viewBox="0 0 210 145">
+      <path d="M 18,32 C 42,14 156,12 188,28 C 202,48 198,108 182,124 C 148,136 48,138 22,122 C 8,104 10,50 18,32 Z" fill="#161318" opacity="0.24"/>
+      <path d="M 28,124 Q 102,117 178,121 L 172,128 Q 100,124 32,129 Z" fill="url(#grad_50)" stroke="#161318" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M 64,122 L 67,126 L 61,126 Z M 118,124 L 121,128 L 115,128 Z" fill="#161318"/>
+      <g transform="translate(14, 8) rotate(-4 48 60)">
+        <use href="#tag_digit_5" width="96" height="120" fill="url(#grad_50)"/>
+      </g>
+      <g transform="translate(98, 10) rotate(3 48 60)">
+        <use href="#tag_digit_0" width="96" height="120" fill="url(#grad_50)"/>
+      </g>
+    </symbol>
+  </defs>
+
+  <use href="#tag_digit_2" width="96" height="120" fill="url(#grad_70)"/></svg>

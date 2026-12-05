@@ -67,8 +67,10 @@ pub struct Garment {
     pub seed: u32,
 }
 
-/// One AND-masked blit of the cat: where it went, the background it saved
-/// and the mask it used.
+/// One blit of a sprite (the cat, a mouse, the dog): where it went, the
+/// background it saved, the words it wrote, and its mask (the pixels that
+/// are the sprite's). Whatever the blit did, putting the saved background
+/// back where its words still are takes it off the screen.
 #[derive(Clone, Debug)]
 pub struct CatPatch {
     /// Byte offset in VRAM (may be odd).
@@ -76,7 +78,11 @@ pub struct CatPatch {
     pub width_words: usize,
     pub rows: usize,
     pub saved: Vec<u16>,
+    /// Two bits a pixel: 00 where the pixel is the sprite's, 11 where it
+    /// isn't.
     pub mask: Vec<u16>,
+    /// What the blit wrote, word by word.
+    pub written: Vec<u16>,
 }
 
 /// A strip of a room's floor the cat has walked over, as the game marks
@@ -127,6 +133,21 @@ pub struct Eating {
     /// bite each time it comes round (its second picture from half way).
     pub chew: u8,
 }
+
+/// The bulldog walking along the bottom of the alley or a room, as the
+/// original last drew it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WalkingDog {
+    /// Its left edge, in pixels: off the screen while it slides in or out
+    /// at an edge (the original shows only part of it then).
+    pub x: i32,
+    /// Its top, in pixels.
+    pub y: u32,
+    pub facing_left: bool,
+}
+
+/// The original walking dog's sprite, in pixels.
+pub const WALKING_DOG_SIZE: (u32, u32) = (32, 15);
 
 /// One of the cheese room's mice out of its hole, as the original drew it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,13 +294,16 @@ impl CatPatch {
         })
     }
 
-    /// Whether the cat drawn by this blit is still on `vram`, untouched.
+    /// The word at `at` on `vram`, if it is on the screen.
+    fn word(vram: &[u8], at: usize) -> Option<u16> {
+        (at + 1 < vram.len()).then(|| u16::from_le_bytes([vram[at], vram[at + 1]]))
+    }
+
+    /// Whether the sprite drawn by this blit is still on `vram`, untouched.
     pub fn is_on(&self, vram: &[u8]) -> bool {
         self.word_offsets()
-            .zip(self.saved.iter().zip(&self.mask))
-            .all(|(at, (&bg, &mask))| {
-                at + 1 < vram.len() && u16::from_le_bytes([vram[at], vram[at + 1]]) == bg & mask
-            })
+            .zip(&self.written)
+            .all(|(at, &w)| Self::word(vram, at) == Some(w))
     }
 
     /// Put the saved background back on `vram`.
@@ -291,16 +315,16 @@ impl CatPatch {
         }
     }
 
-    /// How much of what the blit drew (its words the mask touches) is still
-    /// on `vram`, from 0 to 1.
+    /// How much of what the blit drew (its words with sprite pixels) is
+    /// still on `vram`, from 0 to 1.
     pub fn intact_drawn(&self, vram: &[u8]) -> f32 {
         let (mut drawn, mut same) = (0, 0);
-        for (at, (&bg, &mask)) in self.word_offsets().zip(self.saved.iter().zip(&self.mask)) {
+        for (at, (&w, &mask)) in self.word_offsets().zip(self.written.iter().zip(&self.mask)) {
             if mask == 0xFFFF {
                 continue;
             }
             drawn += 1;
-            if at + 1 < vram.len() && u16::from_le_bytes([vram[at], vram[at + 1]]) == bg & mask {
+            if Self::word(vram, at) == Some(w) {
                 same += 1;
             }
         }
@@ -313,7 +337,7 @@ impl CatPatch {
         if self.is_on(vram) {
             self.erase_from(vram);
         } else {
-            self.erase_cat_pixels(vram);
+            self.erase_sprite_pixels(vram);
         }
     }
 
@@ -322,33 +346,34 @@ impl CatPatch {
         let words = self.saved.len().max(1);
         let same = self
             .word_offsets()
-            .zip(self.saved.iter().zip(&self.mask))
-            .filter(|&(at, (&bg, &mask))| {
-                at + 1 < vram.len() && u16::from_le_bytes([vram[at], vram[at + 1]]) == bg & mask
-            })
+            .zip(&self.written)
+            .filter(|&(at, &w)| Self::word(vram, at) == Some(w))
             .count();
         same as f32 / words as f32
     }
 
-    /// Take the cat's pixels off `vram`, putting the background back where
-    /// they are still the cat's (black, where the mask cleared them), and
-    /// leaving whatever was drawn over them since.
-    pub fn erase_cat_pixels(&self, vram: &mut [u8]) {
-        for (at, (&bg, &mask)) in self.word_offsets().zip(self.saved.iter().zip(&self.mask)) {
-            if at + 1 >= vram.len() {
+    /// Take the sprite's pixels off `vram`, putting the background back
+    /// where they are still as the blit wrote them, and leaving whatever
+    /// was drawn over them since.
+    pub fn erase_sprite_pixels(&self, vram: &mut [u8]) {
+        for (at, ((&bg, &w), &mask)) in self
+            .word_offsets()
+            .zip(self.saved.iter().zip(&self.written).zip(&self.mask))
+        {
+            let Some(now) = Self::word(vram, at) else {
                 continue;
-            }
-            let now = u16::from_le_bytes([vram[at], vram[at + 1]]);
-            // Two bits a pixel: the pixels still black (00)...
-            let black = !(now | (now >> 1)) & 0x5555;
-            let black = black | (black << 1);
-            // ...where the cat was drawn.
-            let cat = !mask & black;
-            [vram[at], vram[at + 1]] = ((now & !cat) | (bg & cat)).to_le_bytes();
+            };
+            // Two bits a pixel: the pixels still as written...
+            let same = !(now ^ w);
+            let same = same & (same >> 1) & 0x5555;
+            let same = same | (same << 1);
+            // ...where the sprite was drawn.
+            let sprite = !mask & same;
+            [vram[at], vram[at + 1]] = ((now & !sprite) | (bg & sprite)).to_le_bytes();
         }
     }
 
-    /// The pixels the cat actually covers: the AND mask clears them.
+    /// The pixels the sprite actually covers (its mask's).
     pub fn visible_rect(&self) -> Option<Rect> {
         let r = self.rect();
         let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
@@ -413,6 +438,8 @@ pub struct SceneState {
     hole_mice: [Option<(u64, CatPatch, u32)>; HOLE_MICE],
     /// The cat eating from a bowl, while it is.
     eating: Option<(u64, CatPatch, Eating)>,
+    /// The walking dog, while it is on the screen (not carrying the cat).
+    walking_dog: Option<(u64, CatPatch, WalkingDog)>,
     /// The cat diving through the cheese, while it is.
     pub dive: Option<Dive>,
     /// The sleeping dogs room's dogs, by spot.
@@ -451,6 +478,8 @@ pub struct Replaced {
     pub hole_mice: Vec<HoleMouse>,
     /// The cat eating, and its picture's block.
     pub eating: Option<(Eating, Rect)>,
+    /// The walking dog.
+    pub dog: Option<WalkingDog>,
 }
 
 impl SceneState {
@@ -498,6 +527,18 @@ impl SceneState {
     /// The game took the eating cat off the screen.
     pub fn eating_erased(&mut self) {
         self.eating = None;
+    }
+
+    /// The walking dog was drawn with this blit.
+    pub fn dog_drawn(&mut self, patch: CatPatch, dog: WalkingDog) {
+        self.drawn += 1;
+        self.walking_dog = Some((self.drawn, patch, dog));
+    }
+
+    /// The game took the walking dog off the screen, or it is carrying the
+    /// cat (which the modern look leaves to the original).
+    pub fn dog_gone(&mut self) {
+        self.walking_dog = None;
     }
 
     /// The room with the holes is gone.
@@ -698,6 +739,10 @@ impl SceneState {
             .eating
             .as_ref()
             .filter(|(_, p, _)| p.intact_drawn(&vram[..]) >= MIN_INTACT);
+        let dog = self
+            .walking_dog
+            .as_ref()
+            .filter(|(_, p, _)| p.intact_drawn(&vram[..]) >= MIN_INTACT);
         let hole_mice: Vec<_> = self
             .hole_mice
             .iter()
@@ -711,6 +756,7 @@ impl SceneState {
             .map(|(n, p, _)| (*n, p))
             .chain(hole_mice.iter().map(|(_, (n, p, _))| (*n, p)))
             .chain(eating.iter().map(|(n, p, _)| (*n, p)))
+            .chain(dog.iter().map(|(n, p, _)| (*n, p)))
             .collect();
         if cat.is_some() {
             blits.extend(self.patches.iter().map(|(n, p)| (*n, p)));
@@ -737,6 +783,7 @@ impl SceneState {
             cat: cat.zip(cat_rect),
             mice: mice.iter().map(|(_, p, info)| (*info, p.rect())).collect(),
             eating: eating.map(|(_, p, e)| (*e, p.rect())),
+            dog: dog.map(|(_, _, d)| *d),
             hole_mice: hole_mice
                 .iter()
                 .filter_map(|&(index, (_, p, lip))| {
@@ -762,6 +809,7 @@ mod tests {
             rows: 3,
             saved: vec![0x1234, 0xFFFF, 0x0F0F, 0xAAAA, 0x5555, 0x00FF],
             mask: vec![0x00FF, 0xF0F0, 0xFFFF, 0x0000, 0x0F0F, 0xFF00],
+            written: vec![0x1234 & 0x00FF, 0xF0F0, 0x0F0F, 0x0000, 0x0505, 0x0000],
         }
     }
 

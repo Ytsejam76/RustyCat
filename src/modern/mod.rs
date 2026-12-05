@@ -19,6 +19,7 @@ use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, convert_cga_to_rgba};
 use crate::scene::{self, CatInfo, CatPose, Dive, Rect};
 
 mod alley;
+mod cache;
 mod cat;
 mod cheese_room;
 mod fence;
@@ -26,8 +27,10 @@ mod laundry;
 mod motion;
 mod mouse;
 mod pawprints;
+mod score;
 mod sleeping_dogs;
 mod title;
+mod walking_dog;
 
 use motion::{Motion, Point};
 
@@ -69,7 +72,7 @@ struct Anchor {
 /// `cat::group_of`), so a cycle doesn't jitter: across, the average; down,
 /// the group's floor, the lowest any frame reaches (a galloping cat's flight
 /// lifts it off the ground, it doesn't sink it).
-fn anchors_of(art: &[usvg::Tree]) -> Vec<Anchor> {
+fn anchors_of(art: &[Art]) -> Vec<Anchor> {
     let measured: Vec<Anchor> = art.iter().map(measure).collect();
     let mut groups: HashMap<usize, (Anchor, f32)> = HashMap::new();
     for (i, m) in measured.iter().enumerate() {
@@ -95,7 +98,7 @@ fn anchors_of(art: &[usvg::Tree]) -> Vec<Anchor> {
 
 /// A piece's anchor, from its ink rasterised small: the bottom row with ink
 /// and the middle of the ink just above it; the same at the top.
-fn measure(tree: &usvg::Tree) -> Anchor {
+fn measure(tree: &Art) -> Anchor {
     let scale = 200.0 / tree.size().width();
     let Some(p) = rasterise(tree, scale, false) else {
         return Anchor {
@@ -187,7 +190,7 @@ struct Key {
 }
 
 pub struct ModernRenderer {
-    art: std::sync::Arc<Vec<usvg::Tree>>,
+    art: std::sync::Arc<Vec<Art>>,
     /// Where the cat is in each piece of art, as shares of its page.
     anchors: Vec<Anchor>,
     title: title::Title,
@@ -197,6 +200,7 @@ pub struct ModernRenderer {
     dogs_room: cheese_room::CheeseRoom,
     pawprints: pawprints::Pawprints,
     sleeping_dogs: sleeping_dogs::SleepingDogs,
+    walking_dogs: walking_dog::WalkingDogs,
     /// Different for each run, so the fences laid out from the game's count
     /// of them (planks, graffiti, litter, windows) differ from run to run.
     run: u32,
@@ -267,7 +271,7 @@ impl ModernRenderer {
         let art = cat::FRAMES
             .iter()
             .map(|(name, svg)| {
-                usvg::Tree::from_str(svg, &options)
+                Art::parse(svg, &options)
                     .unwrap_or_else(|e| panic!("cat art {name} doesn't parse: {e}"))
             })
             .collect::<Vec<_>>();
@@ -285,6 +289,7 @@ impl ModernRenderer {
             dogs_room: cheese_room::CheeseRoom::new(&cheese_room::DOGS),
             pawprints: pawprints::Pawprints::new(),
             sleeping_dogs: sleeping_dogs::SleepingDogs::new(),
+            walking_dogs: walking_dog::WalkingDogs::new(),
             run: seed_from_clock() | 1,
             fence: 0,
             cache: HashMap::new(),
@@ -325,6 +330,7 @@ impl ModernRenderer {
             || self.cheese_room.animating()
             || self.dive_seen.is_some()
             || self.sleeping_dogs.animating()
+            || self.walking_dogs.animating()
             || self
                 .motion
                 .as_ref()
@@ -384,6 +390,7 @@ impl ModernRenderer {
     /// Rasterise every piece of art for `view`, so drawing never waits for
     /// it.
     pub fn prepare(&mut self, view: &View) {
+        cache::use_resolution(view.key());
         self.scale_key = view.key();
         self.cache.retain(|k, _| k.scale == view.key());
         self.prepared = true;
@@ -430,6 +437,7 @@ impl ModernRenderer {
 
     /// Draw `frame` into `out`, the canvas of `view`.
     pub fn render(&mut self, frame: &ModernFrame, out: &mut [u8], view: &View) {
+        cache::use_resolution(view.key());
         self.follow_scale(view, Instant::now());
         convert_cga_to_rgba(
             &frame.vram[..],
@@ -437,6 +445,9 @@ impl ModernRenderer {
             frame.palette,
             frame.background,
         );
+        let mut alley_drawn = false;
+        // The sleeping dogs room draws its broom among its dogs, by depth.
+        let mut dogs_room_drawn = false;
         if frame.title {
             self.fence = self.layout(frame.fence);
             self.title.draw(out, view, self.fence);
@@ -445,7 +456,7 @@ impl ModernRenderer {
             if *room == u8::from(crate::room::RoomId::SwissCheeseRoom)
                 && self
                     .cheese_room
-                    .draw(out, view, frame, &image[..], &self.small)
+                    .draw(out, view, frame, (&image[..], &self.small), true)
             {
                 self.cheese_room
                     .draw_mice(out, view, &frame.hole_mice, Instant::now());
@@ -457,11 +468,15 @@ impl ModernRenderer {
             } else if !(*room == u8::from(crate::room::RoomId::SleepingDogsRoom)
                 && self
                     .dogs_room
-                    .draw(out, view, frame, &image[..], &self.small))
+                    .draw(out, view, frame, (&image[..], &self.small), false)
+                && {
+                    dogs_room_drawn = true;
+                    true
+                })
             {
                 stretch(&self.small, out, view);
             }
-        } else if !(frame.alley
+        } else if frame.alley
             && self.alley.draw(
                 out,
                 view,
@@ -474,8 +489,10 @@ impl ModernRenderer {
                 &frame.dirt,
                 &frame.vram[..],
                 &self.small,
-            ))
+            )
         {
+            alley_drawn = true;
+        } else {
             stretch(&self.small, out, view);
         }
         if !frame.title && !frame.footprints.is_empty() {
@@ -487,16 +504,65 @@ impl ModernRenderer {
         let cat_top = frame.cat.map(|(c, _)| c.y).or(frame
             .eating
             .map(|(_, r)| r.y.saturating_sub(EATING_BELOW_CAT)));
+        let room = &mut self.dogs_room;
+        let mut broom = |out: &mut [u8]| room.draw_broom(out, view, frame.broom);
+        let broom_rests =
+            cheese_room::CheeseRoom::broom_feet(frame.broom).filter(|_| dogs_room_drawn);
         self.sleeping_dogs.draw(
             out,
             view,
             (&frame.sleeping_dogs, &frame.bowls),
             (cat_top, sleeping_dogs::Pass::Behind),
+            broom_rests.map(|r| (r, &mut broom as &mut dyn FnMut(&mut [u8]))),
             Instant::now(),
         );
         self.mice.draw(out, view, &frame.mice, Instant::now());
 
         let now = Instant::now();
+        // The cat, the dog and the alley's litter stand on the ground: drawn
+        // back to front, by where their feet are.
+        self.walking_dogs
+            .follow(frame.dog.filter(|_| !frame.title), now);
+        let cat_feet = frame
+            .cat
+            .map(|(_, r)| r)
+            .or(frame.eating.map(|(_, r)| r))
+            .map_or(f32::INFINITY, |r| (r.y + r.h) as f32);
+        let dog_feet = self.walking_dogs.feet();
+        let mut feet = [(cat_feet, false), (dog_feet.unwrap_or(f32::INFINITY), true)];
+        feet.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+        let mut behind = f32::NEG_INFINITY;
+        for (at, dog) in feet {
+            if alley_drawn {
+                self.alley.draw_litter(out, view, behind..at);
+            }
+            behind = at;
+            if dog {
+                self.walking_dogs.draw(out, view);
+            } else {
+                self.draw_cat_layer(out, view, frame, now);
+            }
+        }
+        if alley_drawn {
+            self.alley.draw_litter(out, view, behind..f32::INFINITY);
+        }
+        // What's in front of the cat in the sleeping dogs room.
+        let room = &mut self.dogs_room;
+        let mut broom = |out: &mut [u8]| room.draw_broom(out, view, frame.broom);
+        let broom_rests =
+            cheese_room::CheeseRoom::broom_feet(frame.broom).filter(|_| dogs_room_drawn);
+        self.sleeping_dogs.draw(
+            out,
+            view,
+            (&frame.sleeping_dogs, &frame.bowls),
+            (cat_top, sleeping_dogs::Pass::Front),
+            broom_rests.map(|r| (r, &mut broom as &mut dyn FnMut(&mut [u8]))),
+            now,
+        );
+    }
+
+    /// The cat (or the cat eating from a bowl) at `now`.
+    fn draw_cat_layer(&mut self, out: &mut [u8], view: &View, frame: &ModernFrame, now: Instant) {
         // The cat eating from a bowl; done with an empty bowl, it finishes:
         // lifts its head, sits back and licks its lips.
         let bowl_at = |at: scene::Rect| {
@@ -557,14 +623,6 @@ impl ModernRenderer {
                 }
             }
         }
-        // What's in front of the cat in the sleeping dogs room.
-        self.sleeping_dogs.draw(
-            out,
-            view,
-            (&frame.sleeping_dogs, &frame.bowls),
-            (cat_top, sleeping_dogs::Pass::Front),
-            now,
-        );
     }
 
     /// Draw the cat diving through the cheese (`dive`) at `now`: it leaps
@@ -991,7 +1049,19 @@ fn seed_from_clock() -> u32 {
 /// `tree` drawn at `scale`, mirrored if `flip`, and turned `degrees`
 /// clockwise about its centre, on a canvas big enough to hold it: rendered
 /// from the vectors at that angle, so the art stays as sharp as when upright.
-fn rasterise_turned(tree: &usvg::Tree, scale: f32, flip: bool, degrees: f32) -> Option<Pixmap> {
+/// `art` drawn at `scale` (mirrored if `flip`), turned `degrees` about its
+/// middle on a square big enough for any turn, kept in the picture cache.
+fn rasterise_turned(art: &Art, scale: f32, flip: bool, degrees: f32) -> Option<Pixmap> {
+    let key = art
+        .key()
+        .text("turned")
+        .number(scale)
+        .whole(u64::from(flip))
+        .number(degrees);
+    cache::picture(key, || draw_turned(art, scale, flip, degrees))
+}
+
+fn draw_turned(tree: &usvg::Tree, scale: f32, flip: bool, degrees: f32) -> Option<Pixmap> {
     let size = tree.size();
     let (w, h) = (size.width() * scale, size.height() * scale);
     let side = (w * w + h * h).sqrt().ceil() as u32;
@@ -1018,7 +1088,52 @@ fn lowest_ink(p: &Pixmap) -> Option<u32> {
         .map(|y| y as u32)
 }
 
-fn rasterise(tree: &usvg::Tree, scale: f32, flip: bool) -> Option<Pixmap> {
+/// Keep the pictures drawn for a window size until it hasn't been used for
+/// `runs` runs of the game (the config's `cache_keep_runs`).
+pub fn keep_pictures_for_runs(runs: u32) {
+    cache::keep_runs(runs);
+}
+
+/// A drawing of the modern look's art, with what tells it apart in the
+/// picture cache (its SVG text). It reads as the parsed drawing.
+pub(super) struct Art {
+    tree: usvg::Tree,
+    key: cache::Key,
+}
+
+impl Art {
+    pub(super) fn parse(svg: &str, options: &usvg::Options) -> Result<Self, usvg::Error> {
+        Ok(Self {
+            tree: usvg::Tree::from_str(svg, options)?,
+            key: cache::Key::new().text(svg),
+        })
+    }
+
+    /// What tells this drawing apart, for keys of pictures made from it.
+    pub(super) fn key(&self) -> cache::Key {
+        self.key
+    }
+}
+
+impl std::ops::Deref for Art {
+    type Target = usvg::Tree;
+
+    fn deref(&self) -> &usvg::Tree {
+        &self.tree
+    }
+}
+
+/// `art` drawn at `scale` (mirrored if `flip`), kept in the picture cache.
+fn rasterise(art: &Art, scale: f32, flip: bool) -> Option<Pixmap> {
+    let key = art
+        .key()
+        .text("upright")
+        .number(scale)
+        .whole(u64::from(flip));
+    cache::picture(key, || draw_upright(art, scale, flip))
+}
+
+fn draw_upright(tree: &usvg::Tree, scale: f32, flip: bool) -> Option<Pixmap> {
     let size = tree.size();
     let w = (size.width() * scale).ceil() as u32;
     let h = (size.height() * scale).ceil() as u32;
@@ -1033,8 +1148,8 @@ fn rasterise(tree: &usvg::Tree, scale: f32, flip: bool) -> Option<Pixmap> {
 }
 
 /// The dirt the cat tracks onto the floor under `strips`, as drawn on `out`
-/// (the canvas of `view`): mud, unless the floor is too dark for it to show;
-/// then cream on a warm floor and dust on a cool one.
+/// (the canvas of `view`): mud, but cream on a warm floor too dark for mud
+/// to show.
 fn dirt_for(out: &[u8], view: &View, strips: &[crate::scene::Footprints]) -> pawprints::Dirt {
     let mut sum = [0u32; 3];
     let mut n = 0;
@@ -1052,12 +1167,10 @@ fn dirt_for(out: &[u8], view: &View, strips: &[crate::scene::Footprints]) -> paw
         }
     }
     let [r, g, b] = sum.map(|s| s / n.max(1));
-    if (r * 3 + g * 6 + b) / 10 >= MUD_SHOWS_ON {
-        pawprints::Dirt::Mud
-    } else if r > b {
+    if (r * 3 + g * 6 + b) / 10 < MUD_SHOWS_ON && r > b {
         pawprints::Dirt::Cream
     } else {
-        pawprints::Dirt::Dust
+        pawprints::Dirt::Mud
     }
 }
 
@@ -1184,6 +1297,67 @@ fn blend(dst: &mut [u8], dst_w: u32, src: &Pixmap, x: i32, y: i32) {
 }
 
 /// [`blend`] with `src` faded to `opacity` (255 is opaque).
+/// How much the light and dark under paint (a fence's grain and veins)
+/// shade it: the paint's brightness follows the wood's, from this much
+/// darker to this much lighter than its own.
+pub(super) const GRAIN_SHADE: (f32, f32) = (0.45, 1.2);
+
+/// The brightness of a pixel (premultiplied RGBA), from 0 to 1, if not
+/// clear.
+pub(super) fn brightness(px: &[u8]) -> Option<f32> {
+    (px[3] > 0).then(|| {
+        let a = f32::from(px[3]);
+        (0.3 * f32::from(px[0]) + 0.59 * f32::from(px[1]) + 0.11 * f32::from(px[2])) / a
+    })
+}
+
+/// Paint `src` onto `dst` at (`x`, `y`) as if soaked into the wood there:
+/// each pixel shaded by how light the wood under it is against the wood's
+/// usual light around it, and `opacity` of it covering (out of 255).
+fn blend_soaked(dst: &mut [u8], dst_w: u32, src: &Pixmap, x: i32, y: i32, opacity: u8) {
+    let (dw, sw) = (dst_w as i64, i64::from(src.width()));
+    let dst_h = (dst.len() / 4) as i64 / dw.max(1);
+    let (x, y) = (i64::from(x), i64::from(y));
+    let (x0, x1) = ((-x).max(0), sw.min(dw - x));
+    let (y0, y1) = ((-y).max(0), i64::from(src.height()).min(dst_h - y));
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let at = |sx: i64, sy: i64| (((y + sy) * dw + x + sx) * 4) as usize;
+    // The wood's usual light under the whole picture.
+    let (mut sum, mut n) = (0.0, 0.0);
+    for sy in y0..y1 {
+        for sx in x0..x1 {
+            if let Some(b) = brightness(&dst[at(sx, sy)..at(sx, sy) + 4]) {
+                sum += b;
+                n += 1.0;
+            }
+        }
+    }
+    let usual = if n == 0.0 { 1.0 } else { (sum / n).max(0.05) };
+    let cover = f32::from(opacity) / 255.0;
+    let data = src.data();
+    for sy in y0..y1 {
+        for sx in x0..x1 {
+            let s = ((sy * sw + sx) * 4) as usize;
+            let over = &data[s..s + 4];
+            if over[3] == 0 {
+                continue;
+            }
+            let d = at(sx, sy);
+            let under = &mut dst[d..d + 4];
+            let shade =
+                brightness(under).map_or(1.0, |b| (b / usual).clamp(GRAIN_SHADE.0, GRAIN_SHADE.1));
+            let a = f32::from(over[3]) * cover;
+            let keep = 1.0 - a / 255.0;
+            for c in 0..3 {
+                let paint = (f32::from(over[c]) * shade).min(f32::from(over[3])) * cover;
+                under[c] = (paint + f32::from(under[c]) * keep).round().min(255.0) as u8;
+            }
+        }
+    }
+}
+
 fn blend_faded(dst: &mut [u8], dst_w: u32, src: &Pixmap, x: i32, y: i32, opacity: u8) {
     let (dst_w, sw) = (dst_w as i64, i64::from(src.width()));
     let dst_h = (dst.len() / 4) as i64 / dst_w.max(1);

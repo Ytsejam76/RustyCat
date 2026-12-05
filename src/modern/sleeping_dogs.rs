@@ -81,6 +81,10 @@ pub(super) enum Pass {
 /// lower than that is in front of it.
 const CAT_FEET: u32 = 12;
 
+/// Something else standing on the room's floor (the broom): the row it
+/// rests on, and how to draw it into the canvas.
+pub(super) type OnTheFloor<'a> = (u32, &'a mut dyn FnMut(&mut [u8]));
+
 /// A dog as shown: its stir, the stir it had before, and since when.
 #[derive(Clone, Copy, Debug)]
 struct Shown {
@@ -90,7 +94,7 @@ struct Shown {
 }
 
 pub(super) struct SleepingDogs {
-    art: Vec<usvg::Tree>,
+    art: Vec<super::Art>,
     /// Each drawing at one view's scale (its key), and mirrored.
     raster: Option<(u32, Vec<[Option<Pixmap>; 2]>)>,
     /// Each spot's dog, as shown.
@@ -104,7 +108,7 @@ impl SleepingDogs {
         let art = ART
             .iter()
             .map(|svg| {
-                usvg::Tree::from_str(svg, &usvg::Options::default())
+                super::Art::parse(svg, &usvg::Options::default())
                     .unwrap_or_else(|e| panic!("dog doesn't parse: {e}"))
             })
             .collect();
@@ -177,12 +181,15 @@ impl SleepingDogs {
         view: &View,
         (dogs, bowls): (&[SleepingDog], &[Bowl]),
         (cat, pass): (Option<u32>, Pass),
+        // Something else standing on the floor among them (the broom): where
+        // it rests, and how to draw it.
+        other: Option<OnTheFloor>,
         now: Instant,
     ) {
         if pass == Pass::Front && cat.is_none() {
             return;
         }
-        if dogs.is_empty() && bowls.is_empty() {
+        if dogs.is_empty() && bowls.is_empty() && other.is_none() {
             self.shown.clear();
             self.started = None;
             return;
@@ -215,11 +222,17 @@ impl SleepingDogs {
         enum Thing<'a> {
             Dog(&'a SleepingDog),
             Bowl(&'a Bowl),
+            Other,
         }
+        let (other_rests, mut other_draw) = match other {
+            Some((rests, draw)) => (Some(rests), Some(draw)),
+            None => (None, None),
+        };
         let mut things: Vec<(u32, Thing)> = dogs
             .iter()
             .map(|d| (d.at.y + d.at.h, Thing::Dog(d)))
             .chain(bowls.iter().map(|b| (b.at.y + b.at.h, Thing::Bowl(b))))
+            .chain(other_rests.map(|r| (r, Thing::Other)))
             .collect();
         things.sort_by_key(|(bottom, _)| *bottom);
         let in_front = |thing: &Thing| match (cat, thing) {
@@ -228,12 +241,19 @@ impl SleepingDogs {
             // A bowl's picture ends this far below the top of a cat on its
             // step.
             (Some(y), Thing::Bowl(b)) => b.at.y + b.at.h > y + CAT_FEET,
+            (Some(y), Thing::Other) => other_rests.is_some_and(|r| r > y + CAT_FEET),
         };
         for (_, thing) in things {
             if in_front(&thing) != (pass == Pass::Front) {
                 continue;
             }
             let (art, flip, width, rect, above, rest) = match thing {
+                Thing::Other => {
+                    if let Some(draw) = other_draw.as_mut() {
+                        draw(out);
+                    }
+                    continue;
+                }
                 Thing::Dog(dog) => {
                     let Some(shown) = self.shown.get(dog.spot).copied().flatten() else {
                         continue;

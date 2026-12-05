@@ -386,12 +386,20 @@ fn note(
         .flat_map(|row| &sprite[row * row_stride..row * row_stride + width_words])
         .copied()
         .collect();
+    let mask: Vec<u16> = mask;
+    // An AND-masked blit wrote the background under its mask.
+    let written = background
+        .iter()
+        .zip(&mask)
+        .map(|(&bg, &m)| bg & m)
+        .collect();
     let patch = CatPatch {
         offset,
         width_words,
         rows,
         saved: background.to_vec(),
         mask,
+        written,
     };
     match what {
         Noted::Cat(info) => gc.framebuffer_ref().cat_drawn(patch, info),
@@ -763,6 +771,30 @@ pub(crate) fn blit_masked_blend(
     background: MemoryReference,
     pattern: MemoryReference,
 ) {
+    masked_blend(gc, dest, background, pattern, None);
+}
+
+/// [`blit_masked_blend`] for the walking dog: also notes the blit for the
+/// modern look, which draws its own dog in its place.
+pub(crate) fn blit_the_dog(
+    gc: &mut CGAEmulator,
+    dest: usize,
+    background: MemoryReference,
+    pattern: MemoryReference,
+    dog: crate::scene::WalkingDog,
+) {
+    masked_blend(gc, dest, background, pattern, Some(dog));
+}
+
+fn masked_blend(
+    gc: &mut CGAEmulator,
+    dest: usize,
+    background: MemoryReference,
+    pattern: MemoryReference,
+    noted: Option<crate::scene::WalkingDog>,
+) {
+    let start = dest;
+    let mut written = Vec::new();
     let mut framebuffer = gc.get_framebuffer_mut();
 
     let rows = pattern.height();
@@ -839,6 +871,9 @@ pub(crate) fn blit_masked_blend(
                 let [o0, o1] = mixed_word.to_le_bytes();
                 framebuffer[dest] = o0;
                 framebuffer[dest + 1] = o1;
+                if noted.is_some() {
+                    written.push(mixed_word);
+                }
 
                 dest += 2;
                 word_index += 1;
@@ -849,6 +884,29 @@ pub(crate) fn blit_masked_blend(
             if (dest & PLANE_OFFSET) == 0 {
                 dest += BYTES_PER_LINE;
             }
+        }
+        if let Some(dog) = noted {
+            // Noted with VRAM still locked, as the cat's blits are. The dog's
+            // pixels: those its blit changed.
+            let saved = background_slice[..total_words].to_vec();
+            let mask = saved
+                .iter()
+                .zip(&written)
+                .map(|(&bg, &w)| {
+                    let changed = bg ^ w;
+                    let changed = (changed | (changed >> 1)) & 0x5555;
+                    !(changed | (changed << 1))
+                })
+                .collect();
+            let patch = CatPatch {
+                offset: start,
+                width_words: words_per_row,
+                rows,
+                saved,
+                mask,
+                written,
+            };
+            gc.framebuffer_ref().dog_drawn(patch, dog);
         }
     }
 }

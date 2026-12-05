@@ -25,6 +25,7 @@ use resvg::usvg;
 use super::View;
 use super::fence::Fence;
 use super::laundry::{self, Laundry};
+use super::score::Score;
 use crate::cga::cga_emu::{BYTES_PER_LINE, HEIGHT, PLANE_OFFSET, WIDTH};
 use crate::scene::{Garment, Rect as SceneRect};
 
@@ -57,15 +58,15 @@ const STEPS: usize = 10;
 const KINDS: [f32; 2] = [0.67, 0.33];
 
 /// The score badges, for the top line's mice to the bottom's (90, 70, 50
-/// points): each a cloud 206 units across and 102 down on its page, its
-/// middle at 131, 87.
+/// points): each a tag 180 units across and 120 down on its page, its
+/// middle at 105, 70.
 const BADGES: [&str; 3] = [
     include_str!("../../assets/modern/badges/badge_90.svg"),
     include_str!("../../assets/modern/badges/badge_70.svg"),
     include_str!("../../assets/modern/badges/badge_50.svg"),
 ];
-const BADGE_MIDDLE: (f32, f32) = (131.0, 87.0);
-const BADGE_ART: (f32, f32) = (206.0, 102.0);
+const BADGE_MIDDLE: (f32, f32) = (105.0, 70.0);
+const BADGE_ART: (f32, f32) = (180.0, 120.0);
 /// A badge fades away over this long from when it shows (the original's
 /// stays until the line's next mouse comes out; it stays hidden).
 const BADGE_FADE: Duration = Duration::from_secs(2);
@@ -124,7 +125,7 @@ const WALL_BOTTOM: usize = 112;
 
 /// What the laid backdrop was laid for: the view's scale key and size, the
 /// fence (count, and whether its pixels are known), the pavement's colour,
-/// the litter, and each window's step.
+/// the litter's count, and each window's step.
 type BaseKey = (
     u32,
     (u32, u32),
@@ -135,17 +136,17 @@ type BaseKey = (
 );
 
 pub(super) struct Alley {
-    wall: usvg::Tree,
+    wall: super::Art,
     /// The wall rasterised for one view (its scale key).
     raster: Option<(u32, Pixmap)>,
-    windows: Vec<usvg::Tree>,
+    windows: Vec<super::Art>,
     /// The window steps rasterised for one view (its scale key).
     window_raster: Option<(u32, Vec<Pixmap>)>,
     laundry: Laundry,
-    badges: Vec<usvg::Tree>,
+    badges: Vec<super::Art>,
     /// The litter, as on the title, and the pieces rasterised for one view
     /// (its scale key), each at the size of the piece it replaces.
-    litter: Vec<usvg::Tree>,
+    litter: Vec<super::Art>,
     litter_raster: Option<((u32, u32, usize), Vec<Strewn>)>,
     /// The badges rasterised for one view (its scale key).
     badge_raster: Option<(u32, Vec<Pixmap>)>,
@@ -155,13 +156,15 @@ pub(super) struct Alley {
     /// The fence rasterised for one view and fence (scale key, fence count),
     /// over the world, transparent around it.
     fence_raster: Option<(u32, u32, Pixmap)>,
-    /// The wall, pavement, fence and litter laid on one canvas, for one view,
+    /// The wall, pavement and fence laid on one canvas, for one view,
     /// fence, palette and litter (its key).
     #[allow(clippy::type_complexity)]
     base: Option<(BaseKey, Vec<u8>)>,
     /// The original's closed window, pixel by pixel (colour indices), if the
     /// game's data is there to read it from.
     closed: Option<Vec<u8>>,
+    /// The score's digits on the fence.
+    score: Score,
     /// Which of the original screen's pixels show the modern backdrop: open
     /// wall, and the windows' own pixels.
     mask: Vec<bool>,
@@ -177,12 +180,12 @@ impl Alley {
     }
 
     pub(super) fn new(fence: Arc<Fence>) -> Self {
-        let wall = usvg::Tree::from_str(BRICK_WALL, &usvg::Options::default())
+        let wall = super::Art::parse(BRICK_WALL, &usvg::Options::default())
             .unwrap_or_else(|e| panic!("brick wall doesn't parse: {e}"));
         let windows = WINDOW_STEPS
             .iter()
             .map(|svg| {
-                usvg::Tree::from_str(svg, &usvg::Options::default())
+                super::Art::parse(svg, &usvg::Options::default())
                     .unwrap_or_else(|e| panic!("window doesn't parse: {e}"))
             })
             .collect();
@@ -207,7 +210,7 @@ impl Alley {
             badges: BADGES
                 .iter()
                 .map(|svg| {
-                    usvg::Tree::from_str(svg, &usvg::Options::default())
+                    super::Art::parse(svg, &usvg::Options::default())
                         .unwrap_or_else(|e| panic!("badge doesn't parse: {e}"))
                 })
                 .collect(),
@@ -217,7 +220,7 @@ impl Alley {
                 .iter()
                 .map(|&i| super::title::LITTER[i])
                 .map(|svg| {
-                    usvg::Tree::from_str(svg, &usvg::Options::default())
+                    super::Art::parse(svg, &usvg::Options::default())
                         .unwrap_or_else(|e| panic!("litter doesn't parse: {e}"))
                 })
                 .collect(),
@@ -226,6 +229,7 @@ impl Alley {
             fence_raster: None,
             base: None,
             closed,
+            score: Score::new(),
             mask: vec![false; WIDTH * HEIGHT],
         }
     }
@@ -238,16 +242,21 @@ impl Alley {
             let scale = WIDTH as f32 * view.scale / size.width();
             let w = (WIDTH as f32 * view.scale).ceil() as u32;
             let h = (size.height() * scale).ceil() as u32;
-            let mut p = Pixmap::new(w.max(1), h.max(1))?;
-            resvg::render(
-                &self.wall,
-                Transform::from_scale(scale, scale),
-                &mut p.as_mut(),
-            );
-            // The wall is opaque: drawn as it is, without blending.
-            for px in p.data_mut().chunks_exact_mut(4) {
-                px[3] = 255;
-            }
+            let wall = &self.wall;
+            let cached = wall
+                .key()
+                .text("alley wall")
+                .whole(u64::from(w))
+                .number(scale);
+            let p = super::cache::picture(cached, || {
+                let mut p = Pixmap::new(w.max(1), h.max(1))?;
+                resvg::render(wall, Transform::from_scale(scale, scale), &mut p.as_mut());
+                // The wall is opaque: drawn as it is, without blending.
+                for px in p.data_mut().chunks_exact_mut(4) {
+                    px[3] = 255;
+                }
+                Some(p)
+            })?;
             self.raster = Some((key, p));
         }
         self.raster.as_ref().map(|(_, p)| p)
@@ -266,6 +275,28 @@ impl Alley {
             self.window_raster = Some((key, steps));
         }
         self.window_raster.as_ref().map(|(_, s)| s)
+    }
+
+    /// Draw the litter into `out`: the pieces whose bottom (world units) is
+    /// in `feet`, so it goes in depth order with what walks among it.
+    pub(super) fn draw_litter(&self, out: &mut [u8], view: &View, feet: std::ops::Range<f32>) {
+        let Some((_, pieces)) = &self.litter_raster else {
+            return;
+        };
+        for (x, y, p) in pieces {
+            // Where the piece touches the ground: its lowest ink.
+            let ground = super::lowest_ink(p).map_or(p.height(), |row| row + 1);
+            if !feet.contains(&(y + ground as f32 / view.scale)) {
+                continue;
+            }
+            super::blend(
+                out,
+                view.width,
+                p,
+                view.x(*x).round() as i32,
+                view.y(*y).round() as i32,
+            );
+        }
     }
 
     /// The badges at `view`'s scale.
@@ -506,6 +537,7 @@ impl Alley {
         if let (_, Some(image)) = fence {
             self.find_fence(vram, image);
         }
+        self.score.find(vram, &mut self.mask);
         if self.wall(view).is_none()
             || self.window_steps(view).is_none()
             || self.badge_art(view).is_none()
@@ -531,7 +563,8 @@ impl Alley {
         };
         let w = view.width as usize;
         // What stays put: the wall, the pavement in the original's colour,
-        // the fence and the litter, laid once and copied each frame.
+        // and the fence, laid once and copied each frame (the litter goes
+        // over the cat, later).
         let paved = {
             let at = ((HEIGHT - 1) * WIDTH) * 4;
             [small[at], small[at + 1], small[at + 2], 255]
@@ -578,17 +611,6 @@ impl Alley {
                     view.top.round() as i32,
                 );
             }
-            if let Some((_, pieces)) = &self.litter_raster {
-                for (x, y, p) in pieces {
-                    super::blend(
-                        &mut base,
-                        view.width,
-                        p,
-                        view.x(*x).round() as i32,
-                        view.y(*y).round() as i32,
-                    );
-                }
-            }
             // The windows, behind the fence: drawn down to its top. They
             // change seldom (one opening or closing): the base is laid
             // again then.
@@ -634,6 +656,8 @@ impl Alley {
         let above_fence = &mut out[..fence_top * w * 4];
         laundry::draw_lines(above_fence, view);
         self.laundry.draw(above_fence, view, laundry);
+        // The score's digits, on the fence.
+        self.score.draw(out, view);
         // The caught mice's badges, over all that, fading as they show.
         let now = Instant::now();
         let shown = &mut self.badge_shown;

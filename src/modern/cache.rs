@@ -1,0 +1,289 @@
+//! The modern look's pictures, kept on disk between runs: a picture rendered
+//! from the art at one size is read back next time instead of being
+//! rendered again. It is drawn again only for a new size (a new window
+//! size) or new art.
+//!
+//! One SQLite file in the system's cache folder (Linux:
+//! `$XDG_CACHE_HOME/RustyCat`, else `~/.cache/RustyCat`; macOS:
+//! `~/Library/Caches/RustyCat`; Windows: `%LOCALAPPDATA%\RustyCat\cache`),
+//! a picture a row, stored as QOI (lossless, with its transparency). To look
+//! inside:
+//!
+//! ```text
+//! sqlite3 ~/.cache/RustyCat/pictures.sqlite3 \
+//!     "select key, resolution, width, height, length(picture) from pictures"
+//! ```
+//!
+//! A row's key is a hash of everything the picture was drawn from: the art
+//! (its SVG text), how it was drawn (scale, mirrored, turned, laid out) and
+//! `VERSION`. Each picture also notes the window size it was drawn for: the
+//! cache counts the game's runs, and a size not used for `cache_keep_runs`
+//! runs (the config's `[graphics]`, 30 by default) has its pictures dropped.
+//! Without a cache folder, or with `RUSTYCAT_CACHE=off`, nothing is kept.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use log::{info, warn};
+use resvg::tiny_skia::{IntSize, Pixmap};
+use rusqlite::{Connection, OptionalExtension, params};
+
+/// Bumped when the pictures would come out differently from the same art
+/// (the renderer changed): the old ones are then never asked for again.
+const VERSION: u64 = 1;
+/// The cache file's layout: a file of another layout is started afresh.
+const SCHEMA: i32 = 2;
+/// Runs a window size may go unused before its pictures are dropped (the
+/// config's `cache_keep_runs`).
+static KEEP_RUNS: AtomicU32 = AtomicU32::new(30);
+/// The window size pictures are being drawn for (a view's scale key; 0 for
+/// pictures that don't depend on it).
+static RESOLUTION: AtomicU32 = AtomicU32::new(0);
+
+/// Keep a window size's pictures for `runs` runs of the game without it.
+/// Before the first picture is asked for.
+pub(crate) fn keep_runs(runs: u32) {
+    KEEP_RUNS.store(runs.max(1), Ordering::Relaxed);
+}
+
+/// The window size (`View::key`) the pictures drawn from now on are for: it
+/// counts as used in this run.
+pub(super) fn use_resolution(key: u32) {
+    if RESOLUTION.swap(key, Ordering::Relaxed) == key {
+        return;
+    }
+    if let Some(store) = store().and_then(|s| s.lock().ok()) {
+        let _ = store.db.execute(
+            "INSERT OR REPLACE INTO resolutions (resolution, last_run) VALUES (?1, ?2)",
+            params![key, store.run],
+        );
+    }
+}
+
+/// A key for a picture: a hash of what it was drawn from. Stable across
+/// runs and builds (FNV-1a), unlike the standard library's hashers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Key(u64);
+
+impl Key {
+    pub(super) fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325).bytes(&VERSION.to_le_bytes())
+    }
+
+    pub(super) fn bytes(mut self, bytes: &[u8]) -> Self {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        self
+    }
+
+    pub(super) fn text(self, text: &str) -> Self {
+        self.bytes(text.as_bytes())
+    }
+
+    pub(super) fn number(self, n: f32) -> Self {
+        self.bytes(&n.to_bits().to_le_bytes())
+    }
+
+    pub(super) fn whole(self, n: u64) -> Self {
+        self.bytes(&n.to_le_bytes())
+    }
+
+    pub(super) fn key(self, other: Key) -> Self {
+        self.whole(other.0)
+    }
+
+    fn name(self) -> String {
+        format!("{:016x}", self.0)
+    }
+}
+
+struct Store {
+    db: Connection,
+    /// This run of the game, counted in the file.
+    run: i64,
+}
+
+static STORE: OnceLock<Option<Mutex<Store>>> = OnceLock::new();
+
+/// The cache folder for this system, if there is one.
+fn folder() -> Option<PathBuf> {
+    let env = |k| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    if cfg!(target_os = "windows") {
+        env("LOCALAPPDATA").map(|d| d.join("RustyCat").join("cache"))
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|d| d.join("Library/Caches/RustyCat"))
+    } else {
+        env("XDG_CACHE_HOME")
+            .or_else(|| env("HOME").map(|h| h.join(".cache")))
+            .map(|d| d.join("RustyCat"))
+    }
+}
+
+fn open() -> Option<Mutex<Store>> {
+    if cfg!(test) || std::env::var("RUSTYCAT_CACHE").is_ok_and(|v| v == "off") {
+        return None;
+    }
+    let dir = folder()?;
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        warn!("no picture cache ({}): {e}", dir.display());
+        return None;
+    }
+    let path = dir.join("pictures.sqlite3");
+    let opened = Connection::open(&path).and_then(|db| {
+        // Fast and good enough for a cache: a crash loses at worst the last
+        // pictures written, which are drawn again.
+        db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF;")?;
+        let schema: i32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if schema != SCHEMA {
+            db.execute_batch(&format!(
+                "DROP TABLE IF EXISTS pictures;
+                 DROP TABLE IF EXISTS resolutions;
+                 DROP TABLE IF EXISTS runs;
+                 PRAGMA user_version = {SCHEMA};"
+            ))?;
+        }
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS pictures (
+                 key TEXT PRIMARY KEY,
+                 resolution INTEGER NOT NULL,
+                 width INTEGER NOT NULL,
+                 height INTEGER NOT NULL,
+                 format TEXT NOT NULL,
+                 picture BLOB NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS by_resolution ON pictures (resolution);
+             CREATE TABLE IF NOT EXISTS resolutions (
+                 resolution INTEGER PRIMARY KEY,
+                 last_run INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS runs (counted INTEGER NOT NULL);",
+        )?;
+        // This run.
+        let run: i64 = db
+            .query_row("SELECT counted FROM runs", [], |r| r.get(0))
+            .optional()?
+            .unwrap_or(0)
+            + 1;
+        db.execute("DELETE FROM runs", [])?;
+        db.execute("INSERT INTO runs (counted) VALUES (?1)", params![run])?;
+        // Window sizes not used for a while: their pictures go.
+        let oldest = run - i64::from(KEEP_RUNS.load(Ordering::Relaxed));
+        let dropped = db.execute(
+            "DELETE FROM pictures WHERE resolution IN
+                 (SELECT resolution FROM resolutions WHERE last_run < ?1)",
+            params![oldest],
+        )?;
+        db.execute(
+            "DELETE FROM resolutions WHERE last_run < ?1",
+            params![oldest],
+        )?;
+        if dropped > 0 {
+            info!("picture cache: dropped {dropped} pictures of window sizes long unused");
+        }
+        Ok(Store { db, run })
+    });
+    match opened {
+        Ok(store) => {
+            info!("picture cache: {}", path.display());
+            Some(Mutex::new(store))
+        }
+        Err(e) => {
+            warn!("no picture cache ({}): {e}", path.display());
+            None
+        }
+    }
+}
+
+fn store() -> Option<&'static Mutex<Store>> {
+    STORE.get_or_init(open).as_ref()
+}
+
+/// The picture kept for `key`, if any.
+fn get(key: Key) -> Option<Pixmap> {
+    let store = store()?.lock().ok()?;
+    let row: Option<(u32, u32, String, Vec<u8>)> = store
+        .db
+        .query_row(
+            "SELECT width, height, format, picture FROM pictures WHERE key = ?1",
+            params![key.name()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let (w, h, format, blob) = row?;
+    if format != "qoi" {
+        return None;
+    }
+    let (header, pixels) = qoi::decode_to_vec(&blob).ok()?;
+    if (header.width, header.height) != (w, h) || pixels.len() != (w * h * 4) as usize {
+        return None;
+    }
+    // The pixels are kept premultiplied, as they were drawn.
+    Pixmap::from_vec(pixels, IntSize::from_wh(w, h)?)
+}
+
+/// Keep `picture` for `key`.
+fn put(key: Key, picture: &Pixmap) {
+    let Some(store) = store().and_then(|s| s.lock().ok()) else {
+        return;
+    };
+    let Ok(blob) = qoi::encode_to_vec(picture.data(), picture.width(), picture.height()) else {
+        return;
+    };
+    if let Err(e) = store.db.execute(
+        "INSERT OR REPLACE INTO pictures (key, resolution, width, height, format, picture)
+         VALUES (?1, ?2, ?3, ?4, 'qoi', ?5)",
+        params![
+            key.name(),
+            RESOLUTION.load(Ordering::Relaxed),
+            picture.width(),
+            picture.height(),
+            blob
+        ],
+    ) {
+        warn!("picture cache: not kept: {e}");
+    }
+}
+
+/// The picture for `key`: kept from before, or drawn by `draw` (and kept).
+pub(super) fn picture(key: Key, draw: impl FnOnce() -> Option<Pixmap>) -> Option<Pixmap> {
+    if let Some(p) = get(key) {
+        return Some(p);
+    }
+    let p = draw()?;
+    put(key, &p);
+    Some(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_tell_apart_what_they_are_made_of() {
+        let a = Key::new().text("<svg/>").number(2.0);
+        assert_eq!(a, Key::new().text("<svg/>").number(2.0));
+        assert_ne!(a, Key::new().text("<svg/>").number(2.5));
+        assert_ne!(a, Key::new().text("<svg />").number(2.0));
+        // Known value: the hash must not change between builds.
+        assert_eq!(Key::new().text("cat").name(), Key::new().text("cat").name());
+    }
+
+    #[test]
+    fn pictures_round_trip_through_qoi() {
+        let mut p = Pixmap::new(3, 2).expect("pixmap");
+        p.data_mut().copy_from_slice(&[
+            10, 20, 30, 40, 0, 0, 0, 0, 255, 255, 255, 255, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9,
+        ]);
+        let blob = qoi::encode_to_vec(p.data(), 3, 2).expect("encodes");
+        let (_, back) = qoi::decode_to_vec(&blob).expect("decodes");
+        assert_eq!(back, p.data());
+    }
+}

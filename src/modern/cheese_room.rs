@@ -60,21 +60,18 @@ const PIECES: [Piece; 5] = [
 /// The rooms' broom.
 const BROOM: &str = include_str!("../../assets/modern/rooms/broom.svg");
 
-/// A room drawn from art: its pieces, and its broom with where it sits in
-/// the original broom's sprite (see `BROOM_ART`, `BROOM_PIVOT`).
+/// A room drawn from art: its pieces, and its broom. The broom's file is
+/// its size in the world, and it stands where the original's does (see
+/// `broom_layout`).
 pub(super) struct RoomArt {
     pieces: &'static [Piece],
     broom: &'static str,
-    broom_art: [f32; 4],
-    broom_pivot: (f32, f32),
 }
 
 /// The Swiss cheese room.
 pub(super) const CHEESE: RoomArt = RoomArt {
     pieces: &PIECES,
     broom: BROOM,
-    broom_art: BROOM_ART,
-    broom_pivot: BROOM_PIVOT,
 };
 
 /// The sleeping dogs room: the cheese room's room, its back wall where the
@@ -113,8 +110,6 @@ pub(super) const DOGS: RoomArt = RoomArt {
         ),
     ],
     broom: BROOM,
-    broom_art: BROOM_ART,
-    broom_pivot: BROOM_PIVOT,
 };
 
 /// The caught mice, shown at the top of the room: a mouse standing, facing
@@ -149,11 +144,6 @@ struct Peeking {
 }
 /// The original broom's sprite, in pixels.
 const BROOM_SIZE: (usize, usize) = (16, 30);
-/// The broom art in its sprite's box: from the box's corner to the art's
-/// page, and the page's size.
-const BROOM_ART: [f32; 4] = [2.25, -0.27, 11.5, 31.3];
-/// The handle's top, as a share of the page, which the broom sways about.
-const BROOM_PIVOT: (f32, f32) = (0.85, 0.02);
 /// The broom's sway at each of its animation steps, in degrees.
 const BROOM_SWAY: [f32; 4] = [-5.0, 0.0, 5.0, 0.0];
 
@@ -166,10 +156,10 @@ const ON_DARK: [u8; 4] = [0x8c, 0x8c, 0x9c, 255];
 const MOST_CHANGED: usize = WIDTH * HEIGHT / 4;
 
 pub(super) struct CheeseRoom {
-    pieces: Vec<(usvg::Tree, [f32; 4])>,
-    broom: usvg::Tree,
-    mouse: usvg::Tree,
-    caught: usvg::Tree,
+    pieces: Vec<(super::Art, [f32; 4])>,
+    broom: super::Art,
+    mouse: super::Art,
+    caught: super::Art,
     /// The caught mouse at one view's scale (its key).
     caught_raster: Option<(u32, Pixmap)>,
     /// The mouse at one view's scale (its key).
@@ -182,14 +172,15 @@ pub(super) struct CheeseRoom {
     /// The broom at each sway, for one view (its key).
     brooms: Option<(u32, Vec<Swayed>)>,
     /// The broom art in its sprite's box, and the point it sways about.
-    broom_art: [f32; 4],
-    broom_pivot: (f32, f32),
+    /// Where the broom's page goes from the sprite's box's corner, its size
+    /// (world units), and the point it sways about (a share of the page).
+    broom_art: ([f32; 4], (f32, f32)),
     /// Which of the original screen's pixels show over the modern room.
     mask: Vec<bool>,
 }
 
-fn parse(svg: &str) -> usvg::Tree {
-    usvg::Tree::from_str(svg, &usvg::Options::default())
+fn parse(svg: &str) -> super::Art {
+    super::Art::parse(svg, &usvg::Options::default())
         .unwrap_or_else(|e| panic!("cheese room art doesn't parse: {e}"))
 }
 
@@ -235,6 +226,55 @@ fn top_rows(p: &Pixmap, rows: u32) -> Option<Pixmap> {
     Some(out)
 }
 
+/// Where the broom drawing `tree` goes: its page as big as its file says
+/// (world units), the bottom of its ink standing on the original sprite's
+/// bottom, its middle on the sprite's; and the top of its handle, which it
+/// sways about, as a share of the page.
+fn broom_layout(tree: &super::Art) -> ([f32; 4], (f32, f32)) {
+    let size = tree.size();
+    let (w, h) = (size.width(), size.height());
+    let ink = tree
+        .root()
+        .abs_stroke_bounding_box()
+        .unwrap_or_else(|| usvg::Rect::from_xywh(0.0, 0.0, w, h).expect("a page"));
+    let sprite = (BROOM_SIZE.0 as f32, BROOM_SIZE.1 as f32);
+    let rect = [
+        sprite.0 / 2.0 - (ink.x() + ink.width() / 2.0),
+        sprite.1 - ink.bottom(),
+        w,
+        h,
+    ];
+    (rect, handle_top(tree).unwrap_or((0.5, 0.0)))
+}
+
+/// The top of `tree`'s ink, as a share of its page: where its topmost rows
+/// of ink are, across, and how far down.
+fn handle_top(tree: &super::Art) -> Option<(f32, f32)> {
+    // Rasterised a few pixels to the page unit, which is plenty to find it.
+    let size = tree.size();
+    let scale = 64.0 / size.height();
+    let p = super::rasterise(tree, scale, false)?;
+    let w = p.width() as usize;
+    let rows: Vec<&[u8]> = p.data().chunks_exact(w * 4).collect();
+    let top = rows
+        .iter()
+        .position(|r| r.chunks_exact(4).any(|px| px[3] > 128))?;
+    // The ink in the first two rows down from there.
+    let (mut sum, mut n) = (0.0, 0.0);
+    for row in rows.iter().skip(top).take(2) {
+        for (x, px) in row.chunks_exact(4).enumerate() {
+            if px[3] > 128 {
+                sum += x as f32;
+                n += 1.0;
+            }
+        }
+    }
+    Some((
+        (sum / n + 0.5) / p.width() as f32,
+        (top as f32 + 0.5) / p.height() as f32,
+    ))
+}
+
 /// Where the byte at `offset` of the screen is, in pixels.
 fn at(offset: usize) -> (usize, usize) {
     let in_plane = offset % PLANE_OFFSET;
@@ -246,11 +286,11 @@ fn at(offset: usize) -> (usize, usize) {
 
 impl CheeseRoom {
     pub(super) fn new(art: &RoomArt) -> Self {
+        let broom = parse(art.broom);
         Self {
             pieces: art.pieces.iter().map(|&(svg, r)| (parse(svg), r)).collect(),
-            broom: parse(art.broom),
-            broom_art: art.broom_art,
-            broom_pivot: art.broom_pivot,
+            broom_art: broom_layout(&broom),
+            broom,
             mouse: parse(MOUSE),
             caught: parse(CAUGHT),
             caught_raster: None,
@@ -268,9 +308,9 @@ impl CheeseRoom {
     fn brooms(&mut self, view: &View) -> Option<&Vec<Swayed>> {
         let key = view.key();
         if !matches!(&self.brooms, Some((k, _)) if *k == key) {
+            let (rect, pivot) = self.broom_art;
             // Room around the page for the sway.
-            let margin = self.broom_art[3] * 0.15;
-            let rect = self.broom_art;
+            let margin = rect[3] * 0.15;
             let w = ((rect[2] + 2.0 * margin) * view.scale).ceil() as u32;
             let h = ((rect[3] + 2.0 * margin) * view.scale).ceil() as u32;
             let mut all = Vec::new();
@@ -286,8 +326,8 @@ impl CheeseRoom {
                 };
                 let page = [margin, margin, rect[2], rect[3]];
                 let pivot = (
-                    local.x(margin + self.broom_pivot.0 * rect[2]),
-                    local.y(margin + self.broom_pivot.1 * rect[3]),
+                    local.x(margin + pivot.0 * rect[2]),
+                    local.y(margin + pivot.1 * rect[3]),
                 );
                 render(
                     &self.broom,
@@ -306,6 +346,37 @@ impl CheeseRoom {
             self.brooms = Some((key, all));
         }
         self.brooms.as_ref().map(|(_, b)| b)
+    }
+
+    /// Where the broom's bristles rest (pixels down), for drawing it in
+    /// depth order: its sprite's bottom.
+    pub(super) fn broom_feet(broom: Option<(usize, usize)>) -> Option<u32> {
+        broom.map(|(offset, _)| (at(offset).1 + BROOM_SIZE.1) as u32)
+    }
+
+    /// Draw the broom (`broom`: the byte its sprite starts at, and its step)
+    /// into `out`, the canvas of `view`.
+    pub(super) fn draw_broom(
+        &mut self,
+        out: &mut [u8],
+        view: &View,
+        broom: Option<(usize, usize)>,
+    ) {
+        let Some((offset, step)) = broom else {
+            return;
+        };
+        let (bx, by) = at(offset);
+        let Some(brooms) = self.brooms(view) else {
+            return;
+        };
+        let (p, dx, dy) = &brooms[step % brooms.len()];
+        super::blend(
+            out,
+            view.width,
+            p,
+            (view.x(bx as f32) + dx).round() as i32,
+            (view.y(by as f32) + dy).round() as i32,
+        );
     }
 
     /// Draw the mice the cat caught (`caught`, where the original shows
@@ -445,8 +516,8 @@ impl CheeseRoom {
         out: &mut [u8],
         view: &View,
         frame: &ModernFrame,
-        image: &[u8],
-        small: &[u8],
+        (image, small): (&[u8], &[u8]),
+        with_broom: bool,
     ) -> bool {
         let (vram, broom, dive) = (&frame.vram[..], frame.broom, frame.dive.as_ref());
         let mut changed = 0;
@@ -487,13 +558,32 @@ impl CheeseRoom {
 
         let key = (view.key(), view.width, view.height);
         if !matches!(&self.base, Some((k, _)) if *k == key) {
-            let Some(mut canvas) = Pixmap::new(view.width, view.height) else {
+            // Kept in the picture cache: the room's pieces, where they go,
+            // on this canvas.
+            let mut cached = super::cache::Key::new()
+                .text("room")
+                .whole(u64::from(view.width))
+                .whole(u64::from(view.height))
+                .number(view.scale)
+                .number(view.left)
+                .number(view.top);
+            for (tree, rect) in &self.pieces {
+                cached = cached.key(tree.key());
+                for v in rect {
+                    cached = cached.number(*v);
+                }
+            }
+            let pieces = &self.pieces;
+            let Some(canvas) = super::cache::picture(cached, || {
+                let mut canvas = Pixmap::new(view.width, view.height)?;
+                canvas.fill(resvg::tiny_skia::Color::BLACK);
+                for (tree, rect) in pieces {
+                    render(tree, *rect, view, (0.0, 0.0), None, &mut canvas);
+                }
+                Some(canvas)
+            }) else {
                 return false;
             };
-            canvas.fill(resvg::tiny_skia::Color::BLACK);
-            for (tree, rect) in &self.pieces {
-                render(tree, *rect, view, (0.0, 0.0), None, &mut canvas);
-            }
             self.base = Some((key, canvas.take()));
         }
         let Some((_, base)) = &self.base else {
@@ -501,18 +591,8 @@ impl CheeseRoom {
         };
         out.copy_from_slice(base);
 
-        if let Some(((bx, by), step)) = broom_box {
-            let Some(brooms) = self.brooms(view) else {
-                return false;
-            };
-            let (p, dx, dy) = &brooms[step % brooms.len()];
-            super::blend(
-                out,
-                view.width,
-                p,
-                (view.x(bx as f32) + dx).round() as i32,
-                (view.y(by as f32) + dy).round() as i32,
-            );
+        if with_broom {
+            self.draw_broom(out, view, broom);
         }
 
         // The original screen over it where it changed; black around the

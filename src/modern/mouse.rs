@@ -69,7 +69,7 @@ struct Shown {
 }
 
 pub(super) struct Mice {
-    art: Vec<usvg::Tree>,
+    art: Vec<super::Art>,
     anchors: Vec<Anchor>,
     /// The art rasterised at one scale (the key), both ways round.
     cache: HashMap<(usize, bool), Pixmap>,
@@ -80,11 +80,11 @@ pub(super) struct Mice {
 impl Mice {
     pub(super) fn new() -> Self {
         let options = usvg::Options::default();
-        let art: Vec<usvg::Tree> = SIT_ART
+        let art: Vec<super::Art> = SIT_ART
             .iter()
             .chain(WALK_ART)
             .map(|(name, svg)| {
-                usvg::Tree::from_str(svg, &options)
+                super::Art::parse(svg, &options)
                     .unwrap_or_else(|e| panic!("mouse art {name} doesn't parse: {e}"))
             })
             .collect();

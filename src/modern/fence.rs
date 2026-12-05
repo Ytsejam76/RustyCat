@@ -6,6 +6,9 @@
 //! Everything is on one page (the title's, 1360 by 768 units): the planks
 //! where each was drawn, the graffiti at the size they were drawn at.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use resvg::tiny_skia::{Color, Paint, Pixmap, Rect, Transform};
 use resvg::usvg;
 
@@ -80,8 +83,16 @@ const GRAFFITI: &[&str] = graffiti!(
 pub(super) const FENCE_TOP: f32 = 106.5;
 
 /// The black gap between neighbouring boards, page units: at least, at most
-/// (it varies from seam to seam).
-const PLANK_GAP: (f32, f32) = (1.0, 3.0);
+/// (it varies a little from seam to seam). Narrower than the drawing's
+/// (about 2): each plank's own outline darkens the seam already.
+const PLANK_GAP: (f32, f32) = (0.3, 1.1);
+/// How far each plank laid leans from upright, degrees about its foot: just
+/// enough that the gaps between them aren't ruled. A few steps, so each
+/// plank's picture at each is kept (see `plank_picture`).
+const PLANK_LEANS: [f32; 3] = [-0.15, 0.0, 0.15];
+/// The black behind the planks reaches this far past each side (page
+/// units): under the widest gap, its leaning ends too.
+const BACKING_SPREAD: f32 = PLANK_GAP.1 + 1.0;
 /// The black behind a plank starts this far below its top (page units), so
 /// its rounded top stands against what's behind the fence.
 const BACKING_BELOW_TOP: f32 = 10.0;
@@ -135,7 +146,7 @@ fn turned(size: (f32, f32), scale: f32, turn: f32) -> (f32, f32) {
 }
 
 pub(super) struct Fence {
-    fence: usvg::Tree,
+    fence: super::Art,
     /// Each plank's group id, its board's left edge, width and top (the board
     /// is the plank as seen; its group also holds grain and outline pieces
     /// that spill a little), and the plank's bottom, on the page.
@@ -144,13 +155,20 @@ pub(super) struct Fence {
     fence_end: f32,
     /// The page units the planks' tops are at, on average.
     top: f32,
-    graffiti: Vec<usvg::Tree>,
+    graffiti: Vec<super::Art>,
+    /// Each plank drawn at a scale and lean (plank, the bits of its scale
+    /// across and down and of its lean): laid as they are for every fence.
+    plank_pictures: Mutex<HashMap<(usize, u32, u32, u32), Pixmap>>,
 }
+
+/// A plank's picture, where its layer box starts on the page, and where
+/// that box's corner is in the picture (pixels).
+type LaidPlank = (Pixmap, (f32, f32), (f32, f32));
 
 impl Fence {
     pub(super) fn new() -> Self {
         let options = usvg::Options::default();
-        let fence = usvg::Tree::from_str(FENCE, &options)
+        let fence = super::Art::parse(FENCE, &options)
             .unwrap_or_else(|e| panic!("the fence doesn't parse: {e}"));
         let mut planks = Vec::new();
         let mut tops = Vec::new();
@@ -175,7 +193,7 @@ impl Fence {
             .iter()
             .enumerate()
             .map(|(i, svg)| {
-                usvg::Tree::from_str(svg, &options)
+                super::Art::parse(svg, &options)
                     .unwrap_or_else(|e| panic!("graffiti {i} doesn't parse: {e}"))
             })
             .collect();
@@ -185,6 +203,7 @@ impl Fence {
             fence,
             planks,
             graffiti,
+            plank_pictures: Mutex::new(HashMap::new()),
         }
     }
 
@@ -215,6 +234,51 @@ impl Fence {
     /// the page's columns `shown` (left, right), where `hidden` (a page
     /// rectangle: x, y, w, h) says they are hidden no more than
     /// `GRAFFITI_HIDDEN`.
+    /// Plank `plank` (its group `id`) as drawn, at `page`'s scale, leaning
+    /// `lean` degrees about its foot; where its layer box starts on the
+    /// page; and where that box's corner is in the picture (pixels: room
+    /// around it for the lean). Drawn once a scale and lean (and kept in the
+    /// picture cache).
+    fn plank_picture(
+        &self,
+        (plank, id): (usize, &str),
+        page: Transform,
+        lean: f32,
+    ) -> Option<LaidPlank> {
+        let node = self.fence.node_by_id(id)?;
+        let layer = node.abs_layer_bounding_box()?;
+        let at = (layer.x(), layer.y());
+        let (w0, h0) = (layer.width() * page.sx, layer.height() * page.sy);
+        let sin = lean.to_radians().sin().abs();
+        let corner = ((h0 * sin).ceil() + 1.0, (w0 / 2.0 * sin).ceil() + 1.0);
+        let memo = (plank, page.sx.to_bits(), page.sy.to_bits(), lean.to_bits());
+        let mut pictures = self.plank_pictures.lock().ok()?;
+        if let Some(p) = pictures.get(&memo) {
+            return Some((p.clone(), at, corner));
+        }
+        let key = self
+            .fence
+            .key()
+            .text("plank")
+            .text(id)
+            .number(page.sx)
+            .number(page.sy)
+            .number(lean);
+        let picture = super::cache::picture(key, || {
+            let w = (w0 + 2.0 * corner.0).ceil() as u32;
+            let h = (h0 + 2.0 * corner.1).ceil() as u32;
+            let mut p = Pixmap::new(w, h)?;
+            let t =
+                Transform::from_row(page.sx, 0.0, 0.0, page.sy, corner.0, corner.1).post_concat(
+                    Transform::from_rotate_at(lean, corner.0 + w0 / 2.0, corner.1 + h0),
+                );
+            resvg::render_node(node, t, &mut p.as_mut());
+            Some(p)
+        })?;
+        pictures.insert(memo, picture.clone());
+        Some((picture, at, corner))
+    }
+
     pub(super) fn draw(
         &self,
         pixmap: &mut Pixmap,
@@ -245,24 +309,36 @@ impl Fence {
                 break;
             }
             let (id, left, width, top, bottom) = &self.planks[plank];
+            // Its own slight lean.
+            let step =
+                (jitter(fence ^ 0x2545_f491, seam as u32) * PLANK_LEANS.len() as f32) as usize;
+            let lean = PLANK_LEANS[step.min(PLANK_LEANS.len() - 1)];
             // The black the drawn planks stood on: it shows between them as
             // their outlines, from just under the plank's top down.
             let gap = PLANK_GAP.0 + (PLANK_GAP.1 - PLANK_GAP.0) * jitter(fence, seam as u32);
             if let Some(rect) = Rect::from_ltrb(
-                x - PLANK_GAP.1,
+                x - BACKING_SPREAD,
                 top + BACKING_BELOW_TOP,
-                x + width + PLANK_GAP.1,
+                x + width + BACKING_SPREAD,
                 *bottom,
             ) {
                 boards.fill_rect(rect, &black, page, None);
             }
-            if let Some(node) = self.fence.node_by_id(id)
-                && let Some(layer) = node.abs_layer_bounding_box()
-            {
-                // render_node draws the group from its own layer box: put that
-                // box where the plank was, moved so the plank starts at x.
-                let at = page.pre_translate(layer.x() + x - left, layer.y());
-                resvg::render_node(node, at, &mut boards.as_mut());
+            if let Some((picture, layer, corner)) = self.plank_picture((plank, id), page, lean) {
+                // Its layer box where the plank was, moved so the plank starts
+                // at x, to the pixel.
+                let (px, py) = (
+                    page.sx * (layer.0 + x - left) + page.tx,
+                    page.sy * layer.1 + page.ty,
+                );
+                boards.draw_pixmap(
+                    (px - corner.0).round() as i32,
+                    (py - corner.1).round() as i32,
+                    picture.as_ref(),
+                    &resvg::tiny_skia::PixmapPaint::default(),
+                    Transform::identity(),
+                    None,
+                );
             }
             laid.push((x, *width, gap, *top, *bottom));
             x += width + gap;
@@ -302,6 +378,11 @@ impl Fence {
             .iter()
             .map(|t| (t.size().width(), t.size().height()))
             .collect();
+        // They go on a layer of their own, then onto the wood: soaked into
+        // it, the grain shows through the paint.
+        let Some(mut paint) = Pixmap::new(pixmap.width(), pixmap.height()) else {
+            return;
+        };
         for p in scatter(&sizes, area, fence, hidden) {
             let (w, h) = sizes[p.piece];
             // About its middle: there, turned, at its size.
@@ -310,8 +391,48 @@ impl Fence {
                 .pre_rotate(p.turn)
                 .pre_scale(p.scale, p.scale)
                 .pre_translate(-w / 2.0, -h / 2.0);
-            resvg::render(&self.graffiti[p.piece], t, &mut pixmap.as_mut());
+            resvg::render(&self.graffiti[p.piece], t, &mut paint.as_mut());
         }
+        soak(pixmap, &paint, &boards);
+    }
+}
+
+/// How opaque the paint is on the wood: a little of the wood shows through.
+const PAINT_COVER: f32 = 0.88;
+
+/// Lay `paint` (the graffiti) onto `out`, soaked into the wood of `boards`:
+/// each painted pixel shaded by how light the board is there against the
+/// boards' usual light, and a little of the wood showing through.
+fn soak(out: &mut Pixmap, paint: &Pixmap, boards: &Pixmap) {
+    let (sum, n) = boards
+        .data()
+        .chunks_exact(4)
+        .filter_map(super::brightness)
+        .fold((0.0, 0u32), |(s, n), b| (s + b, n + 1));
+    let usual = if n == 0 {
+        1.0
+    } else {
+        (sum / n as f32).max(0.05)
+    };
+    for ((o, p), b) in out
+        .data_mut()
+        .chunks_exact_mut(4)
+        .zip(paint.data().chunks_exact(4))
+        .zip(boards.data().chunks_exact(4))
+    {
+        if p[3] == 0 {
+            continue;
+        }
+        let shade = super::brightness(b).map_or(1.0, |b| {
+            (b / usual).clamp(super::GRAIN_SHADE.0, super::GRAIN_SHADE.1)
+        });
+        let a = f32::from(p[3]) * PAINT_COVER;
+        let keep = 1.0 - a / 255.0;
+        for c in 0..3 {
+            let src = (f32::from(p[c]) * shade).min(f32::from(p[3])) * PAINT_COVER;
+            o[c] = (src + f32::from(o[c]) * keep).round().min(255.0) as u8;
+        }
+        o[3] = (a + f32::from(o[3]) * keep).round().min(255.0) as u8;
     }
 }
 
@@ -547,3 +668,4 @@ mod tests {
         assert_eq!(a, deal(n, 1), "the same fence, the same planks");
     }
 }
+

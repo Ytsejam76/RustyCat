@@ -23,11 +23,29 @@ impl Look {
     }
 }
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphicsConfig {
     /// The look the game starts in; F10 switches while playing.
     #[serde(default)]
     pub look: Look,
+    /// The modern look keeps the pictures it draws for a window size in a
+    /// cache, and drops them once that size hasn't been used for this many
+    /// runs of the game (`cache_keep_runs = 30`).
+    #[serde(default = "default_keep_runs")]
+    pub cache_keep_runs: u32,
+}
+
+fn default_keep_runs() -> u32 {
+    30
+}
+
+impl Default for GraphicsConfig {
+    fn default() -> Self {
+        Self {
+            look: Look::default(),
+            cache_keep_runs: default_keep_runs(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -45,6 +63,18 @@ mod tests {
             .expect("parses")
             .graphics
             .look
+    }
+
+    #[test]
+    fn keeps_pictures_thirty_runs_unless_told() {
+        let keep = |t: &str| {
+            toml::from_str::<File>(t)
+                .expect("parses")
+                .graphics
+                .cache_keep_runs
+        };
+        assert_eq!(keep(""), 30);
+        assert_eq!(keep("[graphics]\ncache_keep_runs = 5"), 5);
     }
 
     #[test]

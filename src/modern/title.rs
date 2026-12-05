@@ -81,14 +81,14 @@ const LOGO_TOP: f32 = 6.0;
 const LOGO_HEIGHT: f32 = 72.0;
 
 pub(super) struct Title {
-    backdrop: usvg::Tree,
+    backdrop: super::Art,
     fence: Arc<Fence>,
     /// Where the bins are: their coverage at `MASK_SCALE` of the page, for
     /// keeping graffiti out from behind them.
     bins_mask: Pixmap,
-    layers: Vec<usvg::Tree>,
-    litter: Vec<usvg::Tree>,
-    logo: usvg::Tree,
+    layers: Vec<super::Art>,
+    litter: Vec<super::Art>,
+    logo: super::Art,
     /// The scene rasterised for one view and fence: (scale key, fence, pixmap).
     raster: Option<(u32, u32, Pixmap)>,
 }
@@ -97,7 +97,7 @@ impl Title {
     pub(super) fn new(fence: Arc<Fence>) -> Self {
         let options = usvg::Options::default();
         let parse = |name: &str, svg: &str| {
-            usvg::Tree::from_str(svg, &options)
+            super::Art::parse(svg, &options)
                 .unwrap_or_else(|e| panic!("title layer {name} doesn't parse: {e}"))
         };
         let layers = LAYERS.iter().map(|(name, svg)| parse(name, svg)).collect();
@@ -151,23 +151,39 @@ impl Title {
             let scale = self.fence.scale(view.scale);
             let w = (size.width() * scale).round() as u32;
             let h = (HEIGHT as f32 * view.scale).round() as u32;
-            let Some(mut pixmap) = Pixmap::new(w.max(1), h.max(1)) else {
-                warn!("title scene {w}x{h} too large");
-                return None;
-            };
-            pixmap.fill(resvg::tiny_skia::Color::BLACK);
             let page = Transform::from_scale(scale, scale);
+            let at_size = |what: &str, art: super::cache::Key| {
+                art.text(what)
+                    .number(scale)
+                    .whole(u64::from(w))
+                    .whole(u64::from(h))
+            };
+            // What never changes is kept in the picture cache: the buildings
+            // behind the fence, what stands in front of it, the litter
+            // pieces and the logo. Only the fence (its planks dealt anew,
+            // themselves kept) and the graffiti on it are laid each time.
+            //
             // The buildings are drawn down to where the drawn planks' tops
             // were; a shorter plank dealt there would show nothing above it.
             // Under the backdrop goes a copy with its lowest strip of
             // buildings stretched down, seen only through those notches.
-            let (from, stretch) = BACKFILL;
-            let stretched = page
-                .pre_translate(0.0, from)
-                .pre_scale(1.0, stretch)
-                .pre_translate(0.0, -from);
-            resvg::render(&self.backdrop, stretched, &mut pixmap.as_mut());
-            resvg::render(&self.backdrop, page, &mut pixmap.as_mut());
+            let backdrop = &self.backdrop;
+            let behind = super::cache::picture(at_size("title behind", backdrop.key()), || {
+                let mut p = Pixmap::new(w.max(1), h.max(1))?;
+                p.fill(resvg::tiny_skia::Color::BLACK);
+                let (from, stretch) = BACKFILL;
+                let stretched = page
+                    .pre_translate(0.0, from)
+                    .pre_scale(1.0, stretch)
+                    .pre_translate(0.0, -from);
+                resvg::render(backdrop, stretched, &mut p.as_mut());
+                resvg::render(backdrop, page, &mut p.as_mut());
+                Some(p)
+            });
+            let Some(mut pixmap) = behind else {
+                warn!("title scene {w}x{h} too large");
+                return None;
+            };
             // The fence, its graffiti within the part the screen shows and
             // not behind the bins.
             let shown = WIDTH as f32 * view.scale / scale;
@@ -175,35 +191,40 @@ impl Title {
             let hidden = |x: f32, y: f32, w: f32, h: f32| hidden_by(&self.bins_mask, x, y, w, h);
             self.fence
                 .draw(&mut pixmap, page, fence, (left, left + shown), hidden);
-            for layer in &self.layers {
-                resvg::render(layer, page, &mut pixmap.as_mut());
+            let layers = &self.layers;
+            let in_front = layers
+                .iter()
+                .fold(super::cache::Key::new(), |k, l| k.key(l.key()));
+            let front = super::cache::picture(at_size("title in front", in_front), || {
+                let mut p = Pixmap::new(w.max(1), h.max(1))?;
+                for layer in layers {
+                    resvg::render(layer, page, &mut p.as_mut());
+                }
+                Some(p)
+            });
+            let paint = resvg::tiny_skia::PixmapPaint::default();
+            if let Some(front) = &front {
+                pixmap.draw_pixmap(0, 0, front.as_ref(), &paint, Transform::identity(), None);
             }
             for (piece, (x, y), flip) in self.strew(fence, (left, left + shown)) {
-                let w = self.litter[piece].size().width() * LITTER_SCALE;
-                let t = if flip {
-                    page.pre_translate(x + w, y)
-                        .pre_scale(-LITTER_SCALE, LITTER_SCALE)
-                } else {
-                    page.pre_translate(x, y)
-                        .pre_scale(LITTER_SCALE, LITTER_SCALE)
-                };
-                resvg::render(&self.litter[piece], t, &mut pixmap.as_mut());
+                if let Some(p) = super::rasterise(&self.litter[piece], scale * LITTER_SCALE, flip) {
+                    let (px, py) = ((x * scale).round() as i32, (y * scale).round() as i32);
+                    pixmap.draw_pixmap(px, py, p.as_ref(), &paint, Transform::identity(), None);
+                }
             }
             let logo = self.logo.size();
             let logo_scale = LOGO_HEIGHT * view.scale / logo.height();
             let logo_x = (w as f32 - logo.width() * logo_scale) / 2.0;
-            resvg::render(
-                &self.logo,
-                Transform::from_row(
-                    logo_scale,
-                    0.0,
-                    0.0,
-                    logo_scale,
-                    logo_x,
-                    LOGO_TOP * view.scale,
-                ),
-                &mut pixmap.as_mut(),
-            );
+            if let Some(p) = super::rasterise(&self.logo, logo_scale, false) {
+                pixmap.draw_pixmap(
+                    logo_x.round() as i32,
+                    (LOGO_TOP * view.scale).round() as i32,
+                    p.as_ref(),
+                    &paint,
+                    Transform::identity(),
+                    None,
+                );
+            }
             self.raster = Some((key, fence, pixmap));
         }
         let (_, _, pixmap) = self.raster.as_ref()?;

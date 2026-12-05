@@ -13,15 +13,14 @@ use resvg::usvg;
 use super::View;
 use crate::scene::Footprints;
 
-/// What the cat tracks in: the drawings come in three.
+/// What the cat tracks in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Dirt {
     Cream,
-    Dust,
     Mud,
 }
 
-const DIRTS: [Dirt; 3] = [Dirt::Cream, Dirt::Dust, Dirt::Mud];
+const DIRTS: [Dirt; 2] = [Dirt::Cream, Dirt::Mud];
 const LEVELS: usize = 4;
 
 macro_rules! paw {
@@ -70,7 +69,7 @@ macro_rules! dirt {
 
 /// Each dirt's drawings: walking left then right, by level (fewest
 /// footprints first), the left foot's then the right's.
-const ART: [[[[&str; 2]; LEVELS]; 2]; 3] = [dirt!("cream"), dirt!("dust"), dirt!("mud")];
+const ART: [[[[&str; 2]; LEVELS]; 2]; 2] = [dirt!("cream"), dirt!("mud")];
 
 /// A pawprint's length, toes to heel (world units): a little longer than
 /// the cat's paw is wide.
@@ -104,7 +103,7 @@ const BOTH_WAYS_ALONG: f32 = 2.0;
 
 pub(super) struct Pawprints {
     /// The drawings, as `ART`.
-    art: Vec<usvg::Tree>,
+    art: Vec<super::Art>,
     /// Each drawing rasterised at one view's scale (its key).
     raster: Option<(u32, Vec<Option<Pixmap>>)>,
 }
@@ -122,7 +121,7 @@ impl Pawprints {
             .flatten()
             .flatten()
             .map(|svg| {
-                usvg::Tree::from_str(svg, &usvg::Options::default())
+                super::Art::parse(svg, &usvg::Options::default())
                     .unwrap_or_else(|e| panic!("pawprint doesn't parse: {e}"))
             })
             .collect();
@@ -183,7 +182,7 @@ mod tests {
     #[test]
     fn every_drawing_parses_in_its_place() {
         let paws = Pawprints::new();
-        assert_eq!(paws.art.len(), 3 * 2 * LEVELS * 2);
+        assert_eq!(paws.art.len(), DIRTS.len() * 2 * LEVELS * 2);
         assert_eq!(index(Dirt::Mud, false, 3, false), paws.art.len() - 1);
         assert_eq!(index(Dirt::Cream, true, 0, true), 0);
     }

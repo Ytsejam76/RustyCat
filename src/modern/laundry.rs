@@ -174,7 +174,7 @@ const PEGS_ABOVE: f32 = 1.2;
 
 pub(super) struct Laundry {
     /// Every garment's drawings, one after the other.
-    art: Vec<usvg::Tree>,
+    art: Vec<super::Art>,
     /// Where each garment's drawings start in `art`.
     first: Vec<usize>,
     /// Each drawing rasterised for each kind it is used for, at one view's
@@ -217,7 +217,7 @@ impl Laundry {
             .iter()
             .flat_map(|g| g.iter())
             .map(|svg| {
-                usvg::Tree::from_str(svg, &usvg::Options::default())
+                super::Art::parse(svg, &usvg::Options::default())
                     .unwrap_or_else(|e| panic!("laundry doesn't parse: {e}"))
             })
             .collect();

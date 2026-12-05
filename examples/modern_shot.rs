@@ -219,6 +219,7 @@ fn main() {
                     mice: frame.mice.clone(),
                     hole_mice: frame.hole_mice.clone(),
                     eating: frame.eating,
+                    dog: frame.dog,
                     laundry: frame.laundry.clone(),
                     badges: frame.badges.clone(),
                     dirt: frame.dirt.clone(),

@@ -1,0 +1,161 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="144" viewBox="0 0 220 144"><defs>
+    <linearGradient id="gradVividMagenta" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ff5cd6"/>
+      <stop offset="55%" stop-color="#f024be"/>
+      <stop offset="100%" stop-color="#b8148f"/>
+    </linearGradient>
+
+    <linearGradient id="gradMedMagenta" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e37ec7"/>
+      <stop offset="55%" stop-color="#d45bb3"/>
+      <stop offset="100%" stop-color="#9e3b83"/>
+    </linearGradient>
+
+    <linearGradient id="gradCyanGold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6ef2ff"/>
+      <stop offset="55%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+
+    <symbol id="tag_char_H" viewBox="0 0 96 124">
+      <g stroke-linejoin="round" stroke-linecap="round">
+        <!-- Main weathered chisel-marker silhouette -->
+        <path d="M 18,16 L 38,14 L 35,34 L 39,37 L 35,41 L 33,53 L 61,51 L 64,15 L 84,13 L 80,44 L 76,47 L 80,50 L 73,108 L 53,110 L 56,84 L 52,81 L 56,77 L 58,68 L 30,70 L 26,109 L 6,111 L 11,68 L 15,65 L 11,62 Z" stroke="#161318" stroke-width="6.5"/>
+        <!-- Top chisel highlights -->
+        <path d="M 21,20 L 34,19 M 67,19 L 80,18 M 36,56 L 56,55" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.65"/>
+        <!-- Dry-brush scratches & chips -->
+        <path d="M 23,30 L 21,46 M 71,32 L 69,48 M 18,82 L 16,98 M 64,88 L 62,101" fill="none" stroke="#161318" stroke-width="2.8"/>
+        <!-- Stray paint flecks -->
+        <circle cx="10" cy="24" r="2.2" fill="#161318"/>
+        <circle cx="88" cy="36" r="1.8" fill="#161318"/>
+        <circle cx="46" cy="44" r="1.6" fill="#161318"/>
+        <circle cx="81" cy="96" r="2.3" fill="#161318"/>
+      </g>
+    </symbol>
+
+    <symbol id="tag_char_I" viewBox="0 0 64 124">
+      <g stroke-linejoin="round" stroke-linecap="round">
+        <!-- Slanted chisel-marker I with flared top/bottom caps -->
+        <path d="M 16,15 L 54,13 L 52,29 L 41,30 L 38,54 L 42,57 L 38,61 L 34,93 L 46,92 L 44,109 L 6,111 L 8,94 L 19,93 L 22,70 L 18,67 L 22,63 L 26,31 L 14,32 Z" stroke="#161318" stroke-width="6.5"/>
+        <!-- Highlights -->
+        <path d="M 19,19 L 49,17 M 29,36 L 27,54" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.65"/>
+        <!-- Dry-brush scratches -->
+        <path d="M 31,42 L 29,58 M 26,74 L 24,88" fill="none" stroke="#161318" stroke-width="2.6"/>
+        <!-- Paint flecks -->
+        <circle cx="52" cy="44" r="2.0" fill="#161318"/>
+        <circle cx="10" cy="82" r="1.8" fill="#161318"/>
+      </g>
+    </symbol>
+
+    <symbol id="tag_char_excl" viewBox="0 0 58 124">
+      <g stroke-linejoin="round" stroke-linecap="round">
+        <!-- Upper tapered slash -->
+        <path d="M 22,14 L 46,12 L 39,52 L 35,55 L 38,59 L 34,79 L 18,80 L 20,44 L 24,41 L 20,37 Z" stroke="#161318" stroke-width="6.5"/>
+        <!-- Chipped bottom dot -->
+        <path d="M 16,93 L 35,91 L 33,103 L 29,105 L 32,108 L 31,111 L 14,112 Z" stroke="#161318" stroke-width="6.5"/>
+        <!-- Highlights -->
+        <path d="M 26,18 L 41,17 M 20,96 L 30,95" fill="none" stroke="#ffffff" stroke-width="2.4" opacity="0.65"/>
+        <!-- Dry-brush scratch -->
+        <path d="M 30,28 L 28,48" fill="none" stroke="#161318" stroke-width="2.6"/>
+        <!-- Stray paint flecks -->
+        <circle cx="48" cy="70" r="2.1" fill="#161318"/>
+        <circle cx="11" cy="102" r="1.8" fill="#161318"/>
+        <circle cx="42" cy="107" r="1.6" fill="#161318"/>
+      </g>
+    </symbol>
+
+    <symbol id="tag_char_C" viewBox="0 0 92 124">
+      <g stroke-linejoin="round" stroke-linecap="round">
+        <!-- Bold angled C with notched outer spine and flared chisel terminals -->
+        <path d="M 80,22 L 75,41 L 58,34 C 46,30 35,36 32,50 L 29,68 C 27,82 36,90 50,89 L 69,86 L 66,105 C 48,111 26,110 15,96 C 7,86 7,72 9,58 L 13,54 L 10,50 C 13,32 24,18 44,14 C 58,12 70,15 80,22 Z" stroke="#161318" stroke-width="6.5"/>
+        <!-- Highlights -->
+        <path d="M 32,23 C 44,17 60,17 73,23 M 17,62 L 15,78" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.65"/>
+        <!-- Dry-brush scratches -->
+        <path d="M 21,42 L 19,58 M 20,76 L 23,90" fill="none" stroke="#161318" stroke-width="2.8"/>
+        <!-- Paint flecks -->
+        <circle cx="84" cy="46" r="2.1" fill="#161318"/>
+        <circle cx="7" cy="36" r="1.7" fill="#161318"/>
+        <circle cx="74" cy="108" r="2.0" fill="#161318"/>
+      </g>
+    </symbol>
+
+    <symbol id="tag_char_A" viewBox="0 0 100 124">
+      <g stroke-linejoin="round" stroke-linecap="round">
+        <!-- Dynamic slanted street-tag A with open-angle notch & weathered crossbar -->
+        <path d="M 42,14 L 66,13 L 92,109 L 71,111 L 65,86 L 34,88 L 27,111 L 6,112 L 24,62 L 28,59 L 25,55 Z M 51,36 L 40,70 L 60,69 Z" fill-rule="evenodd" stroke="#161318" stroke-width="6.5"/>
+        <!-- Highlights -->
+        <path d="M 45,19 L 62,18 M 36,75 L 61,74" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.65"/>
+        <!-- Dry-brush scratches -->
+        <path d="M 31,46 L 26,64 M 72,54 L 77,74" fill="none" stroke="#161318" stroke-width="2.8"/>
+        <!-- Paint flecks -->
+        <circle cx="16" cy="48" r="2.0" fill="#161318"/>
+        <circle cx="84" cy="40" r="2.2" fill="#161318"/>
+        <circle cx="48" cy="98" r="1.7" fill="#161318"/>
+      </g>
+    </symbol>
+
+    <symbol id="tag_char_T" viewBox="0 0 92 124">
+      <g stroke-linejoin="round" stroke-linecap="round">
+        <!-- Slanted chisel-marker T with hooked serif ends and weathered stem -->
+        <path d="M 10,16 L 86,12 L 82,34 L 70,32 L 56,33 L 52,62 L 56,65 L 52,69 L 47,109 L 26,111 L 31,74 L 27,71 L 31,67 L 36,34 L 18,35 L 8,38 Z" stroke="#161318" stroke-width="6.5"/>
+        <!-- Highlights -->
+        <path d="M 15,20 L 79,17 M 41,40 L 39,58" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.65"/>
+        <!-- Dry-brush scratches -->
+        <path d="M 28,25 L 46,24 M 42,76 L 40,94" fill="none" stroke="#161318" stroke-width="2.8"/>
+        <!-- Paint flecks -->
+        <circle cx="88" cy="24" r="2.0" fill="#161318"/>
+        <circle cx="20" cy="84" r="1.9" fill="#161318"/>
+        <circle cx="57" cy="96" r="2.2" fill="#161318"/>
+      </g>
+    </symbol>
+
+    <symbol id="tag_char_dash" viewBox="0 0 74 124">
+      <g stroke-linejoin="round" stroke-linecap="round">
+        <!-- Chisel-marker horizontal slash with weathered edge notches -->
+        <path d="M 10,53 L 66,49 L 63,68 L 44,69 L 41,66 L 38,69 L 7,71 L 9,62 L 13,60 L 9,58 Z" stroke="#161318" stroke-width="6.5"/>
+        <!-- Highlight -->
+        <path d="M 14,56 L 60,53" fill="none" stroke="#ffffff" stroke-width="2.4" opacity="0.65"/>
+        <!-- Dry-brush scratch -->
+        <path d="M 24,62 L 36,61" fill="none" stroke="#161318" stroke-width="2.4"/>
+        <!-- Paint flecks -->
+        <circle cx="16" cy="43" r="1.9" fill="#161318"/>
+        <circle cx="60" cy="77" r="2.1" fill="#161318"/>
+        <circle cx="32" cy="79" r="1.5" fill="#161318"/>
+      </g>
+    </symbol>
+
+    <symbol id="label_HI" viewBox="0 0 220 144">
+      <!-- Subtle dark street aura -->
+      <path d="M 14,126 Q 110,118 206,128 L 198,137 Q 110,129 18,135 Z" fill="#161318" opacity="0.85"/>
+      <!-- Chipped chisel-marker swoosh underline -->
+      <path d="M 18,125 Q 108,116 202,126 L 194,133 Q 145,128 112,128 L 108,125 L 104,128 Q 62,128 22,131 Z" fill="url(#gradVividMagenta)" stroke="#161318" stroke-width="4.5" stroke-linejoin="round"/>
+      <!-- Characters -->
+      <g transform="rotate(-3 110 66)">
+        <use href="#tag_char_H" x="8" y="4" width="96" height="124" fill="url(#gradVividMagenta)"/>
+        <use href="#tag_char_I" x="98" y="4" width="64" height="124" fill="url(#gradVividMagenta)"/>
+        <use href="#tag_char_excl" x="154" y="4" width="58" height="124" fill="url(#gradVividMagenta)"/>
+      </g>
+    </symbol>
+
+    <symbol id="label_CAT" viewBox="0 0 280 144">
+      <!-- Subtle dark street aura -->
+      <path d="M 16,126 Q 140,117 264,128 L 254,137 Q 140,129 22,135 Z" fill="#161318" opacity="0.85"/>
+      <!-- Chipped chisel-marker swoosh underline -->
+      <path d="M 20,125 Q 138,116 260,126 L 250,133 Q 185,128 148,128 L 144,125 L 140,128 Q 82,128 24,131 Z" fill="url(#gradMedMagenta)" stroke="#161318" stroke-width="4.5" stroke-linejoin="round"/>
+      <!-- Characters -->
+      <g transform="rotate(-2.5 140 66)">
+        <use href="#tag_char_C" x="6" y="4" width="92" height="124" fill="url(#gradMedMagenta)"/>
+        <use href="#tag_char_A" x="92" y="4" width="100" height="124" fill="url(#gradMedMagenta)"/>
+        <use href="#tag_char_T" x="184" y="4" width="92" height="124" fill="url(#gradMedMagenta)"/>
+      </g>
+    </symbol>
+
+    <symbol id="label_DASH" viewBox="0 0 88 124">
+      <g transform="rotate(-2 44 62)">
+        <use href="#tag_char_dash" x="7" y="0" width="74" height="124" fill="url(#gradVividMagenta)"/>
+      </g>
+    </symbol>
+  </defs>
+
+  <use href="#label_HI" width="220" height="144"/></svg>

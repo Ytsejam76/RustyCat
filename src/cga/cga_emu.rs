@@ -168,6 +168,8 @@ pub struct ModernFrame {
     pub hole_mice: Vec<HoleMouse>,
     /// The cat eating from a bowl, and its picture's block.
     pub eating: Option<(Eating, Rect)>,
+    /// The walking dog, where the modern look replaces it.
+    pub dog: Option<crate::scene::WalkingDog>,
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; crate::scene::MICE],
     /// The caught mice's score badges: their line and place.
@@ -227,6 +229,7 @@ impl Framebuffer {
         self.modern_look.store(modern, Ordering::Release);
     }
 
+    /// Whether the window shows the modern look.
     pub fn modern_look(&self) -> bool {
         self.modern_look.load(Ordering::Acquire)
     }
@@ -408,6 +411,16 @@ impl Framebuffer {
         self.scene().eating_erased();
     }
 
+    /// The game drew the walking dog with this blit.
+    pub fn dog_drawn(&self, patch: CatPatch, dog: crate::scene::WalkingDog) {
+        self.scene().dog_drawn(patch, dog);
+    }
+
+    /// The walking dog is off the screen, or carrying the cat.
+    pub fn dog_gone(&self) {
+        self.scene().dog_gone();
+    }
+
     /// The game put the background back over hole mouse `i`.
     pub fn hole_mouse_erased(&self, i: usize) {
         self.scene().hole_mouse_erased(i);
@@ -472,6 +485,7 @@ impl Framebuffer {
             mice: replaced.mice,
             hole_mice: replaced.hole_mice,
             eating: replaced.eating,
+            dog: replaced.dog,
             laundry,
             badges,
             dirt,

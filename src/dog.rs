@@ -7,7 +7,7 @@
 //! dog grabs it and runs off the screen with it.
 
 use crate::blitting::{
-    allocate_slot, bitblt_blocks, blit_cat_slot, blit_masked_blend, compute_offset,
+    allocate_slot, bitblt_blocks, blit_cat_slot, blit_the_dog, compute_offset,
     restore_background_slot, save_background_slot,
 };
 use crate::cga::cga_emu::CGAEmulator;
@@ -73,6 +73,9 @@ pub struct DogState {
     back_buffer: MemoryReference,
     /// DS:000E — a frame cut down at the screen edge (CS:2059).
     clip_buffer: MemoryReference,
+    /// Pixels of the dog cut off at the left edge while it slides there (its
+    /// true left edge is that far left of `x`), for the modern look.
+    hidden_left: u32,
     pub sound_params: DogIntroSoundParams,
 }
 
@@ -96,6 +99,7 @@ impl Default for DogState {
             step_counter: 0,
             back_buffer: allocate_slot(DOG_DESC),
             clip_buffer: allocate_slot(DOG_DESC),
+            hidden_left: 0,
             sound_params: DogIntroSoundParams::default(),
         }
     }
@@ -148,9 +152,11 @@ impl DogState {
         let mut src = self.sprite.addr();
         if right_edge {
             self.x = u32::from(hidden) * 8 + 0x120;
+            self.hidden_left = 0;
         } else {
             src += usize::from(hidden) * 2;
             self.x = 0;
+            self.hidden_left = u32::from(hidden) * 8;
         }
         // CS:2D70: copy the visible columns out of the 4-word-wide frame.
         blit_cat_slot(self.clip_buffer, src, desc.with_stride(4));
@@ -160,6 +166,7 @@ impl DogState {
     /// Show the whole current frame (DS:1CC4 = 0x0F04).
     pub fn unclip(&mut self) {
         self.sprite.set_desc(DOG_DESC);
+        self.hidden_left = 0;
     }
 
     /// Use the first walking frame, unclipped.
@@ -185,9 +192,17 @@ impl DogState {
         let back = self.back_buffer.with_desc(desc);
         if !self.carrying() {
             // CS:2CCC: masked by the frame's own pixels.
-            blit_masked_blend(gc, self.active_rect_offset, back, self.sprite);
+            let dog = crate::scene::WalkingDog {
+                x: self.x as i32 - self.hidden_left as i32,
+                y: self.y,
+                facing_left: self.facing == HorizDirection::Leftward,
+            };
+            blit_the_dog(gc, self.active_rect_offset, back, self.sprite, dog);
             gc.set_needs_redraw();
         } else {
+            // The modern look has no art of the dog with the cat: the
+            // original's shows.
+            gc.framebuffer_ref().dog_gone();
             save_background_slot(gc, &back, desc, self.active_rect_offset);
             bitblt_blocks(gc, self.active_rect_offset, &self.sprite);
         }
@@ -195,6 +210,7 @@ impl DogState {
 
     /// CS:20E1 — put back what was under the dog.
     pub fn restore(&self, gc: &mut CGAEmulator) {
+        gc.framebuffer_ref().dog_gone();
         if self.back_buffer_desc.height() == 0 || self.back_buffer_desc.width() == 0 {
             return;
         }

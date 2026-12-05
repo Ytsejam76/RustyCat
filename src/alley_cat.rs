@@ -190,6 +190,8 @@ pub struct AlleyCat {
     prev_animation_tick: ClockTick, // u16, DS:0544
 
     sound_service: SoundService,
+    /// The modern look's title music.
+    title_theme: crate::sound::theme::TitleTheme,
 
     frame_update_timer: ClockTick, // u16, DS:057D — BIOS tick snapshot
     some_animation_frame: u32,     // u16, DS:057F — per-frame cadence value
@@ -334,6 +336,7 @@ impl AlleyCat {
             prev_animation_tick: now, // u16, DS:0544    — last frame tick snapshot
 
             sound_service: SoundService::new(config),
+            title_theme: crate::sound::theme::TitleTheme::new(),
 
             frame_update_timer: now, // u16, DS:057D    — BIOS tick snapshot
             some_animation_frame: 0, // u16, DS:057F    — per-frame cadence value
@@ -1613,7 +1616,29 @@ impl AlleyCat {
 
     // This is called from the window loop
     // CS:5D54
+    /// The title screen's loop, with its music: the original's melody, or
+    /// in the modern look its theme (switching with the look).
     fn main_screen_loop(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) {
+        self.title_screen_loop(gc, kb);
+        self.title_theme.stop();
+    }
+
+    /// In the modern look the theme plays instead of the original's melody
+    /// (which starts again from its beginning when the look goes back).
+    /// True when the melody should go on.
+    fn title_music(&mut self, gc: &CGAEmulator) -> bool {
+        let modern = gc.framebuffer_ref().modern_look();
+        if modern && !self.title_theme.is_playing() {
+            self.sound_service.stop_player();
+            self.title_theme.start();
+        } else if !modern && self.title_theme.is_playing() {
+            self.title_theme.stop();
+            self.sound_service.restart_music();
+        }
+        !self.title_theme.is_playing()
+    }
+
+    fn title_screen_loop(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) {
         let now = ClockTick::now();
 
         info!("Main screen loop entry");
@@ -1649,7 +1674,9 @@ impl AlleyCat {
             }
 
             // CS:5DA7
-            self.sound_service.play_music();
+            if self.title_music(gc) {
+                self.sound_service.play_music();
+            }
             self.main_screen_tick(gc, kb);
 
             thread::sleep(Duration::from_secs_f32(INTER_TICK_SLEEP_SEC));
