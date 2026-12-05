@@ -11,7 +11,7 @@ use resvg::tiny_skia::Pixmap;
 use resvg::usvg;
 
 use super::{Art, View};
-use crate::scene::HeartTile;
+use crate::scene::{FlyingArrow, HeartTile};
 
 const RED: [&str; 4] = [
     include_str!("../../assets/modern/rooms/cupid/hearts/heart_red_1.svg"),
@@ -185,6 +185,44 @@ impl Hearts {
             }
         }
         self.shown = shown;
+    }
+}
+
+const ARROW: &str = include_str!("../../assets/modern/rooms/cupid/arrow.svg");
+/// The game's arrow: a 16 by 8 sprite, flying 5 pixels across and 2 down
+/// a step; drawn pointing that way, about 22 degrees down.
+const ARROW_SPRITE: (f32, f32) = (16.0, 8.0);
+const ARROW_STEP: (f32, f32) = (5.0, 2.0);
+
+/// Cupid's arrow, from `assets/modern/rooms/cupid/arrow.svg` (drawn level,
+/// pointing right; its page size is game pixels), turned along its flight.
+pub(super) struct CupidArrow {
+    art: Option<Art>,
+}
+
+impl CupidArrow {
+    pub(super) fn new(options: &usvg::Options) -> Self {
+        Self {
+            art: Art::parse(ARROW, options)
+                .map_err(|e| log::warn!("the arrow won't load: {e}"))
+                .ok(),
+        }
+    }
+
+    /// Draw `arrow` (the game's) into `out`, the canvas of `view`.
+    pub(super) fn draw(&self, out: &mut [u8], view: &View, arrow: Option<FlyingArrow>) {
+        let (Some(arrow), Some(art)) = (arrow, &self.art) else {
+            return;
+        };
+        let down = ARROW_STEP.1.atan2(ARROW_STEP.0).to_degrees();
+        let degrees = if arrow.left { -down } else { down };
+        let Some(p) = super::rasterise_turned(art, view.scale, arrow.left, degrees) else {
+            return;
+        };
+        // Turned about its middle, on the sprite's middle.
+        let x = view.x(arrow.x as f32 + ARROW_SPRITE.0 / 2.0) - p.width() as f32 / 2.0;
+        let y = view.y(arrow.y as f32 + ARROW_SPRITE.1 / 2.0) - p.height() as f32 / 2.0;
+        super::blend(out, view.width, &p, x.round() as i32, y.round() as i32);
     }
 }
 

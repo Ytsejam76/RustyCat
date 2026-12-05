@@ -170,6 +170,8 @@ pub struct ModernFrame {
     pub eating: Option<(Eating, Rect)>,
     /// The walking dog, where the modern look replaces it.
     pub dog: Option<crate::scene::WalkingDog>,
+    /// Cupid's arrow, where the modern look replaces it.
+    pub arrow: Option<crate::scene::FlyingArrow>,
     /// The characters the game wrote in its text grid, still on the screen
     /// (taken off `vram`: the modern look sets them in its own lettering).
     pub text: Vec<crate::scene::TextCell>,
@@ -185,6 +187,8 @@ pub struct ModernFrame {
     pub dirt: Vec<Rect>,
     /// The game is in the alley (where the modern look has its art).
     pub alley: bool,
+    /// The room the game is playing (a `RoomId`; 0 is the alley).
+    pub game_room: u8,
     /// The game is on its title screen.
     pub title: bool,
     /// Which fence the game built last (a count): a new one means new planks.
@@ -425,6 +429,11 @@ impl Framebuffer {
         self.scene().heart_drawn(tile, g.as_ref().as_ref());
     }
 
+    /// The game drew Cupid's arrow with this blit.
+    pub fn arrow_drawn(&self, patch: CatPatch, arrow: crate::scene::FlyingArrow) {
+        self.scene().arrow_drawn(patch, arrow);
+    }
+
     /// The game drew a head of the bonus screen.
     pub fn head_drawn(&self, head: crate::scene::BonusHead) {
         let g = self.buf.lock().expect("framebuffer mutex poisoned");
@@ -462,6 +471,11 @@ impl Framebuffer {
         self.scene().cat_replaceable = replaceable;
     }
 
+    /// The game is playing room `room` (a `RoomId`; 0 is the alley).
+    pub fn set_game_room(&self, room: u8) {
+        self.scene().game_room = room;
+    }
+
     /// The screen without the cat and the mice, and where they were. VRAM
     /// and their blits are read under the same lock the game writes with, so
     /// they match.
@@ -491,7 +505,7 @@ impl Framebuffer {
                 .collect();
             (
                 scene.remove(&mut vram),
-                scene.cat_replaceable,
+                scene.cat_replaceable && scene.game_room == 0,
                 scene.laundry.clone(),
                 badges,
                 scene.dirt.clone(),
@@ -512,6 +526,8 @@ impl Framebuffer {
             hole_mice: replaced.hole_mice,
             eating: replaced.eating,
             dog: replaced.dog,
+            arrow: replaced.arrow,
+            game_room: self.scene().game_room,
             text: replaced.text,
             hearts: replaced.hearts,
             heads: replaced.heads,

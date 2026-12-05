@@ -2053,6 +2053,7 @@ impl AlleyCat {
         let now = ClockTick::now();
         // The modern look has art for the cat in the alley, the Swiss
         // cheese room, the sleeping dogs room and Cupid's room, so far.
+        gc.framebuffer_ref().set_game_room(self.room.into());
         gc.framebuffer_ref().set_cat_replaceable(matches!(
             self.room,
             RoomId::MainOutside

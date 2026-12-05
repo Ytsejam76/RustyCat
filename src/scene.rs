@@ -146,6 +146,16 @@ pub struct WalkingDog {
     pub facing_left: bool,
 }
 
+/// Cupid's arrow, as the original last drew it: flying 5 pixels across and
+/// 2 down a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FlyingArrow {
+    /// The top left of its 16 by 8 sprite, in pixels.
+    pub x: u32,
+    pub y: u32,
+    pub left: bool,
+}
+
 /// A character the game wrote in its 8 by 8 text grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextCell {
@@ -520,6 +530,8 @@ impl CatPatch {
 pub struct SceneState {
     /// The modern look only replaces the sprites where it has their art.
     pub cat_replaceable: bool,
+    /// The room the game is playing (a `RoomId`; 0 is the alley).
+    pub game_room: u8,
     pub cat: Option<CatInfo>,
     /// The cat's blits not yet erased, each with when it was drawn (a count
     /// shared with the mice's).
@@ -541,6 +553,8 @@ pub struct SceneState {
     eating: Option<(u64, CatPatch, Eating)>,
     /// The walking dog, while it is on the screen (not carrying the cat).
     walking_dog: Option<(u64, CatPatch, WalkingDog)>,
+    /// Cupid's arrow, while it flies.
+    arrow: Option<(u64, CatPatch, FlyingArrow)>,
     /// The characters written in the text grid, by cell.
     written: std::collections::HashMap<(u32, u32), Written>,
     /// Cupid's hearts and the bonus screen's heads, by their place.
@@ -585,6 +599,8 @@ pub struct Replaced {
     pub eating: Option<(Eating, Rect)>,
     /// The walking dog.
     pub dog: Option<WalkingDog>,
+    /// Cupid's arrow.
+    pub arrow: Option<FlyingArrow>,
     /// The characters written in the text grid still on the screen.
     pub text: Vec<TextCell>,
     /// Cupid's hearts still on the screen (taken off `vram`).
@@ -653,6 +669,7 @@ impl SceneState {
     /// The game left the screen its pieces (hearts, heads) were drawn on.
     pub fn pieces_gone(&mut self) {
         self.pieces.clear();
+        self.arrow = None;
     }
 
     /// The game drew Cupid's `tile`; `vram` is the screen after.
@@ -725,6 +742,12 @@ impl SceneState {
         self.walking_dog = Some((self.drawn, patch, dog));
     }
 
+    /// Cupid's arrow was drawn with this blit.
+    pub fn arrow_drawn(&mut self, patch: CatPatch, arrow: FlyingArrow) {
+        self.drawn += 1;
+        self.arrow = Some((self.drawn, patch, arrow));
+    }
+
     /// The game took the walking dog off the screen, or it is carrying the
     /// cat (which the modern look leaves to the original).
     pub fn dog_gone(&mut self) {
@@ -785,6 +808,7 @@ impl SceneState {
         self.hole_mice = Default::default();
         self.eating = None;
         self.walking_dog = None;
+        self.arrow = None;
     }
 
     pub fn mice_gone(&mut self) {
@@ -972,6 +996,10 @@ impl SceneState {
             .walking_dog
             .as_ref()
             .filter(|(_, p, _)| p.intact_drawn(&vram[..]) >= MIN_INTACT);
+        let arrow = self
+            .arrow
+            .as_ref()
+            .filter(|(_, p, _)| p.intact_drawn(&vram[..]) >= MIN_INTACT);
         let hole_mice: Vec<_> = self
             .hole_mice
             .iter()
@@ -986,6 +1014,7 @@ impl SceneState {
             .chain(hole_mice.iter().map(|(_, (n, p, _))| (*n, p)))
             .chain(eating.iter().map(|(n, p, _)| (*n, p)))
             .chain(dog.iter().map(|(n, p, _)| (*n, p)))
+            .chain(arrow.iter().map(|(n, p, _)| (*n, p)))
             .collect();
         if cat.is_some() {
             blits.extend(self.patches.iter().map(|(n, p)| (*n, p)));
@@ -1013,6 +1042,7 @@ impl SceneState {
             mice: mice.iter().map(|(_, p, info)| (*info, p.rect())).collect(),
             eating: eating.map(|(_, p, e)| (*e, p.rect())),
             dog: dog.map(|(_, _, d)| *d),
+            arrow: arrow.map(|(_, _, a)| *a),
             text: Vec::new(),
             hearts: Vec::new(),
             heads: Vec::new(),

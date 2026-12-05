@@ -11,7 +11,7 @@
 //! the cat lives in `alley_cat::cupid`.
 
 use crate::blitting::{
-    allocate_slot, bitblt_blocks, blit_masked_blend, compute_offset, memcpy_to_vmem,
+    Blended, allocate_slot, bitblt_blocks, blit_masked_blend_noted, compute_offset, memcpy_to_vmem,
 };
 use crate::cga::cga_emu::{BYTES_PER_LINE, CGAEmulator, PLANE_OFFSET};
 use crate::game_data::{ByteTable, WordTable, ds};
@@ -210,11 +210,16 @@ impl Arrow {
             sprite += 0xC0;
         }
         self.drawn = self.offset;
-        blit_masked_blend(
+        blit_masked_blend_noted(
             gc,
             self.drawn,
             self.back.with_desc(ARROW_DESC),
             MemoryReference::from_addr(sprite, ARROW_DESC),
+            Blended::Arrow(crate::scene::FlyingArrow {
+                x: self.x,
+                y: u32::from(self.y),
+                left: self.dir == -1,
+            }),
         );
         gc.set_needs_redraw();
     }

@@ -208,6 +208,8 @@ pub struct ModernRenderer {
     lettering: text::Lettering,
     /// Cupid's floors.
     hearts: cupid::Hearts,
+    /// Cupid's arrow.
+    arrow: cupid::CupidArrow,
     /// The last cat still shown a moment after it went from the frames:
     /// until a frame is drawn without it, the window must keep drawing (a
     /// still screen wouldn't, and would keep it).
@@ -305,6 +307,7 @@ impl ModernRenderer {
             walking_dogs: walking_dog::WalkingDogs::new(),
             lettering: text::Lettering::new(),
             hearts: cupid::Hearts::new(&options),
+            arrow: cupid::CupidArrow::new(&options),
             cat_held: false,
             heads: bonus::Heads::new(&options),
             run: seed_from_clock() | 1,
@@ -517,10 +520,7 @@ impl ModernRenderer {
         }
         // Cupid's floors, under everything on them (only in the room: on
         // the way out the screen changes before the game says so).
-        let in_cupids_room = frame
-            .room
-            .as_ref()
-            .is_some_and(|(r, _)| *r == u8::from(crate::room::RoomId::CupidLoveRoom));
+        let in_cupids_room = frame.game_room == u8::from(crate::room::RoomId::CupidLoveRoom);
         let hearts: &[_] = if in_cupids_room { &frame.hearts } else { &[] };
         self.hearts.draw(out, view, hearts, Instant::now());
         // The bonus screen's heads.
@@ -589,6 +589,10 @@ impl ModernRenderer {
             broom_rests.map(|r| (r, &mut broom as &mut dyn FnMut(&mut [u8]))),
             now,
         );
+        // Cupid's arrow, flying in front of everything in the room.
+        if in_cupids_room {
+            self.arrow.draw(out, view, frame.arrow);
+        }
         // The game's text over it all (the title draws its own).
         if !frame.title && !frame.text.is_empty() {
             self.lettering

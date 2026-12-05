@@ -774,16 +774,22 @@ pub(crate) fn blit_masked_blend(
     masked_blend(gc, dest, background, pattern, None);
 }
 
-/// [`blit_masked_blend`] for the walking dog: also notes the blit for the
-/// modern look, which draws its own dog in its place.
-pub(crate) fn blit_the_dog(
+/// What a [`blit_masked_blend`] drew, for the modern look, which draws its
+/// own in its place.
+pub(crate) enum Blended {
+    Dog(crate::scene::WalkingDog),
+    Arrow(crate::scene::FlyingArrow),
+}
+
+/// [`blit_masked_blend`], noting the blit as `what` for the modern look.
+pub(crate) fn blit_masked_blend_noted(
     gc: &mut CGAEmulator,
     dest: usize,
     background: MemoryReference,
     pattern: MemoryReference,
-    dog: crate::scene::WalkingDog,
+    what: Blended,
 ) {
-    masked_blend(gc, dest, background, pattern, Some(dog));
+    masked_blend(gc, dest, background, pattern, Some(what));
 }
 
 fn masked_blend(
@@ -791,7 +797,7 @@ fn masked_blend(
     dest: usize,
     background: MemoryReference,
     pattern: MemoryReference,
-    noted: Option<crate::scene::WalkingDog>,
+    noted: Option<Blended>,
 ) {
     let start = dest;
     let mut written = Vec::new();
@@ -885,9 +891,9 @@ fn masked_blend(
                 dest += BYTES_PER_LINE;
             }
         }
-        if let Some(dog) = noted {
-            // Noted with VRAM still locked, as the cat's blits are. The dog's
-            // pixels: those its blit changed.
+        if let Some(what) = noted {
+            // Noted with VRAM still locked, as the cat's blits are. The
+            // sprite's pixels: those its blit changed.
             let saved = background_slice[..total_words].to_vec();
             let mask = saved
                 .iter()
@@ -906,7 +912,10 @@ fn masked_blend(
                 mask,
                 written,
             };
-            gc.framebuffer_ref().dog_drawn(patch, dog);
+            match what {
+                Blended::Dog(dog) => gc.framebuffer_ref().dog_drawn(patch, dog),
+                Blended::Arrow(arrow) => gc.framebuffer_ref().arrow_drawn(patch, arrow),
+            }
         }
     }
 }

@@ -7,7 +7,7 @@
 //! dog grabs it and runs off the screen with it.
 
 use crate::blitting::{
-    allocate_slot, bitblt_blocks, blit_cat_slot, blit_the_dog, compute_offset,
+    allocate_slot, bitblt_blocks, blit_cat_slot, blit_masked_blend_noted, compute_offset,
     restore_background_slot, save_background_slot,
 };
 use crate::cga::cga_emu::CGAEmulator;
@@ -197,7 +197,13 @@ impl DogState {
                 y: self.y,
                 facing_left: self.facing == HorizDirection::Leftward,
             };
-            blit_the_dog(gc, self.active_rect_offset, back, self.sprite, dog);
+            blit_masked_blend_noted(
+                gc,
+                self.active_rect_offset,
+                back,
+                self.sprite,
+                crate::blitting::Blended::Dog(dog),
+            );
             gc.set_needs_redraw();
         } else {
             // The modern look has no art of the dog with the cat: the
