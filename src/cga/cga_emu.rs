@@ -173,6 +173,10 @@ pub struct ModernFrame {
     /// The characters the game wrote in its text grid, still on the screen
     /// (taken off `vram`: the modern look sets them in its own lettering).
     pub text: Vec<crate::scene::TextCell>,
+    /// Cupid's hearts still on the screen (taken off `vram`).
+    pub hearts: Vec<crate::scene::HeartTile>,
+    /// The bonus screen's heads still on the screen (taken off `vram`).
+    pub heads: Vec<crate::scene::BonusHead>,
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; crate::scene::MICE],
     /// The caught mice's score badges: their line and place.
@@ -414,6 +418,18 @@ impl Framebuffer {
         self.scene().eating_erased();
     }
 
+    /// The game drew one of Cupid's hearts.
+    pub fn heart_drawn(&self, tile: crate::scene::HeartTile) {
+        let g = self.buf.lock().expect("framebuffer mutex poisoned");
+        self.scene().heart_drawn(tile, g.as_ref().as_ref());
+    }
+
+    /// The game drew a head of the bonus screen.
+    pub fn head_drawn(&self, head: crate::scene::BonusHead) {
+        let g = self.buf.lock().expect("framebuffer mutex poisoned");
+        self.scene().head_drawn(head, g.as_ref().as_ref());
+    }
+
     /// The game wrote a character in its text grid.
     pub fn text_written(&self, cell: crate::scene::TextCell) {
         let g = self.buf.lock().expect("framebuffer mutex poisoned");
@@ -496,6 +512,8 @@ impl Framebuffer {
             eating: replaced.eating,
             dog: replaced.dog,
             text: replaced.text,
+            hearts: replaced.hearts,
+            heads: replaced.heads,
             laundry,
             badges,
             dirt,

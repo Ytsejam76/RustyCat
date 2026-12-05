@@ -170,12 +170,81 @@ struct Written {
 
 /// The byte offset of each of a text cell's bytes, row by row.
 fn cell_bytes(col: u32, row: u32) -> impl Iterator<Item = usize> {
-    let (x, y) = (col as usize * 8, row as usize * 8);
-    (0..8).flat_map(move |r| {
+    rect_bytes(col * 8, row * 8, 2, 8)
+}
+
+/// The byte offset of each byte of the block `bytes` wide and `lines` tall
+/// whose top left pixel is (`x`, `y`) (`x` a multiple of 4), row by row.
+fn rect_bytes(x: u32, y: u32, bytes: usize, lines: usize) -> impl Iterator<Item = usize> {
+    let (x, y) = (x as usize, y as usize);
+    (0..lines).flat_map(move |r| {
         let line = y + r;
         let at = (line & 1) * PLANE_OFFSET + (line >> 1) * BYTES_PER_LINE + x / 4;
-        [at, at + 1]
+        at..at + bytes
     })
+}
+
+/// A heart of Cupid's floors: a tile the game drew, solid (the cat stands
+/// on it) or broken (a hole).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeartTile {
+    /// The tile's top left, in pixels.
+    pub x: u32,
+    pub y: u32,
+    pub solid: bool,
+}
+
+/// A tile's size: 4 bytes (16 pixels) by 8 lines.
+const TILE_BYTES: usize = 4;
+const TILE_LINES: usize = 8;
+/// The colour of Cupid's room under its tiles (colour 1).
+const TILE_GROUND: u8 = 1;
+
+/// A head of the bonus screen: one of the climbing cat's places, 4 a row,
+/// in rows from the bottom (0) up; reached by the climb (drawn whole) or
+/// not yet (drawn faint).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BonusHead {
+    /// The head's top left, in pixels.
+    pub x: u32,
+    pub y: u32,
+    pub row: u32,
+    pub reached: bool,
+}
+
+/// A head's size: 5 bytes (20 pixels) by 12 lines; on black.
+const HEAD_BYTES: usize = 5;
+const HEAD_LINES: usize = 12;
+const HEAD_GROUND: u8 = 0;
+
+/// A piece of a screen the game drew (a heart, a head): what the modern
+/// look draws instead while its pixels are still on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Piece {
+    Heart(HeartTile),
+    Head(BonusHead),
+}
+
+impl Piece {
+    /// Its top left, its size (bytes across, lines) and the colour under it.
+    fn shape(&self) -> (u32, u32, usize, usize, u8) {
+        match *self {
+            Piece::Heart(h) => (h.x, h.y, TILE_BYTES, TILE_LINES, TILE_GROUND),
+            Piece::Head(h) => (h.x, h.y, HEAD_BYTES, HEAD_LINES, HEAD_GROUND),
+        }
+    }
+}
+
+/// A piece as the game drew it.
+#[derive(Clone, Debug)]
+struct NotedPiece {
+    piece: Piece,
+    bytes: Vec<u8>,
+}
+
+/// The 2-bit pixels of a byte, left to right.
+fn pixels(b: u8) -> [u8; 4] {
+    [b >> 6, (b >> 4) & 3, (b >> 2) & 3, b & 3]
 }
 
 /// The original walking dog's sprite, in pixels.
@@ -474,6 +543,8 @@ pub struct SceneState {
     walking_dog: Option<(u64, CatPatch, WalkingDog)>,
     /// The characters written in the text grid, by cell.
     written: std::collections::HashMap<(u32, u32), Written>,
+    /// Cupid's hearts and the bonus screen's heads, by their place.
+    pieces: std::collections::HashMap<(u32, u32), NotedPiece>,
     /// The cat diving through the cheese, while it is.
     pub dive: Option<Dive>,
     /// The sleeping dogs room's dogs, by spot.
@@ -516,6 +587,10 @@ pub struct Replaced {
     pub dog: Option<WalkingDog>,
     /// The characters written in the text grid still on the screen.
     pub text: Vec<TextCell>,
+    /// Cupid's hearts still on the screen (taken off `vram`).
+    pub hearts: Vec<HeartTile>,
+    /// The bonus screen's heads still on the screen (taken off `vram`).
+    pub heads: Vec<BonusHead>,
 }
 
 impl SceneState {
@@ -573,6 +648,66 @@ impl SceneState {
         }
         self.written
             .insert((cell.col, cell.row), Written { cell, bytes });
+    }
+
+    /// The game drew Cupid's `tile`; `vram` is the screen after.
+    pub fn heart_drawn(&mut self, tile: HeartTile, vram: &[u8]) {
+        self.piece_drawn(Piece::Heart(tile), vram);
+    }
+
+    /// The game drew a head of the bonus screen; `vram` is the screen after.
+    pub fn head_drawn(&mut self, head: BonusHead, vram: &[u8]) {
+        self.piece_drawn(Piece::Head(head), vram);
+    }
+
+    fn piece_drawn(&mut self, piece: Piece, vram: &[u8]) {
+        let (x, y, bytes, lines, _) = piece.shape();
+        let bytes = rect_bytes(x, y, bytes, lines)
+            .map(|at| vram.get(at).copied().unwrap_or(0))
+            .collect();
+        self.pieces.insert((x, y), NotedPiece { piece, bytes });
+    }
+
+    /// Take the noted pieces off `vram` (the pixels of each still as the
+    /// game drew them go back to the colour under it), and say which are
+    /// still there: most of their pixels unchanged (an arrow flying by
+    /// covers a little), the colour around the ink too (a black heart on a
+    /// screen cleared to black is gone).
+    fn erase_pieces(&self, vram: &mut [u8]) -> Vec<Piece> {
+        let mut kept_pieces = Vec::new();
+        for t in self.pieces.values() {
+            let (x, y, bytes, lines, ground) = t.piece.shape();
+            let at: Vec<usize> = rect_bytes(x, y, bytes, lines).collect();
+            let (mut all, mut kept) = (0, 0);
+            for (&a, &b) in at.iter().zip(&t.bytes) {
+                let Some(&now) = vram.get(a) else {
+                    continue;
+                };
+                for (p, q) in pixels(b).into_iter().zip(pixels(now)) {
+                    all += 1;
+                    kept += usize::from(p == q);
+                }
+            }
+            if all == 0 || kept * 3 < all * 2 {
+                continue;
+            }
+            for (&a, &b) in at.iter().zip(&t.bytes) {
+                let Some(now) = vram.get_mut(a) else {
+                    continue;
+                };
+                let mut out = 0u8;
+                for (p, q) in pixels(b).into_iter().zip(pixels(*now)) {
+                    out = (out << 2) | if p == q { ground } else { q };
+                }
+                *now = out;
+            }
+            kept_pieces.push(t.piece);
+        }
+        kept_pieces.sort_by_key(|p| {
+            let (x, y, ..) = p.shape();
+            (y, x)
+        });
+        kept_pieces
     }
 
     /// The walking dog was drawn with this blit.
@@ -634,6 +769,7 @@ impl SceneState {
     /// matches them).
     pub fn sprites_gone(&mut self) {
         self.written.clear();
+        self.pieces.clear();
         self.cat = None;
         self.patches.clear();
         self.mice = Default::default();
@@ -785,6 +921,12 @@ impl SceneState {
         text.sort_by_key(|c| (c.row, c.col));
         let mut replaced = self.remove_sprites(vram);
         replaced.text = text;
+        for piece in self.erase_pieces(vram) {
+            match piece {
+                Piece::Heart(h) => replaced.hearts.push(h),
+                Piece::Head(h) => replaced.heads.push(h),
+            }
+        }
         for dog in self.sleeping_dogs.iter().flatten() {
             dog.drawn.erase_from(&mut vram[..], DOG_WALL);
         }
@@ -863,6 +1005,8 @@ impl SceneState {
             eating: eating.map(|(_, p, e)| (*e, p.rect())),
             dog: dog.map(|(_, _, d)| *d),
             text: Vec::new(),
+            hearts: Vec::new(),
+            heads: Vec::new(),
             hole_mice: hole_mice
                 .iter()
                 .filter_map(|&(index, (_, p, lip))| {

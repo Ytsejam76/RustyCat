@@ -381,6 +381,12 @@ fn draw_tile(gc: &mut CGAEmulator, x: u32, y: u32, tile: u8) {
         compute_offset(x, y),
         &MemoryReference::from_addr(TILE_SPRITES.get(usize::from(tile / 2)), TILE_DESC),
     );
+    // For the modern look, which draws its own hearts.
+    gc.framebuffer().heart_drawn(crate::scene::HeartTile {
+        x,
+        y,
+        solid: tile == 0,
+    });
 }
 
 #[cfg(test)]

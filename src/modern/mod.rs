@@ -19,9 +19,11 @@ use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, convert_cga_to_rgba};
 use crate::scene::{self, CatInfo, CatPose, Dive, Rect};
 
 mod alley;
+mod bonus;
 mod cache;
 mod cat;
 mod cheese_room;
+mod cupid;
 mod fence;
 mod laundry;
 mod motion;
@@ -204,6 +206,10 @@ pub struct ModernRenderer {
     walking_dogs: walking_dog::WalkingDogs,
     /// The game's text, in the modern lettering.
     lettering: text::Lettering,
+    /// Cupid's floors.
+    hearts: cupid::Hearts,
+    /// The bonus screen's heads.
+    heads: bonus::Heads,
     /// Different for each run, so the fences laid out from the game's count
     /// of them (planks, graffiti, litter, windows) differ from run to run.
     run: u32,
@@ -294,6 +300,8 @@ impl ModernRenderer {
             sleeping_dogs: sleeping_dogs::SleepingDogs::new(),
             walking_dogs: walking_dog::WalkingDogs::new(),
             lettering: text::Lettering::new(),
+            hearts: cupid::Hearts::new(&options),
+            heads: bonus::Heads::new(&options),
             run: seed_from_clock() | 1,
             fence: 0,
             cache: HashMap::new(),
@@ -499,6 +507,10 @@ impl ModernRenderer {
         } else {
             stretch(&self.small, out, view);
         }
+        // Cupid's floors, under everything on them.
+        self.hearts.draw(out, view, &frame.hearts, Instant::now());
+        // The bonus screen's heads.
+        self.heads.draw(out, view, &frame.heads, Instant::now());
         if !frame.title && !frame.footprints.is_empty() {
             let dirt = dirt_for(out, view, &frame.footprints);
             self.pawprints.draw(out, view, &frame.footprints, dirt);

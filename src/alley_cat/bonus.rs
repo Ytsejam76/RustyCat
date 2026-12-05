@@ -158,6 +158,14 @@ impl AlleyCat {
         loop {
             for spot in CLIMBER_SPOTS {
                 draw_bytes(gc, line + spot, &picture, CLIMBER_BYTES);
+                // For the modern look, which draws its own heads.
+                let at = line + spot;
+                gc.framebuffer().head_drawn(crate::scene::BonusHead {
+                    x: (at % BYTES_PER_LINE) as u32 * 4,
+                    y: (at / BYTES_PER_LINE) as u32 * 2,
+                    row: ((0x1B80 - line) / 0x280) as u32,
+                    reached: mask == 0xFFFF,
+                });
             }
             if music {
                 // CS:5869

@@ -221,6 +221,8 @@ fn main() {
                     eating: frame.eating,
                     dog: frame.dog,
                     text: frame.text.clone(),
+                    hearts: frame.hearts.clone(),
+                    heads: frame.heads.clone(),
                     laundry: frame.laundry.clone(),
                     badges: frame.badges.clone(),
                     dirt: frame.dirt.clone(),
