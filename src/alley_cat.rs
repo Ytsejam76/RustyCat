@@ -2306,13 +2306,19 @@ impl AlleyCat {
         }
 
         // CS:0e23..0e74: when vertical motion is idle, check for support/fall gating.
+        let mut falls = false;
         if self.cat.vert_dir.is_still()
             && (self.room == RoomId::CupidLoveRoom || self.cat.y < GAMEPLAY.cupid_room_cat_y_limit)
         {
             if !self.check_landing(gc) {
-                // No support: force a downward fall start (0e31..0eb1).
-                self.desired_horiz_dir = HorizDirection::Still;
-                self.desired_vert_dir = VertDirection::Downward;
+                // CS:0E36..0E40: no support: the cat itself starts falling
+                // straight down, past the player's wishes (they stay as they
+                // are) and past "down on the floor just walks" (CS:0E78..0EAE):
+                // on Cupid's lowest floor the cat is that low, and must still
+                // fall through a broken heart.
+                self.cat.horiz_dir = HorizDirection::Still;
+                self.cat.vert_dir = VertDirection::Downward;
+                falls = true;
             } else if self.room == RoomId::MainOutside {
                 // CS:0e43..0e74 — white cat collision gate (FUN_1723_22f7).
                 if self.white_cat.collision_gate(&self.cat) {
@@ -2335,13 +2341,16 @@ impl AlleyCat {
         }
 
         // CS:0e78
-        self.cat.d_horiz_dir = self.cat.horiz_dir;
-        self.cat.horiz_dir = self.desired_horiz_dir;
-        self.cat.vert_dir = self.desired_vert_dir;
+        if !falls {
+            self.cat.d_horiz_dir = self.cat.horiz_dir;
+            self.cat.horiz_dir = self.desired_horiz_dir;
+            self.cat.vert_dir = self.desired_vert_dir;
+        }
 
         // CS:0E91..0EAE: pressing down while already on the floor just walks.
-        let mut walking = self.desired_vert_dir.is_still();
-        if self.desired_vert_dir == VertDirection::Downward
+        let mut walking = !falls && self.desired_vert_dir.is_still();
+        if !falls
+            && self.desired_vert_dir == VertDirection::Downward
             && self.cat.y > GAMEPLAY.fishbowl_sink_trigger_y
         {
             self.cat.vert_dir = VertDirection::Still;
@@ -2407,8 +2416,9 @@ impl AlleyCat {
             return;
         }
 
-        // Start jump / vertical move init
-        if self.desired_vert_dir == VertDirection::Downward {
+        // Start jump / vertical move init: down from CS:0E40 or CS:0E9D,
+        // by the cat's own way (CS:0E91).
+        if self.cat.vert_dir == VertDirection::Downward {
             // CS:0EB1
             self.cat.set_control_state(8);
             self.cat.vert_step = 0x20;
