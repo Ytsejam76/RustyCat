@@ -146,6 +146,38 @@ pub struct WalkingDog {
     pub facing_left: bool,
 }
 
+/// A character the game wrote in its 8 by 8 text grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextCell {
+    /// The cell, in characters across and down.
+    pub col: u32,
+    pub row: u32,
+    /// The character (the game's byte).
+    pub ch: u8,
+    /// Its colour and the cell's, as colour indices (0..4).
+    pub fg: u8,
+    pub bg: u8,
+}
+
+/// A written character, as on the screen: what the modern look sets in its
+/// own lettering while the cell still holds it.
+#[derive(Clone, Debug)]
+struct Written {
+    cell: TextCell,
+    /// The cell's bytes as the game drew them, row by row (2 a row).
+    bytes: [u8; 16],
+}
+
+/// The byte offset of each of a text cell's bytes, row by row.
+fn cell_bytes(col: u32, row: u32) -> impl Iterator<Item = usize> {
+    let (x, y) = (col as usize * 8, row as usize * 8);
+    (0..8).flat_map(move |r| {
+        let line = y + r;
+        let at = (line & 1) * PLANE_OFFSET + (line >> 1) * BYTES_PER_LINE + x / 4;
+        [at, at + 1]
+    })
+}
+
 /// The original walking dog's sprite, in pixels.
 pub const WALKING_DOG_SIZE: (u32, u32) = (32, 15);
 
@@ -440,6 +472,8 @@ pub struct SceneState {
     eating: Option<(u64, CatPatch, Eating)>,
     /// The walking dog, while it is on the screen (not carrying the cat).
     walking_dog: Option<(u64, CatPatch, WalkingDog)>,
+    /// The characters written in the text grid, by cell.
+    written: std::collections::HashMap<(u32, u32), Written>,
     /// The cat diving through the cheese, while it is.
     pub dive: Option<Dive>,
     /// The sleeping dogs room's dogs, by spot.
@@ -480,6 +514,8 @@ pub struct Replaced {
     pub eating: Option<(Eating, Rect)>,
     /// The walking dog.
     pub dog: Option<WalkingDog>,
+    /// The characters written in the text grid still on the screen.
+    pub text: Vec<TextCell>,
 }
 
 impl SceneState {
@@ -527,6 +563,16 @@ impl SceneState {
     /// The game took the eating cat off the screen.
     pub fn eating_erased(&mut self) {
         self.eating = None;
+    }
+
+    /// The game wrote `cell`'s character; `vram` is the screen after.
+    pub fn text_written(&mut self, cell: TextCell, vram: &[u8]) {
+        let mut bytes = [0u8; 16];
+        for (b, at) in bytes.iter_mut().zip(cell_bytes(cell.col, cell.row)) {
+            *b = vram.get(at).copied().unwrap_or(0);
+        }
+        self.written
+            .insert((cell.col, cell.row), Written { cell, bytes });
     }
 
     /// The walking dog was drawn with this blit.
@@ -583,6 +629,19 @@ impl SceneState {
 
     /// The screen was drawn afresh: no mouse is on it, nor any badge, nor
     /// litter.
+    /// The game cleared the screen: no sprite it drew is on it any more,
+    /// whatever its pixels look like (a black cat on a black screen still
+    /// matches them).
+    pub fn sprites_gone(&mut self) {
+        self.written.clear();
+        self.cat = None;
+        self.patches.clear();
+        self.mice = Default::default();
+        self.hole_mice = Default::default();
+        self.eating = None;
+        self.walking_dog = None;
+    }
+
     pub fn mice_gone(&mut self) {
         self.mice = Default::default();
         self.badges = Default::default();
@@ -706,7 +765,26 @@ impl SceneState {
     /// of them, a thrown object, a mouse, stay), and the room floor's
     /// footprint markers. Returns where the cat and the mice were.
     pub fn remove(&self, vram: &mut [u8; FRAMEBUFFER_SIZE]) -> Replaced {
-        let replaced = self.remove_sprites(vram);
+        // The written characters still as the game wrote them: their cell
+        // goes back to its own colour (the modern look sets the text).
+        let mut text: Vec<TextCell> = Vec::new();
+        for w in self.written.values() {
+            let at: Vec<usize> = cell_bytes(w.cell.col, w.cell.row).collect();
+            if at
+                .iter()
+                .zip(&w.bytes)
+                .all(|(&a, &b)| vram.get(a) == Some(&b))
+            {
+                let fill = [0x00, 0x55, 0xAA, 0xFF][usize::from(w.cell.bg & 3)];
+                for a in at {
+                    vram[a] = fill;
+                }
+                text.push(w.cell);
+            }
+        }
+        text.sort_by_key(|c| (c.row, c.col));
+        let mut replaced = self.remove_sprites(vram);
+        replaced.text = text;
         for dog in self.sleeping_dogs.iter().flatten() {
             dog.drawn.erase_from(&mut vram[..], DOG_WALL);
         }
@@ -784,6 +862,7 @@ impl SceneState {
             mice: mice.iter().map(|(_, p, info)| (*info, p.rect())).collect(),
             eating: eating.map(|(_, p, e)| (*e, p.rect())),
             dog: dog.map(|(_, _, d)| *d),
+            text: Vec::new(),
             hole_mice: hole_mice
                 .iter()
                 .filter_map(|&(index, (_, p, lip))| {

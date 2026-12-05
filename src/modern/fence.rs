@@ -668,4 +668,3 @@ mod tests {
         assert_eq!(a, deal(n, 1), "the same fence, the same planks");
     }
 }
-

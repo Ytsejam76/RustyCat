@@ -170,6 +170,9 @@ pub struct ModernFrame {
     pub eating: Option<(Eating, Rect)>,
     /// The walking dog, where the modern look replaces it.
     pub dog: Option<crate::scene::WalkingDog>,
+    /// The characters the game wrote in its text grid, still on the screen
+    /// (taken off `vram`: the modern look sets them in its own lettering).
+    pub text: Vec<crate::scene::TextCell>,
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; crate::scene::MICE],
     /// The caught mice's score badges: their line and place.
@@ -411,6 +414,12 @@ impl Framebuffer {
         self.scene().eating_erased();
     }
 
+    /// The game wrote a character in its text grid.
+    pub fn text_written(&self, cell: crate::scene::TextCell) {
+        let g = self.buf.lock().expect("framebuffer mutex poisoned");
+        self.scene().text_written(cell, g.as_ref().as_ref());
+    }
+
     /// The game drew the walking dog with this blit.
     pub fn dog_drawn(&self, patch: CatPatch, dog: crate::scene::WalkingDog) {
         self.scene().dog_drawn(patch, dog);
@@ -486,6 +495,7 @@ impl Framebuffer {
             hole_mice: replaced.hole_mice,
             eating: replaced.eating,
             dog: replaced.dog,
+            text: replaced.text,
             laundry,
             badges,
             dirt,
@@ -550,6 +560,7 @@ impl Framebuffer {
     pub fn clear_screen(&self) {
         let mut w = self.get_framebuffer_mut();
         w.fill(0);
+        self.scene().sprites_gone();
         self.set_needs_redraw();
     }
 
@@ -585,6 +596,11 @@ impl Framebuffer {
             w[idx] = lo;
             w[idx + 1] = hi;
             idx += 2;
+        }
+        // A whole plane filled: the screen is being drawn afresh, and the
+        // sprites drawn on it before are gone.
+        if offset.is_multiple_of(PLANE_OFFSET) && byte_len >= PLANE_SIZE.min(PLANE_OFFSET) {
+            self.scene().sprites_gone();
         }
         self.set_needs_redraw();
     }
@@ -812,6 +828,14 @@ impl CGAEmulator {
                 self.set_pixel(sx, sy, if on { fg } else { bg });
             }
         }
+        // For the modern look, which sets the text in its own lettering.
+        self.fb.text_written(crate::scene::TextCell {
+            col: self.cursor_col,
+            row: self.cursor_row,
+            ch: glyph,
+            fg,
+            bg,
+        });
     }
 
     /// Text-mode: next line (row+1, col=0).
@@ -917,6 +941,15 @@ impl CGAEmulator {
     }
 }
 
+/// Colour `idx` (0..4) of CGA palette `palette_idx` on `background`, as RGB.
+pub fn cga_rgb(palette_idx: u8, background: u8, idx: u8) -> [u8; 3] {
+    if idx == 0 {
+        CGA_COLORS[usize::from(background & 0x0F)]
+    } else {
+        CGA_PALETTE[palette_idx as usize % 2][usize::from(idx & 3)]
+    }
+}
+
 pub fn convert_cga_to_rgba(src_cga: &[u8], out_rgba: &mut [u8], palette_idx: u8, background: u8) {
     debug_assert_eq!(src_cga.len(), FRAMEBUFFER_SIZE);
     debug_assert!(out_rgba.len() >= WIDTH * HEIGHT * 4);
@@ -985,5 +1018,39 @@ mod conversion_tests {
             reference(&src, &mut slow, palette, background);
             assert!(fast == slow, "palette {palette} background {background}");
         }
+    }
+}
+
+#[cfg(test)]
+mod scene_tests {
+    use super::*;
+    use crate::scene::{CatInfo, CatPose};
+
+    /// A black cat drawn on a black screen, then the screen cleared: its
+    /// pixels still "match", but it is gone.
+    #[test]
+    fn a_cleared_screen_has_no_cat() {
+        let fb = Framebuffer::new();
+        fb.set_cat_replaceable(true);
+        let patch = CatPatch {
+            offset: 0,
+            width_words: 2,
+            rows: 2,
+            saved: vec![0; 4],
+            mask: vec![0; 4],
+            written: vec![0; 4],
+        };
+        let info = CatInfo {
+            pose: CatPose::Walk,
+            facing_left: Some(false),
+            x: 0,
+            y: 0,
+            speed: 2,
+            running: false,
+        };
+        fb.cat_drawn(patch, info);
+        assert!(fb.modern_frame().cat.is_some());
+        fb.clear_screen();
+        assert!(fb.modern_frame().cat.is_none());
     }
 }

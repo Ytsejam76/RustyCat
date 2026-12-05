@@ -29,6 +29,7 @@ mod mouse;
 mod pawprints;
 mod score;
 mod sleeping_dogs;
+mod text;
 mod title;
 mod walking_dog;
 
@@ -201,6 +202,8 @@ pub struct ModernRenderer {
     pawprints: pawprints::Pawprints,
     sleeping_dogs: sleeping_dogs::SleepingDogs,
     walking_dogs: walking_dog::WalkingDogs,
+    /// The game's text, in the modern lettering.
+    lettering: text::Lettering,
     /// Different for each run, so the fences laid out from the game's count
     /// of them (planks, graffiti, litter, windows) differ from run to run.
     run: u32,
@@ -290,6 +293,7 @@ impl ModernRenderer {
             pawprints: pawprints::Pawprints::new(),
             sleeping_dogs: sleeping_dogs::SleepingDogs::new(),
             walking_dogs: walking_dog::WalkingDogs::new(),
+            lettering: text::Lettering::new(),
             run: seed_from_clock() | 1,
             fence: 0,
             cache: HashMap::new(),
@@ -559,6 +563,11 @@ impl ModernRenderer {
             broom_rests.map(|r| (r, &mut broom as &mut dyn FnMut(&mut [u8]))),
             now,
         );
+        // The game's text over it all (the title draws its own).
+        if !frame.title && !frame.text.is_empty() {
+            self.lettering
+                .draw(out, view, &frame.text, (frame.palette, frame.background));
+        }
     }
 
     /// The cat (or the cat eating from a bowl) at `now`.
