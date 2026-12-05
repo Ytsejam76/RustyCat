@@ -568,7 +568,7 @@ impl ModernRenderer {
             }
             behind = at;
             if dog {
-                self.walking_dogs.draw(out, view);
+                self.walking_dogs.draw(out, view, now);
             } else {
                 self.draw_cat_layer(out, view, frame, now);
             }

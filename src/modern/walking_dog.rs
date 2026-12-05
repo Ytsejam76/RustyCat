@@ -6,8 +6,10 @@
 //! between those places and runs, its stride turning with the ground it
 //! covers, so its paws stay where they land.
 //!
-//! The dog carrying the cat away is left to the original (there is no art
-//! of it yet).
+//! Once it has caught the cat, the two brawl in a dust cloud while the dog
+//! runs off with it: the brawl's frames, from `assets/modern/dog/brawl`
+//! (their page sizes are game pixels), tumble by quickly, its shadow on the
+//! dog's ground, mirrored when it runs off to the left.
 
 use std::time::Instant;
 
@@ -27,6 +29,20 @@ macro_rules! frames {
 const RUN: [&str; 16] = frames!(
     "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16"
 );
+
+/// The brawl, its frames in the order they tumble by, facing right.
+const BRAWL: [&str; 8] = [
+    include_str!("../../assets/modern/dog/brawl/brawl_1.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_2.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_3.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_4.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_5.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_6.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_7.svg"),
+    include_str!("../../assets/modern/dog/brawl/brawl_8.svg"),
+];
+/// Brawl frames a second.
+const BRAWL_RATE: f32 = 9.0;
 
 /// The drawings' page: its top left corner, in its own units.
 const PAGE: (f32, f32) = (20.0, 40.0);
@@ -63,6 +79,12 @@ pub(super) struct WalkingDogs {
     /// Where the dog is drawn (its sprite's left edge, world units), where
     /// the game last put it, and when that was drawn.
     shown: Option<Shown>,
+    /// The brawl's frames, and each rasterised for one view, facing right
+    /// and left.
+    brawl: Vec<super::Art>,
+    brawl_raster: Option<(u32, Vec<[Option<Pixmap>; 2]>)>,
+    /// When the brawl began, while it lasts.
+    brawl_since: Option<Instant>,
 }
 
 struct Shown {
@@ -80,7 +102,56 @@ impl WalkingDogs {
             trees: (0..RUN.len()).map(|_| None).collect(),
             raster: None,
             shown: None,
+            brawl: BRAWL
+                .iter()
+                .filter_map(|svg| {
+                    super::Art::parse(svg, &usvg::Options::default())
+                        .map_err(|e| log::warn!("a brawl frame won't load: {e}"))
+                        .ok()
+                })
+                .collect(),
+            brawl_raster: None,
+            brawl_since: None,
         }
+    }
+
+    fn brawl_pixmap(&mut self, frame: usize, left: bool, view: &View) -> Option<&Pixmap> {
+        let key = view.key();
+        if !matches!(&self.brawl_raster, Some((k, _)) if *k == key) {
+            self.brawl_raster = Some((key, (0..self.brawl.len()).map(|_| [None, None]).collect()));
+        }
+        let (_, all) = self.brawl_raster.as_mut()?;
+        let slot = &mut all.get_mut(frame)?[usize::from(left)];
+        if slot.is_none() {
+            *slot = super::rasterise(self.brawl.get(frame)?, view.scale, left);
+        }
+        slot.as_ref()
+    }
+
+    /// Draw the brawl (the dog and the cat in a cloud) at `x` (the sprite's
+    /// left edge) and `y` (its top), at `now`: each frame's page is centred
+    /// on the ground its shadow lies on, put on the sprite's middle and the
+    /// dog's ground.
+    fn draw_brawl(
+        &mut self,
+        out: &mut [u8],
+        view: &View,
+        (x, y, left): (f32, f32, bool),
+        now: Instant,
+    ) {
+        if self.brawl.is_empty() {
+            return;
+        }
+        let since = self
+            .brawl_since
+            .map_or(0.0, |t| now.duration_since(t).as_secs_f32());
+        let frame = (since * BRAWL_RATE) as usize % self.brawl.len();
+        let Some(p) = self.brawl_pixmap(frame, left, view) else {
+            return;
+        };
+        let px = view.x(x + WALKING_DOG_SIZE.0 as f32 / 2.0) - p.width() as f32 / 2.0;
+        let py = view.y(y + WALKING_DOG_SIZE.1 as f32) - p.height() as f32 / 2.0;
+        super::blend(out, view.width, p, px.round() as i32, py.round() as i32);
     }
 
     /// Whether the dog is moving (or still showing): the screen must be
@@ -114,11 +185,16 @@ impl WalkingDogs {
             .map(|s| (s.dog.y + WALKING_DOG_SIZE.1) as f32)
     }
 
-    /// Draw the dog into `out`, as last followed.
-    pub(super) fn draw(&mut self, out: &mut [u8], view: &View) {
+    /// Draw the dog into `out`, as last followed, at `now`.
+    pub(super) fn draw(&mut self, out: &mut [u8], view: &View, now: Instant) {
         let Some(shown) = &self.shown else {
             return;
         };
+        if shown.dog.brawl {
+            let at = (shown.x, shown.dog.y as f32, shown.dog.facing_left);
+            self.draw_brawl(out, view, at, now);
+            return;
+        }
         let frame = ((shown.phase * RUN.len() as f32) as usize).min(RUN.len() - 1);
         let (left, x, y) = (shown.dog.facing_left, shown.x, shown.dog.y as f32);
         let Some(p) = self.pixmap(frame, left, view) else {
@@ -143,9 +219,15 @@ impl WalkingDogs {
                 .is_some_and(|s| now.duration_since(s.seen).as_secs_f32() > HOLD)
             {
                 self.shown = None;
+                self.brawl_since = None;
             }
             return;
         };
+        if !dog.brawl {
+            self.brawl_since = None;
+        } else if self.brawl_since.is_none() {
+            self.brawl_since = Some(now);
+        }
         let target = dog.x as f32;
         let Some(shown) = &mut self.shown else {
             self.shown = Some(Shown {
@@ -194,6 +276,7 @@ mod tests {
             x,
             y: 177,
             facing_left: false,
+            brawl: false,
         };
         dogs.follow(Some(dog(100)), t0);
         dogs.follow(Some(dog(108)), t0 + std::time::Duration::from_millis(40));

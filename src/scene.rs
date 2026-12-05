@@ -144,6 +144,9 @@ pub struct WalkingDog {
     /// Its top, in pixels.
     pub y: u32,
     pub facing_left: bool,
+    /// Brawling with the cat it caught (the original's dust cloud), running
+    /// off to the side it faces.
+    pub brawl: bool,
 }
 
 /// Cupid's arrow, as the original last drew it: flying 5 pixels across and

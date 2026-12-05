@@ -8,7 +8,7 @@
 
 use crate::blitting::{
     allocate_slot, bitblt_blocks, blit_cat_slot, blit_masked_blend_noted, compute_offset,
-    restore_background_slot, save_background_slot,
+    memcpy_from_vmem, restore_background_slot, save_background_slot,
 };
 use crate::cga::cga_emu::CGAEmulator;
 use crate::clock_tick::ClockTick;
@@ -196,6 +196,7 @@ impl DogState {
                 x: self.x as i32 - self.hidden_left as i32,
                 y: self.y,
                 facing_left: self.facing == HorizDirection::Leftward,
+                brawl: false,
             };
             blit_masked_blend_noted(
                 gc,
@@ -206,11 +207,31 @@ impl DogState {
             );
             gc.set_needs_redraw();
         } else {
-            // The modern look has no art of the dog with the cat: the
-            // original's shows.
-            gc.framebuffer_ref().dog_gone();
             save_background_slot(gc, &back, desc, self.active_rect_offset);
-            bitblt_blocks(gc, self.active_rect_offset, &self.sprite);
+            // For the modern look, which draws its own brawl: the picture
+            // covers all it is drawn on.
+            let words = desc.width() * desc.height();
+            let mut saved = vec![0u16; words];
+            let at = self.active_rect_offset;
+            memcpy_from_vmem(gc, &mut saved, at, desc.height() as u32, desc.width());
+            bitblt_blocks(gc, at, &self.sprite);
+            let mut written = vec![0u16; words];
+            memcpy_from_vmem(gc, &mut written, at, desc.height() as u32, desc.width());
+            let patch = crate::scene::CatPatch {
+                offset: at,
+                width_words: desc.width(),
+                rows: desc.height(),
+                saved,
+                mask: vec![0; words],
+                written,
+            };
+            let brawl = crate::scene::WalkingDog {
+                x: self.x as i32 - self.hidden_left as i32,
+                y: self.y,
+                facing_left: self.flag_dir == HorizDirection::Leftward,
+                brawl: true,
+            };
+            gc.framebuffer_ref().dog_drawn(patch, brawl);
         }
     }
 
