@@ -288,6 +288,7 @@ impl Framebuffer {
         scene.sleeping_dogs.clear();
         scene.bowls.clear();
         scene.caught.clear();
+        scene.pieces_gone();
     }
 
     /// The game is about to mark `count` footprints on the floor's strip

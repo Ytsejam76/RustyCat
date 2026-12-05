@@ -650,6 +650,11 @@ impl SceneState {
             .insert((cell.col, cell.row), Written { cell, bytes });
     }
 
+    /// The game left the screen its pieces (hearts, heads) were drawn on.
+    pub fn pieces_gone(&mut self) {
+        self.pieces.clear();
+    }
+
     /// The game drew Cupid's `tile`; `vram` is the screen after.
     pub fn heart_drawn(&mut self, tile: HeartTile, vram: &[u8]) {
         self.piece_drawn(Piece::Heart(tile), vram);
@@ -670,15 +675,15 @@ impl SceneState {
 
     /// Take the noted pieces off `vram` (the pixels of each still as the
     /// game drew them go back to the colour under it), and say which are
-    /// still there: most of their pixels unchanged (an arrow flying by
-    /// covers a little), the colour around the ink too (a black heart on a
-    /// screen cleared to black is gone).
+    /// still there: a third of their pixels unchanged (an arrow flying by
+    /// covers some), and half of the colour around the ink (a black heart
+    /// on a screen cleared to black is gone).
     fn erase_pieces(&self, vram: &mut [u8]) -> Vec<Piece> {
         let mut kept_pieces = Vec::new();
         for t in self.pieces.values() {
             let (x, y, bytes, lines, ground) = t.piece.shape();
             let at: Vec<usize> = rect_bytes(x, y, bytes, lines).collect();
-            let (mut all, mut kept) = (0, 0);
+            let (mut all, mut kept, mut under, mut under_kept) = (0, 0, 0, 0);
             for (&a, &b) in at.iter().zip(&t.bytes) {
                 let Some(&now) = vram.get(a) else {
                     continue;
@@ -686,9 +691,13 @@ impl SceneState {
                 for (p, q) in pixels(b).into_iter().zip(pixels(now)) {
                     all += 1;
                     kept += usize::from(p == q);
+                    if p == ground {
+                        under += 1;
+                        under_kept += usize::from(q == ground);
+                    }
                 }
             }
-            if all == 0 || kept * 3 < all * 2 {
+            if all == 0 || kept * 3 < all || under_kept * 2 < under {
                 continue;
             }
             for (&a, &b) in at.iter().zip(&t.bytes) {

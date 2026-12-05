@@ -2052,10 +2052,13 @@ impl AlleyCat {
     fn execute_animation_step(&mut self, gc: &mut CGAEmulator) {
         let now = ClockTick::now();
         // The modern look has art for the cat in the alley, the Swiss
-        // cheese room and the sleeping dogs room, so far.
+        // cheese room, the sleeping dogs room and Cupid's room, so far.
         gc.framebuffer_ref().set_cat_replaceable(matches!(
             self.room,
-            RoomId::MainOutside | RoomId::SwissCheeseRoom | RoomId::SleepingDogsRoom
+            RoomId::MainOutside
+                | RoomId::SwissCheeseRoom
+                | RoomId::SleepingDogsRoom
+                | RoomId::CupidLoveRoom
         ));
 
         // INT 1Ah tick pacing (08E5..091B)

@@ -515,8 +515,14 @@ impl ModernRenderer {
         } else {
             stretch(&self.small, out, view);
         }
-        // Cupid's floors, under everything on them.
-        self.hearts.draw(out, view, &frame.hearts, Instant::now());
+        // Cupid's floors, under everything on them (only in the room: on
+        // the way out the screen changes before the game says so).
+        let in_cupids_room = frame
+            .room
+            .as_ref()
+            .is_some_and(|(r, _)| *r == u8::from(crate::room::RoomId::CupidLoveRoom));
+        let hearts: &[_] = if in_cupids_room { &frame.hearts } else { &[] };
+        self.hearts.draw(out, view, hearts, Instant::now());
         // The bonus screen's heads.
         self.heads.draw(out, view, &frame.heads, Instant::now());
         if !frame.title && !frame.footprints.is_empty() {
