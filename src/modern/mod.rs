@@ -208,6 +208,10 @@ pub struct ModernRenderer {
     lettering: text::Lettering,
     /// Cupid's floors.
     hearts: cupid::Hearts,
+    /// The last cat still shown a moment after it went from the frames:
+    /// until a frame is drawn without it, the window must keep drawing (a
+    /// still screen wouldn't, and would keep it).
+    cat_held: bool,
     /// The bonus screen's heads.
     heads: bonus::Heads,
     /// Different for each run, so the fences laid out from the game's count
@@ -301,6 +305,7 @@ impl ModernRenderer {
             walking_dogs: walking_dog::WalkingDogs::new(),
             lettering: text::Lettering::new(),
             hearts: cupid::Hearts::new(&options),
+            cat_held: false,
             heads: bonus::Heads::new(&options),
             run: seed_from_clock() | 1,
             fence: 0,
@@ -343,6 +348,9 @@ impl ModernRenderer {
             || self.dive_seen.is_some()
             || self.sleeping_dogs.animating()
             || self.walking_dogs.animating()
+            || self.cat_held
+            || self.hearts.fading()
+            || self.heads.fading()
             || self
                 .motion
                 .as_ref()
@@ -624,6 +632,7 @@ impl ModernRenderer {
         }
         match frame.cat {
             Some((cat, rect)) => {
+                self.cat_held = false;
                 self.draw_cat(out, view, cat, rect, now);
             }
             // The cat isn't shown (a room without its art, a cutscene): it
@@ -631,6 +640,7 @@ impl ModernRenderer {
             // timer, so a frame without it doesn't restart the washing.
             None => {
                 self.motion = None;
+                self.cat_held = false;
                 // Gone for a moment (the game takes the cat off just before
                 // drawing it eating, say): the last cat stays a little. Not
                 // when something else stands in for it (eating, diving).
@@ -641,6 +651,7 @@ impl ModernRenderer {
                     && now.duration_since(*at) < CAT_HOLD
                 {
                     blend(out, view.width, p, *x, *y);
+                    self.cat_held = true;
                 }
             }
         }

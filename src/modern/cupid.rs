@@ -26,8 +26,11 @@ const BROKEN: [&str; 4] = [
     include_str!("../../assets/modern/rooms/cupid/hearts/heart_broken_4.svg"),
 ];
 
-/// How long a heart takes to fade from whole to broken, or back.
-const FADE: Duration = Duration::from_millis(400);
+/// How long a heart takes to crack, then to fade away broken, and to come
+/// back mended.
+const BREAK: Duration = Duration::from_millis(300);
+const VANISH: Duration = Duration::from_millis(3000);
+const MEND: Duration = Duration::from_millis(150);
 /// The game's tile: 16 pixels across (the heart centred on it); the heart's
 /// ink starts at its top, where the cat stands.
 const TILE_WIDTH: f32 = 16.0;
@@ -39,11 +42,34 @@ struct Picture {
     anchor: (f32, f32),
 }
 
-/// What a tile shows: whole or broken, and what it showed before while it
-/// is still fading from it.
+/// What a tile shows: whole or broken since a moment, from how much of
+/// the red heart and of the broken one it showed then (0 to 1).
 struct Shown {
     solid: bool,
-    since: Option<Instant>,
+    since: Instant,
+    from: (f32, f32),
+}
+
+impl Shown {
+    /// How much of the red heart and of the broken one it shows at `now`.
+    fn opacities(&self, now: Instant) -> (f32, f32) {
+        let t = now.saturating_duration_since(self.since).as_secs_f32();
+        let (red, broken) = self.from;
+        if self.solid {
+            let m = (t / MEND.as_secs_f32()).min(1.0);
+            (red + (1.0 - red) * m, broken * (1.0 - m))
+        } else {
+            let b = (t / BREAK.as_secs_f32()).min(1.0);
+            let v = ((t - BREAK.as_secs_f32()) / VANISH.as_secs_f32()).clamp(0.0, 1.0);
+            (red * (1.0 - b), (broken + (1.0 - broken) * b) * (1.0 - v))
+        }
+    }
+
+    /// Whether it is still changing at `now`.
+    fn changing(&self, now: Instant) -> bool {
+        let t = now.saturating_duration_since(self.since);
+        t < if self.solid { MEND } else { BREAK + VANISH }
+    }
 }
 
 pub(super) struct Hearts {
@@ -70,6 +96,12 @@ impl Hearts {
             pictures: None,
             shown: HashMap::new(),
         }
+    }
+
+    /// Whether a fade is under way (the window must keep drawing).
+    pub(super) fn fading(&self) -> bool {
+        let now = Instant::now();
+        self.shown.values().any(|s| s.changing(now))
     }
 
     fn pictures(&mut self, view: &View) -> Option<&[Vec<Picture>; 2]> {
@@ -109,13 +141,26 @@ impl Hearts {
             return;
         }
         for h in hearts {
-            let shown = self.shown.entry((h.x, h.y)).or_insert(Shown {
-                solid: h.solid,
-                since: None,
-            });
-            if shown.solid != h.solid {
-                shown.solid = h.solid;
-                shown.since = Some(now);
+            match self.shown.get_mut(&(h.x, h.y)) {
+                // Coming in: a whole heart is there, a broken one fades away.
+                None => {
+                    let from = if h.solid { (1.0, 0.0) } else { (0.0, 1.0) };
+                    let since = if h.solid { now - MEND } else { now - BREAK };
+                    self.shown.insert(
+                        (h.x, h.y),
+                        Shown {
+                            solid: h.solid,
+                            since,
+                            from,
+                        },
+                    );
+                }
+                Some(s) if s.solid != h.solid => {
+                    s.from = s.opacities(now);
+                    s.solid = h.solid;
+                    s.since = now;
+                }
+                Some(_) => {}
             }
         }
         let shown = std::mem::take(&mut self.shown);
@@ -124,42 +169,22 @@ impl Hearts {
                 let Some(s) = shown.get(&(h.x, h.y)) else {
                     continue;
                 };
-                let pick = |solid: bool| {
+                let (red, broken) = s.opacities(now);
+                // The broken one under the red one.
+                for (solid, opacity) in [(false, broken), (true, red)] {
+                    let opacity = (opacity * 255.0).round() as u8;
+                    if opacity == 0 {
+                        continue;
+                    }
                     let kind = &pictures[usize::from(!solid)];
-                    &kind[variant(h, solid) % kind.len()]
-                };
-                let place = |p: &Picture| {
-                    (
-                        (view.x(h.x as f32 + TILE_WIDTH / 2.0) - p.anchor.0).round() as i32,
-                        (view.y(h.y as f32) - p.anchor.1).round() as i32,
-                    )
-                };
-                let now_p = pick(s.solid);
-                let faded = s
-                    .since
-                    .map(|t| now.saturating_duration_since(t).as_secs_f32() / FADE.as_secs_f32())
-                    .filter(|&t| t < 1.0);
-                match faded {
-                    Some(t) => {
-                        let was = pick(!s.solid);
-                        let (a, b) = (place(was), place(now_p));
-                        cross_fade(out, view.width, (&was.pixmap, a), (&now_p.pixmap, b), t);
-                    }
-                    None => {
-                        let (x, y) = place(now_p);
-                        super::blend(out, view.width, &now_p.pixmap, x, y);
-                    }
+                    let p = &kind[variant(h, solid) % kind.len()];
+                    let x = (view.x(h.x as f32 + TILE_WIDTH / 2.0) - p.anchor.0).round() as i32;
+                    let y = (view.y(h.y as f32) - p.anchor.1).round() as i32;
+                    super::blend_faded(out, view.width, &p.pixmap, x, y, opacity);
                 }
             }
         }
         self.shown = shown;
-        for s in self.shown.values_mut() {
-            if s.since
-                .is_some_and(|t| now.saturating_duration_since(t) >= FADE)
-            {
-                s.since = None;
-            }
-        }
     }
 }
 
@@ -169,46 +194,6 @@ fn variant(h: &HeartTile, solid: bool) -> usize {
     let n = (h.x.wrapping_mul(0x9E37_79B1) ^ h.y.wrapping_mul(0x85EB_CA6B))
         .wrapping_add(u32::from(solid).wrapping_mul(0xC2B2_AE35));
     ((n ^ (n >> 15)).wrapping_mul(0x2C1B_3C6D) >> 28) as usize
-}
-
-/// Draw `from` (at its place) turning into `to` (at its place), `t` of the
-/// way (0 to 1), over `out` (`out_w` wide): the two pictures mixed pixel by
-/// pixel, then laid on.
-pub(super) fn cross_fade(
-    out: &mut [u8],
-    out_w: u32,
-    (from, (fx, fy)): (&Pixmap, (i32, i32)),
-    (to, (tx, ty)): (&Pixmap, (i32, i32)),
-    t: f32,
-) {
-    let (x0, y0) = (fx.min(tx), fy.min(ty));
-    let x1 = (fx + from.width() as i32).max(tx + to.width() as i32);
-    let y1 = (fy + from.height() as i32).max(ty + to.height() as i32);
-    let Some(mut mix) = Pixmap::new((x1 - x0) as u32, (y1 - y0) as u32) else {
-        return;
-    };
-    let w = mix.width() as i32;
-    let px = |p: &Pixmap, (px, py): (i32, i32), x: i32, y: i32| -> [f32; 4] {
-        let (sx, sy) = (x - px, y - py);
-        if sx < 0 || sy < 0 || sx >= p.width() as i32 || sy >= p.height() as i32 {
-            return [0.0; 4];
-        }
-        let i = ((sy * p.width() as i32 + sx) * 4) as usize;
-        let d = &p.data()[i..i + 4];
-        [d[0], d[1], d[2], d[3]].map(f32::from)
-    };
-    let data = mix.data_mut();
-    for y in 0..(y1 - y0) {
-        for x in 0..w {
-            let a = px(from, (fx - x0, fy - y0), x, y);
-            let b = px(to, (tx - x0, ty - y0), x, y);
-            let i = ((y * w + x) * 4) as usize;
-            for c in 0..4 {
-                data[i + c] = (a[c] + (b[c] - a[c]) * t).round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
-    super::blend(out, out_w, &mix, x0, y0);
 }
 
 #[cfg(test)]
@@ -228,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn a_turned_heart_fades() {
+    fn a_broken_heart_fades_away_and_comes_back_quickly() {
         let mut hearts = Hearts::new(&usvg::Options::default());
         let view = View::fit(640, 400);
         let mut out = vec![0u8; 640 * 400 * 4];
@@ -238,13 +223,20 @@ mod tests {
             y: 40,
             solid,
         };
+        let shows = |h: &Hearts, t| h.shown[&(32, 40)].opacities(t);
         hearts.draw(&mut out, &view, &[tile(true)], t0);
-        assert!(hearts.shown[&(32, 40)].since.is_none(), "no fade coming in");
+        assert_eq!(shows(&hearts, t0), (1.0, 0.0), "whole coming in");
         hearts.draw(&mut out, &view, &[tile(false)], t0);
-        assert!(hearts.shown[&(32, 40)].since.is_some(), "fading");
-        hearts.draw(&mut out, &view, &[tile(false)], t0 + FADE);
-        assert!(hearts.shown[&(32, 40)].since.is_none(), "faded");
-        hearts.draw(&mut out, &view, &[], t0 + FADE);
+        assert_eq!(shows(&hearts, t0 + BREAK), (0.0, 1.0), "cracked");
+        let (_, half) = shows(&hearts, t0 + BREAK + VANISH / 2);
+        assert!((half - 0.5).abs() < 0.01, "fading away: {half}");
+        assert_eq!(shows(&hearts, t0 + BREAK + VANISH), (0.0, 0.0), "gone");
+        assert!(hearts.shown[&(32, 40)].changing(t0 + BREAK));
+        let t1 = t0 + BREAK + VANISH / 2;
+        hearts.draw(&mut out, &view, &[tile(true)], t1);
+        assert_eq!(shows(&hearts, t1 + MEND), (1.0, 0.0), "mended");
+        assert!(!hearts.shown[&(32, 40)].changing(t1 + MEND));
+        hearts.draw(&mut out, &view, &[], t1);
         assert!(hearts.shown.is_empty(), "out of the room");
     }
 

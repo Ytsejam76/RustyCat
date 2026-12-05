@@ -58,6 +58,11 @@ impl Heads {
         }
     }
 
+    /// Whether a fade is under way (the window must keep drawing).
+    pub(super) fn fading(&self) -> bool {
+        self.shown.values().any(|s| s.since.is_some())
+    }
+
     fn pictures(&mut self, view: &View) -> Option<&Vec<Pixmap>> {
         let key = view.key();
         if !matches!(&self.pictures, Some((k, _)) if *k == key) {
@@ -117,13 +122,7 @@ impl Heads {
                 match faded {
                     Some(t) => {
                         let was = &pictures[s.was];
-                        super::cupid::cross_fade(
-                            out,
-                            view.width,
-                            (was, place(was)),
-                            (now_p, place(now_p)),
-                            t,
-                        );
+                        cross_fade(out, view.width, (was, place(was)), (now_p, place(now_p)), t);
                     }
                     None => {
                         let (x, y) = place(now_p);
@@ -150,6 +149,46 @@ fn cheer(heads: &[BonusHead]) -> usize {
         return 0;
     };
     1 + ((top + 1) * 3 / (ROWS + 1)).min(2) as usize
+}
+
+/// Draw `from` (at its place) turning into `to` (at its place), `t` of the
+/// way (0 to 1), over `out` (`out_w` wide): the two pictures mixed pixel by
+/// pixel, then laid on.
+fn cross_fade(
+    out: &mut [u8],
+    out_w: u32,
+    (from, (fx, fy)): (&Pixmap, (i32, i32)),
+    (to, (tx, ty)): (&Pixmap, (i32, i32)),
+    t: f32,
+) {
+    let (x0, y0) = (fx.min(tx), fy.min(ty));
+    let x1 = (fx + from.width() as i32).max(tx + to.width() as i32);
+    let y1 = (fy + from.height() as i32).max(ty + to.height() as i32);
+    let Some(mut mix) = Pixmap::new((x1 - x0) as u32, (y1 - y0) as u32) else {
+        return;
+    };
+    let w = mix.width() as i32;
+    let px = |p: &Pixmap, (px, py): (i32, i32), x: i32, y: i32| -> [f32; 4] {
+        let (sx, sy) = (x - px, y - py);
+        if sx < 0 || sy < 0 || sx >= p.width() as i32 || sy >= p.height() as i32 {
+            return [0.0; 4];
+        }
+        let i = ((sy * p.width() as i32 + sx) * 4) as usize;
+        let d = &p.data()[i..i + 4];
+        [d[0], d[1], d[2], d[3]].map(f32::from)
+    };
+    let data = mix.data_mut();
+    for y in 0..(y1 - y0) {
+        for x in 0..w {
+            let a = px(from, (fx - x0, fy - y0), x, y);
+            let b = px(to, (tx - x0, ty - y0), x, y);
+            let i = ((y * w + x) * 4) as usize;
+            for c in 0..4 {
+                data[i + c] = (a[c] + (b[c] - a[c]) * t).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    super::blend(out, out_w, &mix, x0, y0);
 }
 
 #[cfg(test)]
