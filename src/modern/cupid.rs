@@ -26,10 +26,13 @@ const BROKEN: [&str; 4] = [
     include_str!("../../assets/modern/rooms/cupid/hearts/heart_broken_4.svg"),
 ];
 
-/// How long a heart takes to crack, then to fade away broken, and to come
+/// How long a heart takes to crack, then to fade (to a ghost) broken, and to come
 /// back mended.
 const BREAK: Duration = Duration::from_millis(300);
 const VANISH: Duration = Duration::from_millis(3000);
+/// How much of itself a broken heart keeps once it has faded: it stays
+/// visible, a ghost of the heart.
+const FAINT: f32 = 0.35;
 const MEND: Duration = Duration::from_millis(150);
 /// The game's tile: 16 pixels across (the heart centred on it); the heart's
 /// ink starts at its top, where the cat stands.
@@ -61,7 +64,10 @@ impl Shown {
         } else {
             let b = (t / BREAK.as_secs_f32()).min(1.0);
             let v = ((t - BREAK.as_secs_f32()) / VANISH.as_secs_f32()).clamp(0.0, 1.0);
-            (red * (1.0 - b), (broken + (1.0 - broken) * b) * (1.0 - v))
+            (
+                red * (1.0 - b),
+                (broken + (1.0 - broken) * b) * (1.0 - v * (1.0 - FAINT)),
+            )
         }
     }
 
@@ -433,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_heart_fades_away_and_comes_back_quickly() {
+    fn a_broken_heart_fades_but_stays_and_comes_back_quickly() {
         let mut hearts = Hearts::new(&usvg::Options::default());
         let view = View::fit(640, 400);
         let mut out = vec![0u8; 640 * 400 * 4];
@@ -449,8 +455,17 @@ mod tests {
         hearts.draw(&mut out, &view, &[tile(false)], t0);
         assert_eq!(shows(&hearts, t0 + BREAK), (0.0, 1.0), "cracked");
         let (_, half) = shows(&hearts, t0 + BREAK + VANISH / 2);
-        assert!((half - 0.5).abs() < 0.01, "fading away: {half}");
-        assert_eq!(shows(&hearts, t0 + BREAK + VANISH), (0.0, 0.0), "gone");
+        assert!(
+            (half - (1.0 - 0.5 * (1.0 - FAINT))).abs() < 0.01,
+            "fading: {half}"
+        );
+        for later in [VANISH, VANISH * 2] {
+            let (red, broken) = shows(&hearts, t0 + BREAK + later);
+            assert!(
+                red == 0.0 && (broken - FAINT).abs() < 0.001,
+                "faded, not gone: {broken}"
+            );
+        }
         assert!(hearts.shown[&(32, 40)].changing(t0 + BREAK));
         let t1 = t0 + BREAK + VANISH / 2;
         hearts.draw(&mut out, &view, &[tile(true)], t1);

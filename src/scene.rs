@@ -249,6 +249,26 @@ pub struct PresentSpot {
     pub index: usize,
 }
 
+/// One of the cats walking Cupid's floors, as the game drew it: the six
+/// males that knock the cat down, and the lady on the top floor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CreatureSpot {
+    /// The sprite's top left, in pixels.
+    pub x: u32,
+    pub y: u32,
+    /// Its floor, 0 at the bottom; the top one is the lady.
+    pub floor: usize,
+    /// Which way it goes: 0 still, 1 right, -1 left.
+    pub dir: i8,
+    /// Knocked back (it has just hit the cat).
+    pub knocked: bool,
+}
+
+/// A creature's sprite: 6 bytes (24 pixels) by 12 lines, on the room's
+/// colour.
+const CREATURE_BYTES: usize = 6;
+const CREATURE_LINES: usize = 12;
+
 /// A present's sprite: 6 bytes (24 pixels) by 15 lines, on the room's
 /// colour.
 const PRESENT_BYTES: usize = 6;
@@ -266,6 +286,7 @@ enum Piece {
     Head(BonusHead),
     Cupid(CupidSpot),
     Present(PresentSpot),
+    Creature(CreatureSpot),
 }
 
 impl Piece {
@@ -276,6 +297,7 @@ impl Piece {
             Piece::Head(h) => (h.x, h.y, HEAD_BYTES, HEAD_LINES, HEAD_GROUND),
             Piece::Cupid(c) => (c.x, c.y, CUPID_BYTES, CUPID_LINES, TILE_GROUND),
             Piece::Present(p) => (p.x, p.y, PRESENT_BYTES, PRESENT_LINES, TILE_GROUND),
+            Piece::Creature(c) => (c.x, c.y, CREATURE_BYTES, CREATURE_LINES, TILE_GROUND),
         }
     }
 }
@@ -647,6 +669,8 @@ pub struct Replaced {
     pub cupids: Vec<CupidSpot>,
     /// The presents still lying on Cupid's floors (taken off `vram`).
     pub presents: Vec<PresentSpot>,
+    /// The cats walking Cupid's floors (taken off `vram`).
+    pub creatures: Vec<CreatureSpot>,
 }
 
 impl SceneState {
@@ -724,6 +748,16 @@ impl SceneState {
 
     /// The game took the present at (`x`, `y`) away (picked up, or eaten).
     pub fn present_gone(&mut self, x: u32, y: u32) {
+        self.pieces.remove(&(x, y));
+    }
+
+    /// The game drew a cat on Cupid's floors; `vram` is the screen after.
+    pub fn creature_drawn(&mut self, spot: CreatureSpot, vram: &[u8]) {
+        self.piece_drawn(Piece::Creature(spot), vram);
+    }
+
+    /// The game wiped the cat it drew at (`x`, `y`).
+    pub fn creature_gone(&mut self, x: u32, y: u32) {
         self.pieces.remove(&(x, y));
     }
 
@@ -1015,6 +1049,7 @@ impl SceneState {
                 Piece::Head(h) => replaced.heads.push(h),
                 Piece::Cupid(c) => replaced.cupids.push(c),
                 Piece::Present(p) => replaced.presents.push(p),
+                Piece::Creature(c) => replaced.creatures.push(c),
             }
         }
         for dog in self.sleeping_dogs.iter().flatten() {
@@ -1105,6 +1140,7 @@ impl SceneState {
             heads: Vec::new(),
             cupids: Vec::new(),
             presents: Vec::new(),
+            creatures: Vec::new(),
             hole_mice: hole_mice
                 .iter()
                 .filter_map(|&(index, (_, p, lip))| {

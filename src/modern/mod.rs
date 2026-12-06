@@ -23,6 +23,7 @@ mod bonus;
 mod cache;
 mod cat;
 mod cheese_room;
+mod creatures;
 mod cupid;
 mod fence;
 mod laundry;
@@ -214,6 +215,8 @@ pub struct ModernRenderer {
     cupids: cupid::Cupids,
     /// The presents on its floors.
     presents: cupid::Presents,
+    /// The cats walking its floors.
+    creatures: creatures::Creatures,
     /// The last cat still shown a moment after it went from the frames:
     /// until a frame is drawn without it, the window must keep drawing (a
     /// still screen wouldn't, and would keep it).
@@ -314,6 +317,7 @@ impl ModernRenderer {
             arrow: cupid::CupidArrow::new(&options),
             cupids: cupid::Cupids::new(&options),
             presents: cupid::Presents::new(&options),
+            creatures: creatures::Creatures::new(),
             cat_held: false,
             heads: bonus::Heads::new(&options),
             run: seed_from_clock() | 1,
@@ -360,6 +364,7 @@ impl ModernRenderer {
             || self.cat_held
             || self.hearts.fading()
             || self.cupids.shooting()
+            || self.creatures.animating()
             || self.heads.fading()
             || self
                 .motion
@@ -533,6 +538,13 @@ impl ModernRenderer {
         // The presents on the floors, under the cat.
         let presents: &[_] = if in_cupids_room { &frame.presents } else { &[] };
         self.presents.draw(out, view, presents);
+        // The cats on the floors.
+        let creatures: &[_] = if in_cupids_room {
+            &frame.creatures
+        } else {
+            &[]
+        };
+        self.creatures.draw(out, view, creatures, Instant::now());
         // The cupids round the room.
         let cupids: &[_] = if in_cupids_room { &frame.cupids } else { &[] };
         self.cupids

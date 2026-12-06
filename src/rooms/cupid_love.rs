@@ -81,6 +81,8 @@ pub(crate) struct Creature {
     pub away_since: u16,     // DS:454F — tick it went away, 0 when around
     pub anim: u16,           // DS:4551
     pub knocked: u8,         // DS:4553 — ticks left of its knock-back
+    /// Its floor, 0 at the bottom (the modern look draws each its own cat).
+    pub floor: usize,
 }
 
 impl Creature {
@@ -108,6 +110,14 @@ impl Creature {
         };
         self.drawn = offset;
         or_blit(gc, offset, sprite);
+        let at = crate::scene::rect_at(offset, 24, 12);
+        gc.framebuffer().creature_drawn(crate::scene::CreatureSpot {
+            x: at.x,
+            y: at.y,
+            floor: self.floor,
+            dir: self.dir,
+            knocked: self.knocked != 0,
+        });
     }
 
     /// CS:4F4A — wipe it off.
@@ -117,6 +127,8 @@ impl Creature {
         }
         let fill = [BACKGROUND; CREATURE_LINES * CREATURE_WORDS];
         memcpy_to_vmem(gc, self.drawn, &fill, CREATURE_LINES as u32, CREATURE_WORDS);
+        let at = crate::scene::rect_at(self.drawn, 24, 12);
+        gc.framebuffer().creature_gone(at.x, at.y);
         gc.set_needs_redraw();
     }
 }
@@ -355,6 +367,7 @@ impl Cupid {
                 now
             };
             c.y = FLOOR_Y.get(i) + 3;
+            c.floor = i;
         }
         self.current = 0;
     }
