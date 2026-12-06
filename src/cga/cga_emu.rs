@@ -179,6 +179,8 @@ pub struct ModernFrame {
     pub hearts: Vec<crate::scene::HeartTile>,
     /// The bonus screen's heads still on the screen (taken off `vram`).
     pub heads: Vec<crate::scene::BonusHead>,
+    /// The cupids round Cupid's room still on the screen (taken off `vram`).
+    pub cupids: Vec<crate::scene::CupidSpot>,
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; crate::scene::MICE],
     /// The caught mice's score badges: their line and place.
@@ -434,6 +436,12 @@ impl Framebuffer {
         self.scene().arrow_drawn(patch, arrow);
     }
 
+    /// The game drew the cupid in `spot`'s cell.
+    pub fn cupid_drawn(&self, spot: crate::scene::CupidSpot) {
+        let g = self.buf.lock().expect("framebuffer mutex poisoned");
+        self.scene().cupid_drawn(spot, g.as_ref().as_ref());
+    }
+
     /// The game drew a head of the bonus screen.
     pub fn head_drawn(&self, head: crate::scene::BonusHead) {
         let g = self.buf.lock().expect("framebuffer mutex poisoned");
@@ -531,6 +539,7 @@ impl Framebuffer {
             text: replaced.text,
             hearts: replaced.hearts,
             heads: replaced.heads,
+            cupids: replaced.cupids,
             laundry,
             badges,
             dirt,

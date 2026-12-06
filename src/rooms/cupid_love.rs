@@ -280,6 +280,18 @@ impl Cupid {
     /// solid, the others at random) and `blocks` blocks on the bottom floor.
     pub fn draw(&mut self, gc: &mut CGAEmulator, blocks: usize, mut random: impl FnMut() -> u16) {
         crate::blitting::bitblt_indirect(gc, 0, DECORATIONS);
+        // For the modern look, which draws its own cupids: one in each cell
+        // the arrows fly from (down both sides, along the top).
+        let fb = gc.framebuffer();
+        for i in 0..8 {
+            let y = u32::from(ARROW_SIDE_Y.get(i));
+            fb.cupid_drawn(crate::scene::CupidSpot { x: 0, y });
+            fb.cupid_drawn(crate::scene::CupidSpot { x: 0x120, y });
+        }
+        for i in 0..10 {
+            let x = u32::from(ARROW_TOP_X.get(i));
+            fb.cupid_drawn(crate::scene::CupidSpot { x, y: 0 });
+        }
 
         for floor in 0..FLOORS {
             let y = 0xBF - 0x18 * floor as u32;

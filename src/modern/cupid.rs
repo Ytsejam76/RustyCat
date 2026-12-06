@@ -11,7 +11,7 @@ use resvg::tiny_skia::Pixmap;
 use resvg::usvg;
 
 use super::{Art, View};
-use crate::scene::{FlyingArrow, HeartTile};
+use crate::scene::{CupidSpot, FlyingArrow, HeartTile};
 
 const RED: [&str; 4] = [
     include_str!("../../assets/modern/rooms/cupid/hearts/heart_red_1.svg"),
@@ -223,6 +223,140 @@ impl CupidArrow {
         let x = view.x(arrow.x as f32 + ARROW_SPRITE.0 / 2.0) - p.width() as f32 / 2.0;
         let y = view.y(arrow.y as f32 + ARROW_SPRITE.1 / 2.0) - p.height() as f32 / 2.0;
         super::blend(out, view.width, &p, x.round() as i32, y.round() as i32);
+    }
+}
+
+/// The cupids' frames, facing right: aiming, holding the aim, letting go,
+/// reaching for a new arrow, pulling it out (`assets/modern/rooms/cupid/
+/// cupid`; their page sizes are game pixels).
+const CUPID_AIM: &str = include_str!("../../assets/modern/rooms/cupid/cupid/cupid_aim.svg");
+const CUPID_HOLD: &str = include_str!("../../assets/modern/rooms/cupid/cupid/cupid_hold.svg");
+const CUPID_RELEASE: &str = include_str!("../../assets/modern/rooms/cupid/cupid/cupid_release.svg");
+const CUPID_REACH: &str = include_str!("../../assets/modern/rooms/cupid/cupid/cupid_reach.svg");
+const CUPID_PULL: &str = include_str!("../../assets/modern/rooms/cupid/cupid/cupid_pull.svg");
+/// A cupid's shot, after the game lets an arrow fly from its cell: each
+/// frame and how long it shows (seconds); then it aims again.
+const SHOT: [(usize, f32); 4] = [(2, 0.25), (3, 0.25), (4, 0.3), (1, 0.2)];
+/// The game's cupid cells: 32 by 24 pixels; cupids in the left half of
+/// the room face right.
+const CUPID_CELL: (f32, f32) = (32.0, 24.0);
+/// How far below level the drawings aim their arrows (degrees, measured on
+/// them): they are tilted forward so they aim where the arrows fly.
+const AIM_IN_ART: f32 = 6.0;
+/// An arrow this far (game pixels) from where the last one was is a new
+/// one.
+const NEW_ARROW: f32 = 20.0;
+
+/// The cupids round Cupid's room: aiming, and shooting when an arrow flies
+/// from their cell.
+pub(super) struct Cupids {
+    frames: Vec<Art>,
+    /// When each cupid (its cell) last let an arrow go.
+    shots: HashMap<(u32, u32), Instant>,
+    /// Where the arrow was last seen.
+    arrow: Option<(f32, f32)>,
+}
+
+impl Cupids {
+    pub(super) fn new(options: &usvg::Options) -> Self {
+        let frames = [
+            CUPID_AIM,
+            CUPID_HOLD,
+            CUPID_RELEASE,
+            CUPID_REACH,
+            CUPID_PULL,
+        ]
+        .iter()
+        .filter_map(|svg| {
+            Art::parse(svg, options)
+                .map_err(|e| log::warn!("a cupid frame won't load: {e}"))
+                .ok()
+        })
+        .collect();
+        Self {
+            frames,
+            shots: HashMap::new(),
+            arrow: None,
+        }
+    }
+
+    /// Whether a cupid is shooting (the window must keep drawing).
+    pub(super) fn shooting(&self) -> bool {
+        let shot: f32 = SHOT.iter().map(|(_, d)| d).sum();
+        let now = Instant::now();
+        self.shots
+            .values()
+            .any(|t| now.saturating_duration_since(*t).as_secs_f32() < shot)
+    }
+
+    /// Draw `cupids` (the game's) into `out`, the canvas of `view`, at
+    /// `now`; `arrow` is the game's arrow, if one flies.
+    pub(super) fn draw(
+        &mut self,
+        out: &mut [u8],
+        view: &View,
+        (cupids, arrow): (&[CupidSpot], Option<FlyingArrow>),
+        now: Instant,
+    ) {
+        if cupids.is_empty() {
+            self.shots.clear();
+            self.arrow = None;
+            return;
+        }
+        // A new arrow: the cupid nearest where it starts lets it go.
+        let at = arrow.map(|a| {
+            (
+                a.x as f32 + ARROW_SPRITE.0 / 2.0,
+                a.y as f32 + ARROW_SPRITE.1 / 2.0,
+            )
+        });
+        if let Some((ax, ay)) = at {
+            let new = self
+                .arrow
+                .is_none_or(|(px, py)| ((ax - px).powi(2) + (ay - py).powi(2)).sqrt() > NEW_ARROW);
+            if new
+                && let Some(c) = cupids.iter().min_by(|a, b| {
+                    let d = |c: &&CupidSpot| {
+                        let (cx, cy) = (
+                            c.x as f32 + CUPID_CELL.0 / 2.0,
+                            c.y as f32 + CUPID_CELL.1 / 2.0,
+                        );
+                        (cx - ax).powi(2) + (cy - ay).powi(2)
+                    };
+                    d(a).total_cmp(&d(b))
+                })
+            {
+                self.shots.insert((c.x, c.y), now);
+            }
+        }
+        self.arrow = at;
+        if self.frames.len() < 5 {
+            return;
+        }
+        let flight = ARROW_STEP.1.atan2(ARROW_STEP.0).to_degrees();
+        for c in cupids {
+            let left = c.x as f32 + CUPID_CELL.0 / 2.0 > crate::cga::cga_emu::WIDTH as f32 / 2.0;
+            let frame = self.shots.get(&(c.x, c.y)).map_or(0, |t| {
+                let mut since = now.saturating_duration_since(*t).as_secs_f32();
+                for (f, d) in SHOT {
+                    if since < d {
+                        return f;
+                    }
+                    since -= d;
+                }
+                0
+            });
+            let tilt = flight - AIM_IN_ART;
+            let degrees = if left { -tilt } else { tilt };
+            let Some(p) = super::rasterise_turned(&self.frames[frame], view.scale, left, degrees)
+            else {
+                continue;
+            };
+            // Turned about its middle, on the cell's middle.
+            let x = view.x(c.x as f32 + CUPID_CELL.0 / 2.0) - p.width() as f32 / 2.0;
+            let y = view.y(c.y as f32 + CUPID_CELL.1 / 2.0) - p.height() as f32 / 2.0;
+            super::blend(out, view.width, &p, x.round() as i32, y.round() as i32);
+        }
     }
 }
 

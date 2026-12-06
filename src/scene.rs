@@ -230,12 +230,26 @@ const HEAD_BYTES: usize = 5;
 const HEAD_LINES: usize = 12;
 const HEAD_GROUND: u8 = 0;
 
+/// One of the cupids round Cupid's room, as the game drew them: where
+/// its 32 by 24 cell is (the arrows fly from these cells).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CupidSpot {
+    /// The cell's top left, in pixels.
+    pub x: u32,
+    pub y: u32,
+}
+
+/// A cupid's cell: 8 bytes (32 pixels) by 24 lines, on the room's colour.
+const CUPID_BYTES: usize = 8;
+const CUPID_LINES: usize = 24;
+
 /// A piece of a screen the game drew (a heart, a head): what the modern
 /// look draws instead while its pixels are still on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Piece {
     Heart(HeartTile),
     Head(BonusHead),
+    Cupid(CupidSpot),
 }
 
 impl Piece {
@@ -244,6 +258,7 @@ impl Piece {
         match *self {
             Piece::Heart(h) => (h.x, h.y, TILE_BYTES, TILE_LINES, TILE_GROUND),
             Piece::Head(h) => (h.x, h.y, HEAD_BYTES, HEAD_LINES, HEAD_GROUND),
+            Piece::Cupid(c) => (c.x, c.y, CUPID_BYTES, CUPID_LINES, TILE_GROUND),
         }
     }
 }
@@ -610,6 +625,9 @@ pub struct Replaced {
     pub hearts: Vec<HeartTile>,
     /// The bonus screen's heads still on the screen (taken off `vram`).
     pub heads: Vec<BonusHead>,
+    /// The cupids round Cupid's room still on the screen (taken off
+    /// `vram`).
+    pub cupids: Vec<CupidSpot>,
 }
 
 impl SceneState {
@@ -678,6 +696,11 @@ impl SceneState {
     /// The game drew Cupid's `tile`; `vram` is the screen after.
     pub fn heart_drawn(&mut self, tile: HeartTile, vram: &[u8]) {
         self.piece_drawn(Piece::Heart(tile), vram);
+    }
+
+    /// The game drew the cupid in `spot`'s cell; `vram` is the screen after.
+    pub fn cupid_drawn(&mut self, spot: CupidSpot, vram: &[u8]) {
+        self.piece_drawn(Piece::Cupid(spot), vram);
     }
 
     /// The game drew a head of the bonus screen; `vram` is the screen after.
@@ -961,6 +984,7 @@ impl SceneState {
             match piece {
                 Piece::Heart(h) => replaced.hearts.push(h),
                 Piece::Head(h) => replaced.heads.push(h),
+                Piece::Cupid(c) => replaced.cupids.push(c),
             }
         }
         for dog in self.sleeping_dogs.iter().flatten() {
@@ -1049,6 +1073,7 @@ impl SceneState {
             text: Vec::new(),
             hearts: Vec::new(),
             heads: Vec::new(),
+            cupids: Vec::new(),
             hole_mice: hole_mice
                 .iter()
                 .filter_map(|&(index, (_, p, lip))| {
