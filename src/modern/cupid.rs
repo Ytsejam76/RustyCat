@@ -362,7 +362,7 @@ impl Cupids {
 
 /// The presents on the floors, in the order they are given out (the
 /// room's presents, by number, take them in turn). Their page sizes are
-/// game pixels; the widest is the game's sprite's width.
+/// game pixels; the widest is 18 across, about as high as the game's sprite.
 const PRESENTS: [&str; 3] = [
     include_str!("../../assets/modern/rooms/cupid/presents/present_red.svg"),
     include_str!("../../assets/modern/rooms/cupid/presents/present_blue.svg"),
