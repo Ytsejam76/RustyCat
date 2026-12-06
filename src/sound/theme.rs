@@ -1,5 +1,7 @@
-//! The modern look's title music: `assets/modern/music/main_theme.mid`,
-//! played with a small SoundFont cut from FluidR3_GM (just its piano and
+//! The modern look's title music: `assets/modern/music/title_sonata.mid`, a
+//! ragtime in sonata form for piano and double bass, about three minutes,
+//! looping (made by `tools/music/sonata.py`), played with a small SoundFont
+//! cut from FluidR3_GM (just its piano and
 //! double bass: `tools/music/sf2_subset.py`; MIT licensed, see
 //! `licenses/`). It is synthesised as it plays (`rustysynth`), into an
 //! output of its own.
@@ -12,7 +14,7 @@ use rodio::{OutputStream, Sink, Source};
 use rustysynth::{MidiFile, MidiFileSequencer, SoundFont, Synthesizer, SynthesizerSettings};
 
 const SOUND_FONT: &[u8] = include_bytes!("../../assets/modern/music/theme.sf2");
-const THEME: &[u8] = include_bytes!("../../assets/modern/music/main_theme.mid");
+const THEME: &[u8] = include_bytes!("../../assets/modern/music/title_sonata.mid");
 
 const SAMPLE_RATE: u32 = 44_100;
 /// Samples rendered at a time, each side.
@@ -152,9 +154,9 @@ mod tests {
     fn the_theme_plays_from_its_sound_font() {
         let font = Arc::new(SoundFont::new(&mut Cursor::new(SOUND_FONT)).expect("sound font"));
         let midi = Arc::new(MidiFile::new(&mut Cursor::new(THEME)).expect("theme"));
-        // The piece is about three quarters of a minute long.
+        // The piece is about three minutes long.
         assert!(
-            (40.0..50.0).contains(&midi.get_length()),
+            (170.0..200.0).contains(&midi.get_length()),
             "{}",
             midi.get_length()
         );
