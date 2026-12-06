@@ -181,6 +181,8 @@ pub struct ModernFrame {
     pub heads: Vec<crate::scene::BonusHead>,
     /// The cupids round Cupid's room still on the screen (taken off `vram`).
     pub cupids: Vec<crate::scene::CupidSpot>,
+    /// The presents still lying on Cupid's floors (taken off `vram`).
+    pub presents: Vec<crate::scene::PresentSpot>,
     /// What hangs on each clothesline.
     pub laundry: [Vec<Garment>; crate::scene::MICE],
     /// The caught mice's score badges: their line and place.
@@ -436,6 +438,17 @@ impl Framebuffer {
         self.scene().arrow_drawn(patch, arrow);
     }
 
+    /// The game drew a present.
+    pub fn present_drawn(&self, spot: crate::scene::PresentSpot) {
+        let g = self.buf.lock().expect("framebuffer mutex poisoned");
+        self.scene().present_drawn(spot, g.as_ref().as_ref());
+    }
+
+    /// The game took the present at (`x`, `y`) away.
+    pub fn present_gone(&self, x: u32, y: u32) {
+        self.scene().present_gone(x, y);
+    }
+
     /// The game drew the cupid in `spot`'s cell.
     pub fn cupid_drawn(&self, spot: crate::scene::CupidSpot) {
         let g = self.buf.lock().expect("framebuffer mutex poisoned");
@@ -540,6 +553,7 @@ impl Framebuffer {
             hearts: replaced.hearts,
             heads: replaced.heads,
             cupids: replaced.cupids,
+            presents: replaced.presents,
             laundry,
             badges,
             dirt,

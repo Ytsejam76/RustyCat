@@ -212,6 +212,8 @@ pub struct ModernRenderer {
     arrow: cupid::CupidArrow,
     /// The cupids round Cupid's room.
     cupids: cupid::Cupids,
+    /// The presents on its floors.
+    presents: cupid::Presents,
     /// The last cat still shown a moment after it went from the frames:
     /// until a frame is drawn without it, the window must keep drawing (a
     /// still screen wouldn't, and would keep it).
@@ -311,6 +313,7 @@ impl ModernRenderer {
             hearts: cupid::Hearts::new(&options),
             arrow: cupid::CupidArrow::new(&options),
             cupids: cupid::Cupids::new(&options),
+            presents: cupid::Presents::new(&options),
             cat_held: false,
             heads: bonus::Heads::new(&options),
             run: seed_from_clock() | 1,
@@ -527,6 +530,9 @@ impl ModernRenderer {
         let in_cupids_room = frame.game_room == u8::from(crate::room::RoomId::CupidLoveRoom);
         let hearts: &[_] = if in_cupids_room { &frame.hearts } else { &[] };
         self.hearts.draw(out, view, hearts, Instant::now());
+        // The presents on the floors, under the cat.
+        let presents: &[_] = if in_cupids_room { &frame.presents } else { &[] };
+        self.presents.draw(out, view, presents);
         // The cupids round the room.
         let cupids: &[_] = if in_cupids_room { &frame.cupids } else { &[] };
         self.cupids

@@ -328,6 +328,14 @@ impl Cupid {
             compute_offset(self.block_x[i], u32::from(self.block_y[i])),
             &MemoryReference::from_addr(sprite, BLOCK_DESC),
         );
+        // For the modern look, which draws its own presents.
+        let (x, y) = (self.block_x[i], u32::from(self.block_y[i]));
+        if present {
+            gc.framebuffer()
+                .present_drawn(crate::scene::PresentSpot { x, y, index: i });
+        } else {
+            gc.framebuffer().present_gone(x, y);
+        }
     }
 
     /// CS:4F59 — place the creatures, one per floor at random; the one on the

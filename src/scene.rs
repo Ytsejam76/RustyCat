@@ -239,6 +239,21 @@ pub struct CupidSpot {
     pub y: u32,
 }
 
+/// A present lying on one of Cupid's floors, as the game drew it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresentSpot {
+    /// The sprite's top left, in pixels.
+    pub x: u32,
+    pub y: u32,
+    /// Which of the room's presents it is.
+    pub index: usize,
+}
+
+/// A present's sprite: 6 bytes (24 pixels) by 15 lines, on the room's
+/// colour.
+const PRESENT_BYTES: usize = 6;
+const PRESENT_LINES: usize = 15;
+
 /// A cupid's cell: 8 bytes (32 pixels) by 24 lines, on the room's colour.
 const CUPID_BYTES: usize = 8;
 const CUPID_LINES: usize = 24;
@@ -250,6 +265,7 @@ enum Piece {
     Heart(HeartTile),
     Head(BonusHead),
     Cupid(CupidSpot),
+    Present(PresentSpot),
 }
 
 impl Piece {
@@ -259,6 +275,7 @@ impl Piece {
             Piece::Heart(h) => (h.x, h.y, TILE_BYTES, TILE_LINES, TILE_GROUND),
             Piece::Head(h) => (h.x, h.y, HEAD_BYTES, HEAD_LINES, HEAD_GROUND),
             Piece::Cupid(c) => (c.x, c.y, CUPID_BYTES, CUPID_LINES, TILE_GROUND),
+            Piece::Present(p) => (p.x, p.y, PRESENT_BYTES, PRESENT_LINES, TILE_GROUND),
         }
     }
 }
@@ -628,6 +645,8 @@ pub struct Replaced {
     /// The cupids round Cupid's room still on the screen (taken off
     /// `vram`).
     pub cupids: Vec<CupidSpot>,
+    /// The presents still lying on Cupid's floors (taken off `vram`).
+    pub presents: Vec<PresentSpot>,
 }
 
 impl SceneState {
@@ -696,6 +715,16 @@ impl SceneState {
     /// The game drew Cupid's `tile`; `vram` is the screen after.
     pub fn heart_drawn(&mut self, tile: HeartTile, vram: &[u8]) {
         self.piece_drawn(Piece::Heart(tile), vram);
+    }
+
+    /// The game drew a present; `vram` is the screen after.
+    pub fn present_drawn(&mut self, spot: PresentSpot, vram: &[u8]) {
+        self.piece_drawn(Piece::Present(spot), vram);
+    }
+
+    /// The game took the present at (`x`, `y`) away (picked up, or eaten).
+    pub fn present_gone(&mut self, x: u32, y: u32) {
+        self.pieces.remove(&(x, y));
     }
 
     /// The game drew the cupid in `spot`'s cell; `vram` is the screen after.
@@ -985,6 +1014,7 @@ impl SceneState {
                 Piece::Heart(h) => replaced.hearts.push(h),
                 Piece::Head(h) => replaced.heads.push(h),
                 Piece::Cupid(c) => replaced.cupids.push(c),
+                Piece::Present(p) => replaced.presents.push(p),
             }
         }
         for dog in self.sleeping_dogs.iter().flatten() {
@@ -1074,6 +1104,7 @@ impl SceneState {
             hearts: Vec::new(),
             heads: Vec::new(),
             cupids: Vec::new(),
+            presents: Vec::new(),
             hole_mice: hole_mice
                 .iter()
                 .filter_map(|&(index, (_, p, lip))| {
@@ -1244,5 +1275,30 @@ mod tests {
             1,
         );
         assert!(state.remove(&mut drawn(&p)).cat.is_some());
+    }
+
+    /// A present taken off its floor is gone at once, though the empty
+    /// place looks like the room's colour it was drawn on.
+    #[test]
+    fn a_present_picked_up_is_gone() {
+        let mut state = SceneState {
+            cat_replaceable: true,
+            ..Default::default()
+        };
+        let mut vram = [0u8; FRAMEBUFFER_SIZE];
+        // The room's colour (1) everywhere, a present's ink on it.
+        vram.fill(0x55);
+        let spot = PresentSpot {
+            x: 100,
+            y: 120,
+            index: 2,
+        };
+        for at in rect_bytes(spot.x, spot.y, PRESENT_BYTES, PRESENT_LINES).step_by(2) {
+            vram[at] = 0xFF;
+        }
+        state.present_drawn(spot, &vram[..]);
+        assert_eq!(state.remove(&mut vram).presents, vec![spot]);
+        state.present_gone(spot.x, spot.y);
+        assert!(state.remove(&mut vram).presents.is_empty());
     }
 }

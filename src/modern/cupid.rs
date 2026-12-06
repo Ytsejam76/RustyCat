@@ -11,7 +11,7 @@ use resvg::tiny_skia::Pixmap;
 use resvg::usvg;
 
 use super::{Art, View};
-use crate::scene::{CupidSpot, FlyingArrow, HeartTile};
+use crate::scene::{CupidSpot, FlyingArrow, HeartTile, PresentSpot};
 
 const RED: [&str; 4] = [
     include_str!("../../assets/modern/rooms/cupid/hearts/heart_red_1.svg"),
@@ -356,6 +356,54 @@ impl Cupids {
             let x = view.x(c.x as f32 + CUPID_CELL.0 / 2.0) - p.width() as f32 / 2.0;
             let y = view.y(c.y as f32 + CUPID_CELL.1 / 2.0) - p.height() as f32 / 2.0;
             super::blend(out, view.width, &p, x.round() as i32, y.round() as i32);
+        }
+    }
+}
+
+/// The presents on the floors, in the order they are given out (the
+/// room's presents, by number, take them in turn). Their page sizes are
+/// game pixels; the widest is the game's sprite's width.
+const PRESENTS: [&str; 3] = [
+    include_str!("../../assets/modern/rooms/cupid/presents/present_red.svg"),
+    include_str!("../../assets/modern/rooms/cupid/presents/present_blue.svg"),
+    include_str!("../../assets/modern/rooms/cupid/presents/present_green.svg"),
+];
+/// The game's present sprite: 24 by 15 pixels.
+const PRESENT_SPRITE: (f32, f32) = (24.0, 15.0);
+
+/// The presents lying on Cupid's floors.
+pub(super) struct Presents {
+    boxes: Vec<Art>,
+}
+
+impl Presents {
+    pub(super) fn new(options: &usvg::Options) -> Self {
+        Self {
+            boxes: PRESENTS
+                .iter()
+                .filter_map(|svg| {
+                    Art::parse(svg, options)
+                        .map_err(|e| log::warn!("a present won't load: {e}"))
+                        .ok()
+                })
+                .collect(),
+        }
+    }
+
+    /// Draw `presents` (the game's) into `out`, the canvas of `view`: each
+    /// stands on the floor with its middle where the sprite's is.
+    pub(super) fn draw(&self, out: &mut [u8], view: &View, presents: &[PresentSpot]) {
+        if self.boxes.is_empty() {
+            return;
+        }
+        for p in presents {
+            let art = &self.boxes[p.index % self.boxes.len()];
+            let Some(pic) = super::rasterise(art, view.scale, false) else {
+                continue;
+            };
+            let x = view.x(p.x as f32 + PRESENT_SPRITE.0 / 2.0) - pic.width() as f32 / 2.0;
+            let y = view.y(p.y as f32 + PRESENT_SPRITE.1) - pic.height() as f32;
+            super::blend(out, view.width, &pic, x.round() as i32, y.round() as i32);
         }
     }
 }
