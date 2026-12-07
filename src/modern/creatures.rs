@@ -327,6 +327,56 @@ mod tests {
         }
     }
 
+    /// Pixels of `p` that are see-through but walled in by the cat: holes in
+    /// its fur, the tail's among them.
+    fn walled_in(p: &resvg::tiny_skia::Pixmap) -> usize {
+        let (w, h) = (p.width() as usize + 2, p.height() as usize + 2);
+        let solid = |x: usize, y: usize| {
+            x > 0
+                && y > 0
+                && x <= p.width() as usize
+                && y <= p.height() as usize
+                && p.data()[((y - 1) * p.width() as usize + x - 1) * 4 + 3] > 128
+        };
+        // The page's see-through pixels reachable from its edge.
+        let mut reached = vec![false; w * h];
+        let mut todo = vec![(0usize, 0usize)];
+        reached[0] = true;
+        while let Some((x, y)) = todo.pop() {
+            for (nx, ny) in [
+                (x + 1, y),
+                (x.wrapping_sub(1), y),
+                (x, y + 1),
+                (x, y.wrapping_sub(1)),
+            ] {
+                if nx < w && ny < h && !reached[ny * w + nx] && !solid(nx, ny) {
+                    reached[ny * w + nx] = true;
+                    todo.push((nx, ny));
+                }
+            }
+        }
+        (0..w * h)
+            .filter(|&i| !reached[i] && !solid(i % w, i / w))
+            .count()
+    }
+
+    #[test]
+    fn the_ladies_are_filled_all_through() {
+        let options = usvg::Options::default();
+        for (i, frames) in FRAMES[..MALE].iter().enumerate() {
+            for (n, svg) in frames.iter().enumerate() {
+                let art = Art::parse(svg, &options).expect("parses");
+                let pic = super::super::rasterise(&art, super::super::CAT_SCALE * 5.0, false)
+                    .expect("draws");
+                let holes = walled_in(&pic);
+                assert!(
+                    holes < 12,
+                    "lady {i} frame {n} has {holes} see-through pixels inside her"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_still_cat_sits_and_a_walking_one_strides() {
         let mut c = Creatures::new();
