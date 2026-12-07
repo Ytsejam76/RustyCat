@@ -416,7 +416,8 @@ impl AlleyCat {
             last_input_tick: ClockTick::now(), // u16, DS:069F — last BIOS tick when input was processed
 
             // [u8; 7] DS:1F82..1F89 — high score display buffer (7 bytes)
-            high_score: ds()[HIGH_SCORE_OFFSET..HIGH_SCORE_OFFSET + 7].to_vec(),
+            high_score: crate::modern::stored_high_score()
+                .map_or_else(|| ds()[HIGH_SCORE_OFFSET..HIGH_SCORE_OFFSET + 7].to_vec(), |d| d.to_vec()),
             // [u8; 7] DS:1F89..1F90 — high score display buffer (7 bytes)
             player_score: ds()[PLAYER_SCORE_OFFSET..PLAYER_SCORE_OFFSET + 7].to_vec(),
 
@@ -1699,6 +1700,7 @@ impl AlleyCat {
     fn update_high_score(&mut self) {
         if self.player_score > self.high_score {
             self.high_score.copy_from_slice(&self.player_score);
+            crate::modern::store_high_score(&self.high_score);
         }
     }
 

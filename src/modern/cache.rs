@@ -125,8 +125,89 @@ fn folder() -> Option<PathBuf> {
     }
 }
 
+const TABLES: &str = "CREATE TABLE IF NOT EXISTS pictures (
+         key TEXT PRIMARY KEY,
+         resolution INTEGER NOT NULL,
+         width INTEGER NOT NULL,
+         height INTEGER NOT NULL,
+         format TEXT NOT NULL,
+         picture BLOB NOT NULL
+     );
+     CREATE INDEX IF NOT EXISTS by_resolution ON pictures (resolution);
+     CREATE TABLE IF NOT EXISTS resolutions (
+         resolution INTEGER PRIMARY KEY,
+         last_run INTEGER NOT NULL
+     );
+     CREATE TABLE IF NOT EXISTS runs (counted INTEGER NOT NULL);
+     -- Not a cache: never dropped, not even by a new layout of the rest.
+     CREATE TABLE IF NOT EXISTS high_score (
+         id INTEGER PRIMARY KEY CHECK (id = 1),
+         digits BLOB NOT NULL
+     );";
+
+/// Opens the file by itself (not the game's shared connection), for the
+/// command line options that run before the game starts.
+fn open_file() -> Option<Connection> {
+    let path = folder()?.join("pictures.sqlite3");
+    if !path.exists() {
+        return None;
+    }
+    Connection::open(path).ok()
+}
+
+/// Deletes every stored picture (`--clear-cache`), keeping the high score.
+/// Must run before the game opens the file. Returns how many pictures went.
+pub fn clear() -> rusqlite::Result<usize> {
+    let Some(db) = open_file() else { return Ok(0) };
+    db.execute_batch(TABLES)?;
+    let n = db.execute("DELETE FROM pictures", [])?;
+    db.execute_batch("DELETE FROM resolutions; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+    Ok(n)
+}
+
+/// Forgets the high score (`--reset-highscore`). Returns whether there was one.
+pub fn reset_high_score() -> rusqlite::Result<bool> {
+    let Some(db) = open_file() else {
+        return Ok(false);
+    };
+    db.execute_batch(TABLES)?;
+    Ok(db.execute("DELETE FROM high_score", [])? > 0)
+}
+
+/// The high score kept from earlier games: 7 unpacked BCD digits.
+pub fn high_score() -> Option<[u8; 7]> {
+    let store = store()?.lock().ok()?;
+    let blob: Vec<u8> = store
+        .db
+        .query_row("SELECT digits FROM high_score WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .optional()
+        .ok()??;
+    let digits: [u8; 7] = blob.try_into().ok()?;
+    digits.iter().all(|&d| d <= 9).then_some(digits)
+}
+
+/// Keeps the high score for later games.
+pub fn save_high_score(digits: &[u8]) {
+    let Some(store) = store().and_then(|s| s.lock().ok()) else {
+        return;
+    };
+    if let Err(e) = store.db.execute(
+        "INSERT OR REPLACE INTO high_score (id, digits) VALUES (1, ?1)",
+        params![digits],
+    ) {
+        warn!("high score not kept: {e}");
+    }
+}
+
+/// Whether pictures are kept (not with `RUSTYCAT_CACHE=off`).
+fn pictures_kept() -> bool {
+    std::env::var("RUSTYCAT_CACHE").map_or(true, |v| v != "off")
+}
+
 fn open() -> Option<Mutex<Store>> {
-    if cfg!(test) || std::env::var("RUSTYCAT_CACHE").is_ok_and(|v| v == "off") {
+    if cfg!(test) {
         return None;
     }
     let dir = folder()?;
@@ -148,22 +229,7 @@ fn open() -> Option<Mutex<Store>> {
                  PRAGMA user_version = {SCHEMA};"
             ))?;
         }
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS pictures (
-                 key TEXT PRIMARY KEY,
-                 resolution INTEGER NOT NULL,
-                 width INTEGER NOT NULL,
-                 height INTEGER NOT NULL,
-                 format TEXT NOT NULL,
-                 picture BLOB NOT NULL
-             );
-             CREATE INDEX IF NOT EXISTS by_resolution ON pictures (resolution);
-             CREATE TABLE IF NOT EXISTS resolutions (
-                 resolution INTEGER PRIMARY KEY,
-                 last_run INTEGER NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS runs (counted INTEGER NOT NULL);",
-        )?;
+        db.execute_batch(TABLES)?;
         // This run.
         let run: i64 = db
             .query_row("SELECT counted FROM runs", [], |r| r.get(0))
@@ -206,6 +272,9 @@ fn store() -> Option<&'static Mutex<Store>> {
 
 /// The picture kept for `key`, if any.
 fn get(key: Key) -> Option<Pixmap> {
+    if !pictures_kept() {
+        return None;
+    }
     let store = store()?.lock().ok()?;
     let row: Option<(u32, u32, String, Vec<u8>)> = store
         .db
@@ -231,6 +300,9 @@ fn get(key: Key) -> Option<Pixmap> {
 
 /// Keep `picture` for `key`.
 fn put(key: Key, picture: &Pixmap) {
+    if !pictures_kept() {
+        return;
+    }
     let Some(store) = store().and_then(|s| s.lock().ok()) else {
         return;
     };

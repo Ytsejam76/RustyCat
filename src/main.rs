@@ -531,6 +531,23 @@ fn exe_arg() -> Option<PathBuf> {
 fn main() -> Result<(), winit::error::EventLoopError> {
     let config = config::load();
 
+    // --clear-cache: forget the pictures the modern look has stored, then
+    // carry on; they are drawn again as needed.
+    if std::env::args_os().any(|a| a == "--clear-cache") {
+        match rusty_cat::modern::clear_cache() {
+            Ok(0) => eprintln!("picture cache: nothing to clear"),
+            Ok(_) => eprintln!("picture cache cleared (the high score is kept)"),
+            Err(e) => eprintln!("picture cache: could not clear it: {e}"),
+        }
+    }
+    if std::env::args_os().any(|a| a == "--reset-highscore") {
+        match rusty_cat::modern::reset_high_score() {
+            Ok(true) => eprintln!("high score reset"),
+            Ok(false) => eprintln!("high score: none was stored"),
+            Err(e) => eprintln!("high score: could not reset it: {e}"),
+        }
+    }
+
     config.logging();
 
     // Original game data: --exe <path> takes precedence over the config file.

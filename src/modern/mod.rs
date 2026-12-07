@@ -1636,3 +1636,25 @@ mod size_probe {
         }
     }
 }
+
+/// Deletes the stored pictures (`--clear-cache`); the high score stays.
+/// Call before the game starts.
+pub fn clear_cache() -> Result<usize, String> {
+    cache::clear().map_err(|e| e.to_string())
+}
+
+/// Forgets the stored high score (`--reset-highscore`). Call before the game
+/// starts. Returns whether there was one.
+pub fn reset_high_score() -> Result<bool, String> {
+    cache::reset_high_score().map_err(|e| e.to_string())
+}
+
+/// The high score kept from earlier games (7 unpacked BCD digits).
+pub fn stored_high_score() -> Option<[u8; 7]> {
+    cache::high_score()
+}
+
+/// Keeps the high score for later games.
+pub fn store_high_score(digits: &[u8]) {
+    cache::save_high_score(digits);
+}
