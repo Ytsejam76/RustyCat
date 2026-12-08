@@ -13,7 +13,7 @@ use resvg::tiny_skia::{IntSize, Pixmap};
 
 use super::View;
 use super::cache;
-use crate::cga::cga_emu::{HEIGHT, cga_rgb};
+use crate::cga::cga_emu::{HEIGHT, WIDTH, cga_rgb};
 use crate::scene::TextCell;
 
 const FONT: &[u8] = include_bytes!("../../assets/modern/fonts/Lacquer-Regular.ttf");
@@ -124,6 +124,35 @@ impl Lettering {
                 tint(out, view.width, picture, (x, y), colour);
                 pen += m.advance_width;
             }
+        }
+    }
+
+    /// Set `line` big: its capitals `tall` world units high from `top`,
+    /// centred across the screen, in `colour`.
+    pub(super) fn banner(
+        &mut self,
+        out: &mut [u8],
+        view: &View,
+        line: &str,
+        (top, tall): (f32, f32),
+        colour: [u8; 3],
+    ) {
+        let Some(font) = &self.font else {
+            return;
+        };
+        // The em that makes the capitals that high, to half a pixel.
+        let per_em = font.metrics('H', 100.0).height as f32 / 100.0;
+        let px = (tall * view.scale / per_em * 2.0).round() / 2.0;
+        let baseline = view.y(top + tall);
+        let mut pen = view.x(WIDTH as f32 / 2.0) - self.advance(line, px) / 2.0;
+        for ch in line.chars() {
+            let advance = self.advance(ch.encode_utf8(&mut [0; 4]), px);
+            if let Some((picture, m)) = self.glyph(ch, px) {
+                let x = (pen + m.xmin as f32).round() as i32;
+                let y = (baseline - (m.height as i32 + m.ymin) as f32).round() as i32;
+                tint(out, view.width, picture, (x, y), colour);
+            }
+            pen += advance;
         }
     }
 

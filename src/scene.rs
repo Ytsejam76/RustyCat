@@ -616,6 +616,8 @@ pub struct SceneState {
     written: std::collections::HashMap<(u32, u32), Written>,
     /// Cupid's hearts and the bonus screen's heads, by their place.
     pieces: std::collections::HashMap<(u32, u32), NotedPiece>,
+    /// The line the won room's bonus is printed on, once the climb is over.
+    bonus: Option<u32>,
     /// The cat diving through the cheese, while it is.
     pub dive: Option<Dive>,
     /// The sleeping dogs room's dogs, by spot.
@@ -664,6 +666,8 @@ pub struct Replaced {
     pub hearts: Vec<HeartTile>,
     /// The bonus screen's heads still on the screen (taken off `vram`).
     pub heads: Vec<BonusHead>,
+    /// The line the bonus is printed on, once the climb is over.
+    pub bonus: Option<u32>,
     /// The cupids round Cupid's room still on the screen (taken off
     /// `vram`).
     pub cupids: Vec<CupidSpot>,
@@ -734,6 +738,7 @@ impl SceneState {
     pub fn pieces_gone(&mut self) {
         self.pieces.clear();
         self.arrow = None;
+        self.bonus = None;
     }
 
     /// The game drew Cupid's `tile`; `vram` is the screen after.
@@ -768,7 +773,13 @@ impl SceneState {
 
     /// The game drew a head of the bonus screen; `vram` is the screen after.
     pub fn head_drawn(&mut self, head: BonusHead, vram: &[u8]) {
+        self.bonus = None;
         self.piece_drawn(Piece::Head(head), vram);
+    }
+
+    /// The climb is over and the game prints the bonus on line `y`.
+    pub fn bonus_shown(&mut self, y: u32) {
+        self.bonus = Some(y);
     }
 
     fn piece_drawn(&mut self, piece: Piece, vram: &[u8]) {
@@ -1043,6 +1054,7 @@ impl SceneState {
         text.sort_by_key(|c| (c.row, c.col));
         let mut replaced = self.remove_sprites(vram);
         replaced.text = text;
+        replaced.bonus = self.bonus;
         for piece in self.erase_pieces(vram) {
             match piece {
                 Piece::Heart(h) => replaced.hearts.push(h),
@@ -1138,6 +1150,7 @@ impl SceneState {
             text: Vec::new(),
             hearts: Vec::new(),
             heads: Vec::new(),
+            bonus: None,
             cupids: Vec::new(),
             presents: Vec::new(),
             creatures: Vec::new(),

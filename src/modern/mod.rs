@@ -15,7 +15,7 @@ use log::{info, warn};
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use resvg::usvg;
 
-use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, convert_cga_to_rgba};
+use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, cga_rgb, convert_cga_to_rgba};
 use crate::scene::{self, CatInfo, CatPose, Dive, Rect};
 
 mod alley;
@@ -273,6 +273,8 @@ pub struct ModernRenderer {
     /// A hop straight up: its phase (rising, falling, or landed) and since
     /// when.
     hop: Option<(CatPose, Instant)>,
+    /// When the cat last sprang off the ground into a sideways leap.
+    sprang: Option<Instant>,
     last_drawn: Option<(f32, f32)>,
     /// The step of the cat's dive through the cheese last drawn, when the
     /// game showed it, and where the cat leapt from (world units).
@@ -344,6 +346,7 @@ impl ModernRenderer {
             shown: None,
             tumbling_since: None,
             hop: None,
+            sprang: None,
             last_drawn: None,
             dive_seen: None,
             facing_left: false,
@@ -365,7 +368,7 @@ impl ModernRenderer {
             || self.hearts.fading()
             || self.cupids.shooting()
             || self.creatures.animating()
-            || self.heads.fading()
+            || self.heads.moving()
             || self
                 .motion
                 .as_ref()
@@ -474,12 +477,14 @@ impl ModernRenderer {
     pub fn render(&mut self, frame: &ModernFrame, out: &mut [u8], view: &View) {
         cache::use_resolution(view.key());
         self.follow_scale(view, Instant::now());
-        convert_cga_to_rgba(
-            &frame.vram[..],
-            &mut self.small,
-            frame.palette,
-            frame.background,
-        );
+        // The game flashes the background behind the bonus climb (green,
+        // by colour 0); the modern look holds it black.
+        let background = if frame.heads.is_empty() {
+            frame.background
+        } else {
+            0
+        };
+        convert_cga_to_rgba(&frame.vram[..], &mut self.small, frame.palette, background);
         let mut alley_drawn = false;
         // The sleeping dogs room draws its broom among its dogs, by depth.
         let mut dogs_room_drawn = false;
@@ -550,7 +555,12 @@ impl ModernRenderer {
         self.cupids
             .draw(out, view, (cupids, frame.arrow), Instant::now());
         // The bonus screen's heads.
-        self.heads.draw(out, view, &frame.heads, Instant::now());
+        self.heads.draw(
+            out,
+            view,
+            (&frame.heads, frame.bonus.is_some()),
+            Instant::now(),
+        );
         if !frame.title && !frame.footprints.is_empty() {
             let dirt = dirt_for(out, view, &frame.footprints);
             self.pawprints.draw(out, view, &frame.footprints, dirt);
@@ -621,8 +631,20 @@ impl ModernRenderer {
         }
         // The game's text over it all (the title draws its own).
         if !frame.title && !frame.text.is_empty() {
+            // The climb's bonus is set big, at the top, wherever the game
+            // printed it.
+            let (won, text): (Vec<_>, Vec<_>) = frame
+                .text
+                .iter()
+                .partition(|c| frame.bonus.is_some_and(|y| bonus::is_total(c, y)));
             self.lettering
-                .draw(out, view, &frame.text, (frame.palette, frame.background));
+                .draw(out, view, &text, (frame.palette, background));
+            if let Some(first) = won.first() {
+                let line: String = won.iter().map(|c| char::from(c.ch)).collect();
+                let colour = cga_rgb(frame.palette, background, first.fg);
+                self.lettering
+                    .banner(out, view, &line, bonus::TOTAL_AT, colour);
+            }
         }
     }
 
@@ -942,6 +964,13 @@ impl ModernRenderer {
             _ => None,
         };
         let hopping = self.hop.map(|(_, t)| now.duration_since(t).as_secs_f32());
+        // A leap off the ground, not one from a line or in mid-air.
+        if cat.pose != CatPose::Jump || straight_up {
+            self.sprang = None;
+        } else if matches!(self.last_pose, Some(CatPose::Stand | CatPose::Walk)) {
+            self.sprang = Some(now);
+        }
+        let leaping = self.sprang.map(|t| now.duration_since(t).as_secs_f32());
         self.last_pose = Some(cat.pose);
         let tumbling = self
             .tumbling_since
@@ -972,8 +1001,11 @@ impl ModernRenderer {
                         idler: &mut self.idler,
                         tumbling,
                         hopping,
+                        leaping,
                     },
                 );
+                // It crouches level, on the ground it springs from.
+                let angle = if art == cat::JUMP_CROUCH { 0.0 } else { angle };
                 // Drawn from its SVG at this angle, not a turned bitmap.
                 let p = rasterise_turned(&self.art[art], CAT_SCALE * view.scale, flip, angle)?;
                 // Its lowest paw, as turned, on the sprite's bottom, as on
@@ -1066,6 +1098,7 @@ impl ModernRenderer {
                             idler: &mut self.idler,
                             tumbling,
                             hopping,
+                            leaping,
                         },
                     )
                 };

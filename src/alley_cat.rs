@@ -28,8 +28,8 @@ use crate::entry_effect::EntryEffect;
 use crate::game_data::{WordTable, ds};
 use crate::gameplay_metrics::GAMEPLAY;
 use crate::item::*;
-use crate::keyboard::KeyIdx;
 use crate::keyboard::KeyboardHandler;
+use crate::keyboard::{BONUS_REQUEST, KeyIdx};
 use crate::music::main_melody;
 use crate::random::*;
 use crate::room::RoomId;
@@ -278,6 +278,10 @@ pub struct AlleyCat {
     last_input_tick: ClockTick, // u16, DS:069F — last BIOS tick when input was processed
 
     room_build_gate_rows: u16, // u16, DS:0414
+    /// Debug (F11): show the bonus screen on the way to the alley; and how
+    /// many times it has been shown, for a different height each time.
+    debug_bonus: bool,
+    debug_bonus_shown: u32,
 
     allow_joystick_start: bool, // u8, DS:069b
 
@@ -422,6 +426,8 @@ impl AlleyCat {
             player_score: ds()[PLAYER_SCORE_OFFSET..PLAYER_SCORE_OFFSET + 7].to_vec(),
 
             room_build_gate_rows: 0,
+            debug_bonus: false,
+            debug_bonus_shown: 0,
             allow_joystick_start: false,
             screen_fill_pattern: 0,
             entry_effect: EntryEffect::default(),
@@ -902,7 +908,8 @@ impl AlleyCat {
         }
     }
 
-    /// Debug: F1..F7 jump straight to scene 1..7, F8 back to the alley.
+    /// Debug: F1..F7 jump straight to scene 1..7, F8 back to the alley, F11
+    /// to the bonus screen of a won room (and then the alley).
     /// Returns true when the phase changed.
     fn handle_room_request(&mut self, kb: &KeyboardHandler) -> bool {
         let Some(scene) = kb.take_room_request() else {
@@ -910,6 +917,18 @@ impl AlleyCat {
         };
         let target = RoomId::from(usize::from(scene));
         let in_yard = self.room == RoomId::MainOutside;
+
+        if scene == BONUS_REQUEST {
+            info!("Jumping to the bonus screen");
+            if in_yard {
+                self.main_screen_initial_x = self.cat.x;
+                self.main_screen_initial_y = self.cat.y;
+                self.flags.yard_reentry_landing_mode = true;
+            }
+            self.debug_bonus = true;
+            self.phase = Phase::AfterRoomCleanup;
+            return true;
+        }
 
         match target {
             RoomId::Invalid => false,
@@ -3524,7 +3543,9 @@ impl AlleyCat {
         self.set_palette_and_bg_colors(gc);
 
         if self.room == RoomId::MainOutside {
-            if self.pool_cupid_gate_flag {
+            if std::mem::take(&mut self.debug_bonus) {
+                self.preview_bonus(gc);
+            } else if self.pool_cupid_gate_flag {
                 if self.cached_room == RoomId::CupidLoveRoom {
                     self.fun_5313(gc);
                 } else {

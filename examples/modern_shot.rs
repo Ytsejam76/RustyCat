@@ -225,6 +225,7 @@ fn main() {
                     text: frame.text.clone(),
                     hearts: frame.hearts.clone(),
                     heads: frame.heads.clone(),
+                    bonus: frame.bonus,
                     cupids: frame.cupids.clone(),
                     creatures: frame.creatures.clone(),
                     presents: frame.presents.clone(),

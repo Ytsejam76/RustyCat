@@ -26,6 +26,9 @@ struct KeyboardHandlerInner {
     room_request: Option<u8>,       // debug: jump to this scene (0 = alley)
 }
 
+/// Debug: the "scene" asked of `request_room` for the bonus screen.
+pub const BONUS_REQUEST: u8 = 8;
+
 /// Logical keys we track in the 22-byte table.
 /// The numeric value of each variant is its index in `key_state`.
 ///
@@ -233,7 +236,8 @@ impl KeyboardHandler {
         kb.keypress_counter
     }
 
-    /// Debug: ask the game to jump to `scene` (0 = alley, 1..=7 = rooms).
+    /// Debug: ask the game to jump to `scene` (0 = alley, 1..=7 = rooms, or
+    /// [`BONUS_REQUEST`]).
     pub fn request_room(&self, scene: u8) {
         let (lock, _) = &*self.inner;
         lock.lock().expect("request_room lock").room_request = Some(scene);

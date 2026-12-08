@@ -89,11 +89,12 @@ RustyCat adds a few of its own:
 
 | Key | Action |
 |---|---|
-| Ctrl+Enter | Toggle fullscreen |
+| Alt+Enter or Ctrl+Enter | Toggle fullscreen |
 | F10 | Switch between the modern and the classic look |
 | F1–F7 | Jump straight to scene 1–7 (debugging aid) |
 | F8 | Back to the alley |
 | F9 | Sprite viewer (←/→ to change page) |
+| F11 | Show the bonus screen, then the alley (debugging aid) |
 
 ## Configuration
 

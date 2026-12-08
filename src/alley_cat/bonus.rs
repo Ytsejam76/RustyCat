@@ -111,6 +111,8 @@ impl AlleyCat {
             // CS:3982: the cat climbs as high as the bonus.
             let height = (0xA8Cu16.saturating_sub(time) >> 4) as u8 & 0xF0;
             self.bonus_climb(gc, 0xFFFF, usize::from(height) * 0x28, true);
+            // For the modern look's last, big head (the line as printed).
+            gc.framebuffer().bonus_shown(u32::from(height & !7));
             self.print_bonus(gc, &bonus, height);
             (2, 0x1E, None)
         };
@@ -141,6 +143,31 @@ impl AlleyCat {
             Some(saved) => self.restore_bonus_text_areas(gc, &saved),
             None => self.stop_pc_speaker(),
         }
+    }
+
+    /// Debug (F11): the bonus screen as after winning the bird room, a
+    /// slower win each time (so the climb ends lower), leaving the score and
+    /// the game's progress as they were.
+    pub(super) fn preview_bonus(&mut self, gc: &mut CGAEmulator) {
+        let kept = (
+            self.player_score.clone(),
+            self.room_build_gate_rows,
+            self.flags.force_cupid_room,
+            self.cached_room,
+            self.room_entry_tick,
+        );
+        let spent = (self.debug_bonus_shown % 4) * 0x180;
+        self.debug_bonus_shown += 1;
+        self.cached_room = RoomId::BirdCageRoom;
+        self.room_entry_tick = ClockTick::now().sub(ClockTick::new(spent));
+        self.room_won_bonus(gc);
+        (
+            self.player_score,
+            self.room_build_gate_rows,
+            self.flags.force_cupid_room,
+            self.cached_room,
+            self.room_entry_tick,
+        ) = kept;
     }
 
     /// CS:3AAC — the cat climbs from the bottom up to `target`, a line at a

@@ -50,6 +50,7 @@ struct App {
     fb: Arc<Framebuffer>,
     sprite_display: Option<SpriteDisplayState>,
     ctrl_down: bool,
+    alt_down: bool,
     fullscreen: bool,
     pause_flag: Arc<AtomicBool>,
 
@@ -112,6 +113,7 @@ impl App {
             pixels: None,
             sprite_display: None,
             ctrl_down: false,
+            alt_down: false,
             fullscreen: config.fullscreen,
             pause_flag,
 
@@ -362,6 +364,7 @@ impl ApplicationHandler for App {
                         K::F6 => Some(6),
                         K::F7 => Some(7),
                         K::F8 => Some(0),
+                        K::F11 => Some(rusty_cat::keyboard::BONUS_REQUEST),
                         _ => None,
                     };
                     if let Some(scene) = scene {
@@ -381,7 +384,7 @@ impl ApplicationHandler for App {
                 }
 
                 if state == ElementState::Pressed
-                    && self.ctrl_down
+                    && (self.alt_down || self.ctrl_down)
                     && matches!(
                         key_code,
                         winit::keyboard::KeyCode::Enter | winit::keyboard::KeyCode::NumpadEnter
@@ -413,6 +416,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(mods) => {
                 self.ctrl_down = mods.state().control_key();
+                self.alt_down = mods.state().alt_key();
             }
 
             WindowEvent::RedrawRequested => {

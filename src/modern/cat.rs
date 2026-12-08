@@ -26,9 +26,9 @@ macro_rules! cycle {
 }
 
 const POSES: &[(&str, &str)] = art!(
-    "jump_1",
-    "jump_2",
-    "jump_3",
+    "jump/jump_1",
+    "jump/jump_2",
+    "jump/jump_3",
     "fall_1",
     "fall_2",
     "cat_sitting",
@@ -171,7 +171,7 @@ const SIT_TAIL_FRAMES: &[(&str, &str)] = cycle!(
     "24",
 );
 
-const HOP_FRAMES: &[(&str, &str)] = art!("hop_1", "hop_2", "hop_3", "hop_4");
+const HOP_FRAMES: &[(&str, &str)] = art!("hop/hop_1", "hop/hop_2", "hop/hop_3", "hop/hop_4");
 /// The cat eating from a bowl: arriving, head down, biting (eyes open, then
 /// shut), the last crumbs; and after emptying it, lifting its head, sitting
 /// back and licking its lips.
@@ -202,6 +202,8 @@ pub(super) static FRAMES: std::sync::LazyLock<Vec<(&str, &str)>> = std::sync::La
     .concat()
 });
 
+/// The leap's drawings: crouched to spring, rising, coming down.
+pub(super) const JUMP_CROUCH: usize = 0;
 pub(super) const JUMP_UP: usize = 1;
 const JUMP_DOWN: usize = 2;
 const TUMBLE: [usize; 2] = [3, 4];
@@ -209,6 +211,7 @@ const SIT: usize = 5;
 const SIT_BLINK: usize = 6;
 pub(super) const HANG: usize = 7;
 const WALK: usize = 9;
+const _: () = assert!(POSES.len() == WALK);
 const WALK_CYCLE: usize = 32;
 const RUN: usize = WALK + WALK_CYCLE;
 /// The run clip: four strides of 16 frames.
@@ -280,9 +283,9 @@ pub(super) fn finishing_frame(since: f32) -> Option<usize> {
     None
 }
 
-/// How long the hopping cat shows crouched as it springs, and tucked as it
-/// starts down, in seconds.
-const HOP_SPRING: f32 = 0.06;
+/// How long a leaping or hopping cat shows crouched as it springs, and a
+/// hopping one tucked as it starts down, in seconds.
+const SPRING: f32 = 0.06;
 const HOP_TUCK: f32 = 0.12;
 /// How long a cat that has hopped stays crouched once it lands.
 pub(super) const HOP_LANDING: f32 = 0.1;
@@ -450,6 +453,9 @@ pub(super) struct Moment<'a> {
     /// falling, in seconds; for one that has just landed from a hop, how
     /// long ago it did.
     pub hopping: Option<f32>,
+    /// For a cat leaping sideways off the ground: how long ago it sprang,
+    /// in seconds.
+    pub leaping: Option<f32>,
 }
 
 /// The hanging cat kicking its legs.
@@ -491,8 +497,9 @@ pub(super) fn frame_for(cat: CatInfo, m: Moment) -> usize {
             first + ((stride / TAU * frames as f32) as usize).min(frames - 1)
         }
         CatPose::Jump => match m.hopping {
-            Some(t) if t < HOP_SPRING => HOP_CROUCH,
+            Some(t) if t < SPRING => HOP_CROUCH,
             Some(_) => HOP_UP,
+            None if m.leaping.is_some_and(|t| t < SPRING) => JUMP_CROUCH,
             None => JUMP_UP,
         },
         CatPose::Fall => match (m.tumbling, m.hopping) {
@@ -526,6 +533,7 @@ mod tests {
                 idler: &mut idler,
                 tumbling: None,
                 hopping: None,
+                leaping: None,
             },
         )]
         .0
@@ -544,8 +552,9 @@ mod tests {
 
     #[test]
     fn indices_name_the_right_art() {
-        assert_eq!(FRAMES[JUMP_UP].0, "jump_2");
-        assert_eq!(FRAMES[JUMP_DOWN].0, "jump_3");
+        assert_eq!(FRAMES[JUMP_CROUCH].0, "jump/jump_1");
+        assert_eq!(FRAMES[JUMP_UP].0, "jump/jump_2");
+        assert_eq!(FRAMES[JUMP_DOWN].0, "jump/jump_3");
         assert_eq!(FRAMES[SIT].0, "cat_sitting");
         assert_eq!(FRAMES[SIT_BLINK].0, "cat_sitting_blink");
         assert_eq!(FRAMES[TUMBLE[0]].0, "fall_1");
@@ -574,7 +583,7 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            assert_eq!(FRAMES[art].0, format!("hop_{}", i + 1));
+            assert_eq!(FRAMES[art].0, format!("hop/hop_{}", i + 1));
         }
         assert_eq!(FRAMES[HANG_KICK].0, "hang_2");
         assert_eq!(FRAMES[EAT_ARRIVE].0, "eat_arrive");
@@ -681,19 +690,37 @@ mod tests {
                     idler: &mut idler,
                     tumbling,
                     hopping,
+                    leaping: None,
                 },
             )]
             .0
         };
-        assert_eq!(at(CatPose::Fall, None, None), "jump_3");
+        assert_eq!(at(CatPose::Fall, None, None), "jump/jump_3");
         assert_eq!(at(CatPose::Fall, Some(0.0), None), "fall_1");
         assert_eq!(at(CatPose::Fall, Some(TUMBLE_TIME + 0.01), None), "fall_2");
         // Straight up and down: crouch, stretch, tuck, land, crouch.
-        assert_eq!(at(CatPose::Jump, None, Some(0.0)), "hop_1");
-        assert_eq!(at(CatPose::Jump, None, Some(0.1)), "hop_2");
-        assert_eq!(at(CatPose::Fall, None, Some(0.0)), "hop_3");
-        assert_eq!(at(CatPose::Fall, None, Some(0.2)), "hop_4");
-        assert_eq!(at(CatPose::Stand, None, Some(0.0)), "hop_1");
+        assert_eq!(at(CatPose::Jump, None, Some(0.0)), "hop/hop_1");
+        assert_eq!(at(CatPose::Jump, None, Some(0.1)), "hop/hop_2");
+        assert_eq!(at(CatPose::Fall, None, Some(0.0)), "hop/hop_3");
+        assert_eq!(at(CatPose::Fall, None, Some(0.2)), "hop/hop_4");
+        assert_eq!(at(CatPose::Stand, None, Some(0.0)), "hop/hop_1");
         assert_eq!(at(CatPose::Stand, None, Some(1.0)), "cat_sitting");
+        // Leaping sideways: crouched as it springs, then stretched out.
+        let leap = |leaping| {
+            let mut idler = Idler::new(1);
+            let moment = Moment {
+                stride: 0.0,
+                running: false,
+                standing: 0.0,
+                idler: &mut idler,
+                tumbling: None,
+                hopping: None,
+                leaping,
+            };
+            FRAMES[frame_for(cat(CatPose::Jump, 2), moment)].0
+        };
+        assert_eq!(leap(Some(0.0)), "jump/jump_1");
+        assert_eq!(leap(Some(SPRING)), "jump/jump_2");
+        assert_eq!(leap(None), "jump/jump_2");
     }
 }

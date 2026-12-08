@@ -179,6 +179,8 @@ pub struct ModernFrame {
     pub hearts: Vec<crate::scene::HeartTile>,
     /// The bonus screen's heads still on the screen (taken off `vram`).
     pub heads: Vec<crate::scene::BonusHead>,
+    /// The line the bonus is printed on, once the climb is over.
+    pub bonus: Option<u32>,
     /// The cupids round Cupid's room still on the screen (taken off `vram`).
     pub cupids: Vec<crate::scene::CupidSpot>,
     /// The presents still lying on Cupid's floors (taken off `vram`).
@@ -474,6 +476,11 @@ impl Framebuffer {
         self.scene().head_drawn(head, g.as_ref().as_ref());
     }
 
+    /// The climb is over and the game prints the bonus on line `y`.
+    pub fn bonus_shown(&self, y: u32) {
+        self.scene().bonus_shown(y);
+    }
+
     /// The game wrote a character in its text grid.
     pub fn text_written(&self, cell: crate::scene::TextCell) {
         let g = self.buf.lock().expect("framebuffer mutex poisoned");
@@ -565,6 +572,7 @@ impl Framebuffer {
             text: replaced.text,
             hearts: replaced.hearts,
             heads: replaced.heads,
+            bonus: replaced.bonus,
             cupids: replaced.cupids,
             presents: replaced.presents,
             creatures: replaced.creatures,
