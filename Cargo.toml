@@ -38,5 +38,10 @@ embed-game-data = []
 [profile.dev.package."*"]
 opt-level = 2
 
+# The modern look composites every pixel on the CPU: unoptimised, a full
+# screen takes some 60 ms a frame.
+[profile.dev.package.rusty_cat]
+opt-level = 2
+
 [profile.release]
 debug = true
