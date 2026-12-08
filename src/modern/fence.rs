@@ -1,5 +1,5 @@
 //! The fence in the modern look, for the title and the alley alike: the
-//! traced planks dealt into a new order each time the game builds a fence,
+//! traced planks (two sets of them) dealt into a new order each time the game builds a fence,
 //! as the original picks its plank tops anew, and a few graffiti, picked at
 //! random, scattered over it.
 //!
@@ -229,6 +229,42 @@ impl Fence {
         self.planks.iter().map(|p| p.4).fold(f32::MAX, f32::min)
     }
 
+    /// The planks of fence number `fence`, side by side from the fence's
+    /// left end, a small gap of varying width between boards, dealt again
+    /// from the start if they run out; whatever passes the ends is off the
+    /// page's sides. Each: which plank, its left edge and the gap after it.
+    fn lay(&self, fence: u32) -> Vec<(usize, f32, f32)> {
+        let deck: Vec<usize> = deal(self.planks.len(), fence)
+            .into_iter()
+            .filter(|&p| self.planks[p].2 >= MIN_PLANK)
+            .collect();
+        let mut x = self.planks[0].1;
+        let mut laid = Vec::new();
+        for (seam, plank) in deck.iter().cycle().copied().enumerate() {
+            if x >= self.fence_end {
+                break;
+            }
+            let gap = PLANK_GAP.0 + (PLANK_GAP.1 - PLANK_GAP.0) * jitter(fence, seam as u32);
+            laid.push((plank, x, gap));
+            x += self.planks[plank].2 + gap;
+        }
+        laid
+    }
+
+    /// How far below the usual top (page units, less than 0 above it) the
+    /// planks of fence `fence` are on average over `from..to` across the
+    /// page.
+    pub(super) fn dip(&self, fence: u32, (from, to): (f32, f32)) -> f32 {
+        let (mut sum, mut covered) = (0.0, 0.0);
+        for (plank, x, gap) in self.lay(fence) {
+            let (_, _, width, top, _) = &self.planks[plank];
+            let over = (to.min(x + width + gap) - from.max(x)).max(0.0);
+            sum += over * (top - self.top);
+            covered += over;
+        }
+        if covered > 0.0 { sum / covered } else { 0.0 }
+    }
+
     /// Draw fence number `fence` into `pixmap` through `page` (page units to
     /// pixels, scaled and moved only): its planks, then its graffiti within
     /// the page's columns `shown` (left, right), where `hidden` (a page
@@ -287,13 +323,6 @@ impl Fence {
         shown: (f32, f32),
         hidden: impl Fn(f32, f32, f32, f32) -> f32,
     ) {
-        // The dealt planks side by side from the fence's left end, a small
-        // gap of varying width between boards, dealt again from the start if
-        // they run out; whatever passes the ends is off the page's sides.
-        let deck: Vec<usize> = deal(self.planks.len(), fence)
-            .into_iter()
-            .filter(|&p| self.planks[p].2 >= MIN_PLANK)
-            .collect();
         let mut black = Paint::default();
         black.set_color(Color::BLACK);
         // The planks go on a layer of their own first: some pieces cut with
@@ -303,11 +332,7 @@ impl Fence {
             return;
         };
         let mut laid = Vec::new();
-        let mut x = self.planks[0].1;
-        for (seam, plank) in deck.iter().cycle().copied().enumerate() {
-            if x >= self.fence_end || deck.is_empty() {
-                break;
-            }
+        for (seam, (plank, x, gap)) in self.lay(fence).into_iter().enumerate() {
             let (id, left, width, top, bottom) = &self.planks[plank];
             // Its own slight lean.
             let step =
@@ -315,7 +340,6 @@ impl Fence {
             let lean = PLANK_LEANS[step.min(PLANK_LEANS.len() - 1)];
             // The black the drawn planks stood on: it shows between them as
             // their outlines, from just under the plank's top down.
-            let gap = PLANK_GAP.0 + (PLANK_GAP.1 - PLANK_GAP.0) * jitter(fence, seam as u32);
             if let Some(rect) = Rect::from_ltrb(
                 x - BACKING_SPREAD,
                 top + BACKING_BELOW_TOP,
@@ -341,7 +365,6 @@ impl Fence {
                 );
             }
             laid.push((x, *width, gap, *top, *bottom));
-            x += width + gap;
         }
         for (n, &(x, width, _, top, bottom)) in laid.iter().enumerate() {
             crack(&mut boards, page, fence, n as u32, (x, width, top, bottom));

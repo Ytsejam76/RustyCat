@@ -13,7 +13,9 @@
 //! And the fence: the game's screen as it drew the fence and its graffiti
 //! says which pixels are the fence; where the screen still matches it, the
 //! modern fence (`fence.rs`) shows, as on the title; the bins and the rest
-//! drawn over it stay. The score and its labels stay too, but only their
+//! drawn over it stay. The bins are found likewise: where the screen is
+//! still as the game drew them, the modern bins (as large) show.
+//! The score and its labels stay too, but only their
 //! black letters: the modern fence shows around them.
 
 use std::sync::Arc;
@@ -26,7 +28,7 @@ use super::View;
 use super::fence::Fence;
 use super::laundry::{self, Laundry};
 use super::score::Score;
-use crate::cga::cga_emu::{BYTES_PER_LINE, HEIGHT, PLANE_OFFSET, WIDTH};
+use crate::cga::cga_emu::{BYTES_PER_LINE, Bins, HEIGHT, PLANE_OFFSET, WIDTH};
 use crate::scene::{Garment, Rect as SceneRect};
 
 const BRICK_WALL: &str = include_str!("../../assets/modern/alley/brick_wall.svg");
@@ -74,13 +76,68 @@ const BADGE_FADE: Duration = Duration::from_secs(2);
 /// A badge's width, in world units: the original's.
 const BADGE_WIDTH: f32 = 16.0;
 
+/// The modern alley's own litter, on top of what stands for the game's:
+/// this many pieces, their bottoms between these rows.
+const EXTRA_LITTER: usize = 9;
+const EXTRA_LITTER_GROUND: (f32, f32) = (188.0, 199.0);
+
 /// A piece of litter on the pavement: its top left corner (world units) and
 /// its drawing.
 type Strewn = (f32, f32, Pixmap);
 
-/// The litter in place of a piece of the game's is fitted in that piece's
-/// box, this much of it.
-const LITTER_GROW: f32 = 1.0;
+/// What the strewn litter was made for: the view, the fence, and how many
+/// pieces of the game's dirt and bins there are.
+type LitterKey = (u32, u32, usize, usize);
+
+/// The bins' drawings: for the lower bins, and for the taller.
+const BINS_SHORT: [&str; 3] = [
+    include_str!("../../assets/modern/bins/short_1.svg"),
+    include_str!("../../assets/modern/bins/short_2.svg"),
+    include_str!("../../assets/modern/bins/short_3.svg"),
+];
+const BINS_TALL: [&str; 4] = [
+    include_str!("../../assets/modern/bins/tall_1.svg"),
+    include_str!("../../assets/modern/bins/tall_2.svg"),
+    include_str!("../../assets/modern/bins/tall_3.svg"),
+    include_str!("../../assets/modern/bins/tall_4.svg"),
+];
+/// The first of the taller bins' drawings have rubbish in them.
+const BINS_TALL_FULL: usize = 3;
+/// The lid, on every bin: the white cat comes out from under it.
+const BIN_LID: &str = include_str!("../../assets/modern/bins/lid.svg");
+/// The original's bin tiles are this wide; the bin drawn in them stands from
+/// `BIN_LEFT` to `BIN_RIGHT` of that.
+const BIN_TILE_WIDTH: usize = 40;
+const BIN_LEFT: f32 = 3.0;
+const BIN_RIGHT: f32 = 33.0;
+/// How a bin's lid lies: closed on an empty bin, propped up on the rubbish
+/// in a full one.
+struct Resting {
+    /// The rows from the bin's top down to its body, and to the lid's middle.
+    body: f32,
+    lid: f32,
+    /// The lid's tilt, degrees.
+    tilt: f32,
+}
+const CLOSED: Resting = Resting {
+    body: 3.0,
+    lid: 5.0,
+    tilt: 0.0,
+};
+const PROPPED: Resting = Resting {
+    body: 10.0,
+    lid: 6.5,
+    tilt: 18.0,
+};
+/// The lid's tilt once the white cat has pushed it all the way up, with
+/// `WHITE_CAT_ROWS` rows of it out; it comes back down as the cat does.
+const BIN_LID_POPPED: f32 = 42.0;
+const WHITE_CAT_ROWS: f32 = 13.0;
+/// Bins taller than this are the taller kind.
+const BIN_SHORT_HEIGHT: usize = 39;
+
+/// The colour the original's fence is mostly painted in (cyan).
+const FENCE_COLOUR: u8 = 1;
 
 /// The original's windows: three rows of four, 40 by 16 pixels, their top
 /// left corners here (CS's window lines, DS:03C5, 08C5, 0DC5, 80 pixels
@@ -96,7 +153,7 @@ const WINDOWS: usize = 12;
 const FENCE_ROWS: std::ops::Range<usize> = 102..176;
 /// The modern fence's boards reach down to here (world units), as the
 /// original's do.
-const FENCE_BOTTOM: f32 = 176.0;
+pub(super) const FENCE_BOTTOM: f32 = 176.0;
 
 /// The score's writing on the fence (x, y, width, height): "HI!", the high
 /// score (DS:12CA), the score (DS:143C), the lives (DS:1260) and "CAT".
@@ -125,7 +182,7 @@ const WALL_BOTTOM: usize = 112;
 
 /// What the laid backdrop was laid for: the view's scale key and size, the
 /// fence (count, and whether its pixels are known), the pavement's colour,
-/// the litter's count, and each window's step.
+/// the litter's count, each window's step, and where the bins are.
 type BaseKey = (
     u32,
     (u32, u32),
@@ -133,6 +190,7 @@ type BaseKey = (
     [u8; 4],
     usize,
     Option<[usize; WINDOWS]>,
+    Option<Vec<(usize, usize, usize)>>,
 );
 
 pub(super) struct Alley {
@@ -144,10 +202,13 @@ pub(super) struct Alley {
     window_raster: Option<(u32, Vec<Pixmap>)>,
     laundry: Laundry,
     badges: Vec<super::Art>,
+    /// The bins' drawings, the lower and the taller.
+    bins: (Vec<super::Art>, Vec<super::Art>),
+    lid: super::Art,
     /// The litter, as on the title, and the pieces rasterised for one view
     /// (its scale key), each at the size of the piece it replaces.
     litter: Vec<super::Art>,
-    litter_raster: Option<((u32, u32, usize), Vec<Strewn>)>,
+    litter_raster: Option<(LitterKey, Vec<Strewn>)>,
     /// The badges rasterised for one view (its scale key).
     badge_raster: Option<(u32, Vec<Pixmap>)>,
     /// Each line's badge, where it is and when it first showed there.
@@ -216,15 +277,16 @@ impl Alley {
                 .collect(),
             badge_raster: None,
             badge_shown: Default::default(),
-            litter: super::title::ALLEY_LITTER
+            litter: super::title::LITTER
                 .iter()
-                .map(|&i| super::title::LITTER[i])
                 .map(|svg| {
                     super::Art::parse(svg, &usvg::Options::default())
                         .unwrap_or_else(|e| panic!("litter doesn't parse: {e}"))
                 })
                 .collect(),
             litter_raster: None,
+            bins: (parse_bins(&BINS_SHORT), parse_bins(&BINS_TALL)),
+            lid: parse_bins(&[BIN_LID]).remove(0),
             fence,
             fence_raster: None,
             base: None,
@@ -299,6 +361,65 @@ impl Alley {
         }
     }
 
+    /// The drawing of bin `n` of fence `fence`, `height` rows high, and how
+    /// its lid lies: a different one at each place, and from fence to fence.
+    fn bin_for(&self, fence: u32, n: usize, height: usize) -> (&super::Art, Resting) {
+        let tall = height > BIN_SHORT_HEIGHT;
+        let kind = if tall { &self.bins.1 } else { &self.bins.0 };
+        let pick = super::fence::jitter(fence ^ 0xB1_45, n as u32);
+        let at = (pick * kind.len() as f32) as usize % kind.len();
+        let full = tall && at < BINS_TALL_FULL;
+        (&kind[at], if full { PROPPED } else { CLOSED })
+    }
+
+    /// The bins' lids; the one the white cat is under rides up on it.
+    fn draw_lids(
+        &self,
+        out: &mut [u8],
+        view: &View,
+        fence: u32,
+        bins: &Bins,
+        pop: Option<(usize, usize)>,
+    ) {
+        let scale = (BIN_RIGHT - BIN_LEFT) * view.scale / self.lid.size().width();
+        for (n, &(x0, y0, height)) in bins.at.iter().enumerate() {
+            let (_, resting) = self.bin_for(fence, n, height);
+            let rows = pop
+                .filter(|&(x, _)| (x0..x0 + BIN_TILE_WIDTH).contains(&x))
+                .map_or(0.0, |(_, rows)| rows as f32);
+            // Some lean the one way, some the other.
+            let flip = (n + fence as usize) % 3 == 1;
+            let up = (rows / WHITE_CAT_ROWS).min(1.0);
+            let tilt = resting.tilt + (BIN_LID_POPPED - resting.tilt) * up;
+            let degrees = if flip { -tilt } else { tilt };
+            let Some(p) = super::rasterise_turned(&self.lid, scale, flip, degrees) else {
+                continue;
+            };
+            let middle = x0 as f32 + (BIN_LEFT + BIN_RIGHT) / 2.0;
+            let half = p.width() as f32 / 2.0;
+            super::blend(
+                out,
+                view.width,
+                &p,
+                (view.x(middle) - half).round() as i32,
+                (view.y(y0 as f32 + resting.lid - rows) - half).round() as i32,
+            );
+        }
+    }
+
+    /// Mark the pixels of the bins where `vram` still shows them as drawn.
+    fn find_bins(&mut self, vram: &[u8], bins: &Bins) {
+        for &(x0, y0, height) in &bins.at {
+            for y in y0..(y0 + height).min(HEIGHT) {
+                for x in x0..(x0 + BIN_TILE_WIDTH).min(WIDTH) {
+                    if pixel(vram, x, y) == pixel(&bins.image[..], x, y) {
+                        self.mask[y * WIDTH + x] = true;
+                    }
+                }
+            }
+        }
+    }
+
     /// The badges at `view`'s scale.
     fn badge_art(&mut self, view: &View) -> Option<&Vec<Pixmap>> {
         let key = view.key();
@@ -314,20 +435,34 @@ impl Alley {
         self.badge_raster.as_ref().map(|(_, b)| b)
     }
 
-    /// The litter in place of the game's `dirt` for fence `fence`, at
-    /// `view`'s scale: each piece with its top left corner (world units).
-    fn litter_for(&mut self, view: &View, fence: u32, dirt: &[SceneRect]) -> Option<&Vec<Strewn>> {
-        let key = (view.key(), fence, dirt.len());
+    /// The litter of fence `fence` at `view`'s scale, each piece with its top
+    /// left corner (world units): in place of the game's `dirt`, and
+    /// `EXTRA_LITTER` more on the pavement clear of those and of the `bins`.
+    fn litter_for(
+        &mut self,
+        view: &View,
+        fence: u32,
+        dirt: &[SceneRect],
+        bins: Option<&Bins>,
+    ) -> Option<&Vec<Strewn>> {
+        let key = (
+            view.key(),
+            fence,
+            dirt.len(),
+            bins.map_or(0, |b| b.at.len()),
+        );
         if !matches!(&self.litter_raster, Some((k, _)) if *k == key) {
             let mut all = Vec::new();
+            let mut used = vec![false; self.litter.len()];
             for (i, d) in dirt.iter().enumerate() {
                 let n = self.litter.len();
                 let piece =
                     (super::fence::jitter(fence ^ 0xD1A7, i as u32) * n as f32) as usize % n;
+                used[piece] = true;
                 let size = self.litter[piece].size();
-                // As big as the piece it stands for, give or take.
-                let (bw, bh) = (d.w as f32 * LITTER_GROW, d.h as f32 * LITTER_GROW);
-                let scale = (bw / size.width()).min(bh / size.height());
+                // As big as on the title (the game's own pieces are much
+                // smaller), standing where the game's piece does.
+                let scale = super::title::LITTER_SCALE * self.fence.scale(view.scale) / view.scale;
                 let (w, h) = (size.width() * scale, size.height() * scale);
                 let x = d.x as f32 + d.w as f32 / 2.0 - w / 2.0;
                 let y = (d.y + d.h) as f32 - h;
@@ -335,9 +470,60 @@ impl Alley {
                     all.push((x, y, p));
                 }
             }
+            if let Some(bins) = bins {
+                self.strew_more(view, fence, bins, used, &mut all);
+            }
             self.litter_raster = Some((key, all));
         }
         self.litter_raster.as_ref().map(|(_, l)| l)
+    }
+
+    /// Add `EXTRA_LITTER` pieces to `all`, if there is room for them, none of
+    /// them one of the `used`.
+    fn strew_more(
+        &self,
+        view: &View,
+        fence: u32,
+        bins: &Bins,
+        mut used: Vec<bool>,
+        all: &mut Vec<Strewn>,
+    ) {
+        let scale = super::title::LITTER_SCALE * self.fence.scale(view.scale) / view.scale;
+        let n = self.litter.len();
+        let wanted = all.len() + EXTRA_LITTER;
+        let mut draws = 0..;
+        let mut next = || super::fence::jitter(fence ^ 0x11_77_E5, draws.next().expect("endless"));
+        for _ in 0..EXTRA_LITTER * 30 {
+            if all.len() >= wanted {
+                break;
+            }
+            let piece = (next() * n as f32) as usize % n;
+            let size = self.litter[piece].size();
+            let (w, h) = (size.width() * scale, size.height() * scale);
+            let x = next() * (WIDTH as f32 - w);
+            let bottom =
+                EXTRA_LITTER_GROUND.0 + next() * (EXTRA_LITTER_GROUND.1 - EXTRA_LITTER_GROUND.0);
+            let y = bottom - h;
+            let on_litter = all.iter().any(|(ox, oy, p)| {
+                let (ow, oh) = (
+                    p.width() as f32 / view.scale,
+                    p.height() as f32 / view.scale,
+                );
+                x < ox + ow + 1.0 && *ox < x + w + 1.0 && y < oy + oh && *oy < bottom
+            });
+            let on_bin = bins.at.iter().any(|&(bx, by, height)| {
+                let bx = bx as f32;
+                x < bx + BIN_RIGHT && bx + BIN_LEFT < x + w && y < (by + height) as f32
+            });
+            if used[piece] || on_litter || on_bin {
+                continue;
+            }
+            if let Some(p) = super::rasterise(&self.litter[piece], scale * view.scale, next() < 0.5)
+            {
+                used[piece] = true;
+                all.push((x, y, p));
+            }
+        }
     }
 
     /// Fence number `fence` at `view`'s scale: across, placed as on the
@@ -420,7 +606,11 @@ impl Alley {
     fn find_fence(&mut self, vram: &[u8], image: &[u8]) {
         for y in FENCE_ROWS {
             for x in 0..WIDTH {
-                if pixel(vram, x, y) == pixel(image, x, y) {
+                // What is drawn on the fence carries plain fence colour
+                // with it, which doesn't show on the original's but would
+                // on ours: that is fence too.
+                let now = pixel(vram, x, y);
+                if now == pixel(image, x, y) || now == FENCE_COLOUR {
                     self.mask[y * WIDTH + x] = true;
                 }
             }
@@ -481,6 +671,7 @@ impl Alley {
         out: &mut [u8],
         view: &View,
         fence: (u32, Option<&[u8]>),
+        (bins, pop): (Option<&Bins>, Option<(usize, usize)>),
         laundry: &[Vec<Garment>],
         badges: &[(usize, crate::scene::Rect)],
         dirt: &[SceneRect],
@@ -500,7 +691,7 @@ impl Alley {
         }
         // The game's litter: its own place, and the pavement around where
         // the modern piece goes (what passes in front stays).
-        if self.litter_for(view, fence.0, dirt).is_none() {
+        if self.litter_for(view, fence.0, dirt, bins).is_none() {
             return false;
         }
         let pavement = pixel(vram, 0, HEIGHT - 1);
@@ -536,6 +727,9 @@ impl Alley {
         let steps = self.find_windows(vram);
         if let (_, Some(image)) = fence {
             self.find_fence(vram, image);
+        }
+        if let Some(bins) = bins {
+            self.find_bins(vram, bins);
         }
         self.score.find(vram, &mut self.mask);
         if self.wall(view).is_none()
@@ -576,6 +770,7 @@ impl Alley {
             paved,
             dirt.len(),
             self.closed.is_some().then_some(steps),
+            bins.map(|b| b.at.clone()),
         );
         if !matches!(&self.base, Some((k, _)) if *k == key) {
             let mut base = vec![0u8; out.len()];
@@ -610,6 +805,28 @@ impl Alley {
                     view.left.round() as i32,
                     view.top.round() as i32,
                 );
+            }
+            if let Some(bins) = bins {
+                for (n, &(x0, y0, height)) in bins.at.iter().enumerate() {
+                    let (art, resting) = self.bin_for(fence.0, n, height);
+                    // The drawing stretched to the box of the original's bin:
+                    // the cat stands where it did.
+                    let (left, up) = (x0 as f32 + BIN_LEFT, y0 as f32 + resting.body);
+                    let size = art.size();
+                    let w_px = (BIN_RIGHT - BIN_LEFT) * view.scale;
+                    let h_px = (height as f32 - resting.body) * view.scale;
+                    if let Some(p) =
+                        super::rasterise_stretched(art, w_px / size.width(), h_px / size.height())
+                    {
+                        super::blend(
+                            &mut base,
+                            view.width,
+                            &p,
+                            view.x(left).round() as i32,
+                            view.y(up).round() as i32,
+                        );
+                    }
+                }
             }
             // The windows, behind the fence: drawn down to its top. They
             // change seldom (one opening or closing): the base is laid
@@ -658,6 +875,9 @@ impl Alley {
         self.laundry.draw(above_fence, view, laundry);
         // The score's digits, on the fence.
         self.score.draw(out, view);
+        if let Some(bins) = bins {
+            self.draw_lids(out, view, fence.0, bins, pop);
+        }
         // The caught mice's badges, over all that, fading as they show.
         let now = Instant::now();
         let shown = &mut self.badge_shown;
@@ -702,6 +922,15 @@ impl Alley {
         });
         true
     }
+}
+
+fn parse_bins(svgs: &[&str]) -> Vec<super::Art> {
+    let options = usvg::Options::default();
+    svgs.iter()
+        .map(|svg| {
+            super::Art::parse(svg, &options).unwrap_or_else(|e| panic!("a bin doesn't parse: {e}"))
+        })
+        .collect()
 }
 
 /// The colour index of the original's pixel at `x`, `y`.
@@ -787,6 +1016,22 @@ mod tests {
     }
 
     #[test]
+    fn plain_fence_colour_on_a_mark_is_fence() {
+        let mut a = Alley::new(Arc::new(Fence::new()));
+        let mut image = vec![0u8; FRAMEBUFFER_SIZE];
+        let y = FENCE_ROWS.start + 4;
+        // The fence has black marks at 8 and 9; a thing covers them, white
+        // at 9 and plain fence colour at 8.
+        set(&mut image, 7, y, FENCE_COLOUR);
+        let mut vram = image.clone();
+        set(&mut vram, 8, y, FENCE_COLOUR);
+        set(&mut vram, 9, y, 3);
+        a.find_fence(&vram, &image);
+        assert!(a.mask[y * WIDTH + 7] && a.mask[y * WIDTH + 8]);
+        assert!(!a.mask[y * WIDTH + 9], "the thing itself");
+    }
+
+    #[test]
     fn windows_open_as_the_originals_do() {
         if !crate::game_data::load_for_tests() {
             return;
@@ -819,6 +1064,7 @@ mod tests {
             &mut out,
             &view,
             (1, None),
+            (None, None),
             &[],
             &[
                 (

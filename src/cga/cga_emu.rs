@@ -130,6 +130,13 @@ impl<'a> DerefMut for FrameWriterU16<'a> {
 /// A presented frame: VRAM, palette and background.
 type ShownFrame = (Box<[u8; FRAMEBUFFER_SIZE]>, u8, u8);
 
+/// The alley's bins: each one's top left pixel and height, and the screen as
+/// it was when they had just been drawn.
+pub struct Bins {
+    pub at: Vec<(usize, usize, usize)>,
+    pub image: Arc<[u8; FRAMEBUFFER_SIZE]>,
+}
+
 pub struct Framebuffer {
     buf: Mutex<Box<AlignedU8<FRAMEBUFFER_SIZE>>>,
     needs_redraw: AtomicBool,
@@ -150,6 +157,10 @@ pub struct Framebuffer {
     /// The screen just after the game drew its last fence, before anything
     /// went over it: where the screen still matches it, it is the fence.
     fence_image: Mutex<Option<Arc<[u8; FRAMEBUFFER_SIZE]>>>,
+    /// The bins of the alley as they were last drawn.
+    bins: Mutex<Option<Arc<Bins>>>,
+    /// The white cat popping out of a bin (see `Framebuffer::bin_pop`).
+    bin_pop: Mutex<Option<(usize, usize)>>,
     /// The room on the screen and the screen as the game drew it, before
     /// anything moved in it.
     room: Mutex<Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>>,
@@ -203,6 +214,10 @@ pub struct ModernFrame {
     pub fence: u32,
     /// The screen as the last fence was drawn (see `Framebuffer::fence_drawn`).
     pub fence_image: Option<Arc<[u8; FRAMEBUFFER_SIZE]>>,
+    /// The alley's bins (see `Framebuffer::bins_drawn`).
+    pub bins: Option<Arc<Bins>>,
+    /// The white cat out of a bin (see `Framebuffer::bin_pop`).
+    pub bin_pop: Option<(usize, usize)>,
     /// The room on the screen and the screen as the game drew it (see
     /// `Framebuffer::room_drawn`).
     pub room: Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>,
@@ -239,6 +254,8 @@ impl Framebuffer {
             title: AtomicBool::new(false),
             fence: AtomicU32::new(0),
             fence_image: Mutex::new(None),
+            bins: Mutex::new(None),
+            bin_pop: Mutex::new(None),
             room: Mutex::new(None),
         }
     }
@@ -278,6 +295,25 @@ impl Framebuffer {
     /// tells the modern look which pixels are the fence.
     pub fn fence_drawn(&self) {
         *self.fence_image.lock().expect("fence image mutex poisoned") = Some(self.snapshot());
+    }
+
+    /// Called by the game once it has drawn the alley's bins, `at` their top
+    /// left pixels and heights: the screen as it is now tells the modern
+    /// look which pixels are still theirs.
+    pub fn bins_drawn(&self, at: Vec<(usize, usize, usize)>) {
+        let bins = Bins {
+            at,
+            image: self.snapshot(),
+        };
+        *self.bins.lock().expect("bins mutex poisoned") = Some(Arc::new(bins));
+        self.bin_pop(None);
+    }
+
+    /// Called by the game as the white cat comes out of a bin or goes back:
+    /// its left pixel and how many rows of it show, None once it is gone.
+    /// The modern look moves that bin's lid with it.
+    pub fn bin_pop(&self, pop: Option<(usize, usize)>) {
+        *self.bin_pop.lock().expect("bin pop mutex poisoned") = pop;
     }
 
     /// Called by the game once it has drawn room `room`'s fixed parts: what
@@ -587,6 +623,8 @@ impl Framebuffer {
                 .lock()
                 .expect("fence image mutex poisoned")
                 .clone(),
+            bins: self.bins.lock().expect("bins mutex poisoned").clone(),
+            bin_pop: *self.bin_pop.lock().expect("bin pop mutex poisoned"),
             room: self.room.lock().expect("room mutex poisoned").clone(),
             broom,
             footprints,

@@ -105,6 +105,12 @@ const OFFSET_12C0: usize = 0x12c0;
 const OFFSET_3A98: usize = 0x3a98;
 const OFFSET_1090: usize = 0x1090;
 const THRES_171F: usize = 0x171F;
+
+/// How many middle pieces the bin at screen byte `offset` has: the one
+/// standing higher up has three.
+fn bin_middles(offset: usize) -> usize {
+    if offset > THRES_171F { 2 } else { 3 }
+}
 const BIN_OFFSET_2A86: usize = 0x2A86;
 
 const SLEEP_DELAY: f32 = (360_f32 * 17_f32) / CPU_4_77;
@@ -1411,13 +1417,19 @@ impl AlleyCat {
     pub fn plot_bins(&mut self, gc: &mut CGAEmulator, cur_difficulty_level: usize) {
         let start = usize::from(ds()[BIN_POSITION_OFFSETS + cur_difficulty_level]) / 2;
         let positions = WordTable(BIN_DISPLACEMENT_OFFSET as u16);
+        let mut drawn = Vec::new();
         for offset in (start..).map(|i| positions.get(i)).take_while(|&w| w != 0) {
             self.plot_bin(gc, offset.into());
+            let offset = usize::from(offset);
+            // The cap, two or three middles and the bottom.
+            let height = 12 + 8 * bin_middles(offset) + 11;
+            drawn.push((offset % 80 * 4, offset / 80 * 2, height));
         }
+        gc.framebuffer_ref().bins_drawn(drawn);
     }
 
     pub fn plot_bin(&mut self, gc: &mut CGAEmulator, offset: usize) {
-        let counter = if offset > THRES_171F { 2 } else { 3 };
+        let counter = bin_middles(offset);
 
         bitblt_blocks(gc, offset, &SE_TILE_BIN_CAPS_12_5);
 

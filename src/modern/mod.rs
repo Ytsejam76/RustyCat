@@ -44,6 +44,13 @@ use motion::{Motion, Point};
 /// the original sprite's.
 const CAT_SCALE: f32 = 0.108;
 
+/// A standing cat whose paws are within this of the fence's top line is on
+/// the fence; its paws reach this far either side of its middle (world
+/// units), and it moves up and down the planks over about this long (s).
+const ON_FENCE: f32 = 3.0;
+const PAWS_ACROSS: f32 = 6.0;
+const DIP_EASE: f32 = 0.05;
+
 /// From the game's x to the middle of the original cat, in world units.
 const CAT_CENTRE: f32 = 11.0;
 
@@ -217,6 +224,11 @@ pub struct ModernRenderer {
     presents: cupid::Presents,
     /// The cats walking its floors.
     creatures: creatures::Creatures,
+    /// The fence's planks, for the cat to walk up and down their tops.
+    planks: std::sync::Arc<fence::Fence>,
+    /// How far (world units, down) the cat is drawn from where the game has
+    /// it, following the planks' tops, and when that was last eased.
+    dip: (f32, Instant),
     /// The last cat still shown a moment after it went from the frames:
     /// until a frame is drawn without it, the window must keep drawing (a
     /// still screen wouldn't, and would keep it).
@@ -308,7 +320,9 @@ impl ModernRenderer {
             anchors,
             title: title::Title::new(fence.clone()),
             mice: mouse::Mice::new(),
-            alley: alley::Alley::new(fence),
+            alley: alley::Alley::new(fence.clone()),
+            planks: fence,
+            dip: (0.0, Instant::now()),
             cheese_room: cheese_room::CheeseRoom::new(&cheese_room::CHEESE),
             dogs_room: cheese_room::CheeseRoom::new(&cheese_room::DOGS),
             pawprints: pawprints::Pawprints::new(),
@@ -524,6 +538,7 @@ impl ModernRenderer {
                     self.layout(frame.fence),
                     frame.fence_image.as_deref().map(|i| &i[..]),
                 ),
+                (frame.bins.as_deref(), frame.bin_pop),
                 &frame.laundry,
                 &frame.badges,
                 &frame.dirt,
@@ -648,6 +663,24 @@ impl ModernRenderer {
         }
     }
 
+    /// How far below the line the game has the fence's top (world units,
+    /// less than 0 above it) the planks of `fence` are under a cat at `x`;
+    /// the fence laid as on the title (`title`) or as in the alley.
+    fn plank_dip(&self, fence: u32, title: bool, x: f32) -> f32 {
+        let planks = &self.planks;
+        // As the fence is laid: the page centred on the world, across at the
+        // title's scale; down, the alley's boards stretched to their rows.
+        let across = planks.top() / fence::FENCE_TOP;
+        let page_x = |wx: f32| (wx - WIDTH as f32 / 2.0) * across + planks.page().width() / 2.0;
+        let down = if title {
+            1.0 / across
+        } else {
+            (alley::FENCE_BOTTOM - fence::FENCE_TOP) / (planks.bottom() - planks.top())
+        };
+        let paws = (page_x(x - PAWS_ACROSS), page_x(x + PAWS_ACROSS));
+        planks.dip(fence, paws) * down
+    }
+
     /// The cat (or the cat eating from a bowl) at `now`.
     fn draw_cat_layer(&mut self, out: &mut [u8], view: &View, frame: &ModernFrame, now: Instant) {
         // The cat eating from a bowl; done with an empty bowl, it finishes:
@@ -691,7 +724,13 @@ impl ModernRenderer {
         match frame.cat {
             Some((cat, rect)) => {
                 self.cat_held = false;
-                self.draw_cat(out, view, cat, rect, now);
+                // On the fence (the title's or the alley's) it follows the
+                // planks' tops.
+                let on_fence = (frame.title || (frame.alley && frame.room.is_none()))
+                    && matches!(cat.pose, CatPose::Stand | CatPose::Walk)
+                    && ((rect.y + rect.h) as f32 - fence::FENCE_TOP).abs() <= ON_FENCE;
+                let under = on_fence.then(|| (self.layout(frame.fence), frame.title));
+                self.draw_cat(out, view, cat, rect, under, now);
             }
             // The cat isn't shown (a room without its art, a cutscene): it
             // starts afresh when it's back. A standing cat keeps its idle
@@ -854,6 +893,7 @@ impl ModernRenderer {
         view: &View,
         cat: CatInfo,
         rect: Rect,
+        under: Option<(u32, bool)>,
         now: Instant,
     ) -> Option<()> {
         // At the top of a leap the game briefly has the cat standing: it
@@ -976,7 +1016,11 @@ impl ModernRenderer {
             .tumbling_since
             .map(|t| now.duration_since(t).as_secs_f32());
 
-        let (sx, sy) = (view.x(at.x), view.y(at.y));
+        let down = under.map_or(0.0, |(fence, title)| self.plank_dip(fence, title, at.x));
+        // Eased, so taking off and landing don't jolt it.
+        let eased = 1.0 - (-now.duration_since(self.dip.1).as_secs_f32() / DIP_EASE).exp();
+        self.dip = (self.dip.0 + (down - self.dip.0) * eased, now);
+        let (sx, sy) = (view.x(at.x), view.y(at.y + self.dip.0));
         let (pixmap, x, y) = match cat.pose {
             CatPose::Jump | CatPose::Fall if hopping.is_none() => {
                 // Point the leap where the cat is going.
@@ -1246,6 +1290,20 @@ fn draw_upright(tree: &usvg::Tree, scale: f32, flip: bool) -> Option<Pixmap> {
     };
     resvg::render(tree, transform, &mut pixmap.as_mut());
     Some(pixmap)
+}
+
+/// `art` drawn `sx` of its size across and `sy` down, kept in the picture
+/// cache.
+fn rasterise_stretched(art: &Art, sx: f32, sy: f32) -> Option<Pixmap> {
+    let key = art.key().text("stretched").number(sx).number(sy);
+    cache::picture(key, || {
+        let size = art.size();
+        let w = (size.width() * sx).ceil() as u32;
+        let h = (size.height() * sy).ceil() as u32;
+        let mut pixmap = Pixmap::new(w.max(1), h.max(1))?;
+        resvg::render(art, Transform::from_scale(sx, sy), &mut pixmap.as_mut());
+        Some(pixmap)
+    })
 }
 
 /// The dirt the cat tracks onto the floor under `strips`, as drawn on `out`

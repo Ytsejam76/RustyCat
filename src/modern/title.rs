@@ -33,35 +33,21 @@ macro_rules! litter {
     };
 }
 
-/// The litter, each piece (or small heap) its own drawing cut to its size
-/// (`tools/split_sheet.py`), drawn `LITTER_SCALE` of it on the page.
+/// The litter, each piece (or small heap) its own drawing cut to its size,
+/// drawn `LITTER_SCALE` of it on the page: the pieces of the litter sheet,
+/// two bottles, and the fish bone, pizza and cans from the sheet of bins. All are coloured through, so the pavement never shows through
+/// one. The title strews them, and so does the alley in place of the game's
+/// dirt.
 pub(super) const LITTER: &[&str] = litter!(
-    "02", "05", "06", "07", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "21",
-    "22", "23", "24", "25", "26", "27", "28", "29", "31", "32", "33", "35", "36", "37", "39", "42",
-    "43", "44", "45", "46",
+    "17", "39", "50", "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63", "64",
+    "65", "66",
 );
-
-/// The pieces of `LITTER` the alley strews in place of the game's dirt. Not
-/// the hollow ones (the pavement's colour shows through them, a magenta
-/// disc on the later levels' pavement) nor the small heaps (shrunk to one
-/// original piece's size, they turn to specks).
-pub(super) const ALLEY_LITTER: &[usize] = &[
-    // 02 06 07 09 10 15 16 17 18 23 24 27 28 31 33 35 37 39 44
-    0, 2, 3, 4, 5, 10, 11, 12, 13, 17, 18, 21, 22, 24, 26, 27, 29, 30, 33,
-];
-const _: () = {
-    let mut i = 0;
-    while i < ALLEY_LITTER.len() {
-        assert!(ALLEY_LITTER[i] < LITTER.len());
-        i += 1;
-    }
-};
 
 /// Where litter lies: its pieces' bottoms between these (page units), as
 /// many pieces as these, at least and at most, this far apart at least.
 const LITTER_GROUND: (f32, f32) = (645.0, 690.0);
-const LITTER_COUNT: (usize, usize) = (5, 9);
-const LITTER_SCALE: f32 = 0.35;
+const LITTER_COUNT: (usize, usize) = (10, 15);
+pub(super) const LITTER_SCALE: f32 = 0.35;
 const LITTER_APART: f32 = 12.0;
 
 /// The bins' coverage map, for keeping graffiti out from behind them, is

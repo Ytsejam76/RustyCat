@@ -115,9 +115,14 @@ impl WhiteCat {
         self.y = y.into();
         self.offset = compute_offset(self.x, self.y);
 
+        // Told before the screen changes, so the lid keeps step with the cat.
+        let showing = (self.counter != 0).then(|| (self.x as usize, usize::from(height)));
+        gc.framebuffer_ref().bin_pop(showing);
+
         self.restore_previous(gc);
 
         if self.probe_collision(cat) {
+            gc.framebuffer_ref().bin_pop(None);
             return;
         }
 
