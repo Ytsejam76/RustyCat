@@ -43,6 +43,7 @@ use crate::rooms::spider_library::{
     BITE_DESC, BITE_SPRITE, Library, SpiderLibrary, cling_to_bookcase,
 };
 use crate::rooms::swiss_cheese::{Cheese, SwissCheese};
+use crate::scene::{PoolScene, SwimCat};
 use crate::screen_elements::*;
 use crate::screen_metrics::SCREEN;
 use crate::sound::player::{SOUND_BASE_1, SOUND_BASE_2};
@@ -197,7 +198,7 @@ pub struct AlleyCat {
 
     sound_service: SoundService,
     /// The modern look's title music.
-    title_theme: crate::sound::theme::TitleTheme,
+    music: crate::sound::theme::Music,
 
     frame_update_timer: ClockTick, // u16, DS:057D — BIOS tick snapshot
     some_animation_frame: u32,     // u16, DS:057F — per-frame cadence value
@@ -266,20 +267,22 @@ pub struct AlleyCat {
     high_score: Vec<u8>,   // [u8; 7] DS:1F89 — the high score, unpacked BCD
     player_score: Vec<u8>, // [u8; 7] DS:1F82 — the score, unpacked BCD
 
-    pool: Pool,                  // DS:3410..351B — fish, eels and water surface (scene 2)
-    library: Library,            // DS:37A0..39CC — spider and the flower pots (scene 3)
-    kennel: Kennel,              // DS:43A0..44FC (scene 6)
-    aviary: Aviary,              // DS:401E..40FF (scene 5)
-    cheese: Cheese,              // DS:39E2..3EDD (scene 4)
-    cupid: Cupid,                // DS:2B4A..2E98, 4548..45C7, 70EC..7127 (scene 7)
-    action_pressed: bool,        // DS:069A == 0 — Alt (or the joystick button) held
+    pool: Pool, // DS:3410..351B — fish, eels and water surface (scene 2)
+    /// How the cat last swam, for the modern look: across, and leftward.
+    swim_pose: (bool, bool),
+    library: Library,     // DS:37A0..39CC — spider and the flower pots (scene 3)
+    kennel: Kennel,       // DS:43A0..44FC (scene 6)
+    aviary: Aviary,       // DS:401E..40FF (scene 5)
+    cheese: Cheese,       // DS:39E2..3EDD (scene 4)
+    cupid: Cupid,         // DS:2B4A..2E98, 4548..45C7, 70EC..7127 (scene 7)
+    action_pressed: bool, // DS:069A == 0 — Alt (or the joystick button) held
     level_start_tick: ClockTick, // u16, DS:0412 — when the level started
-    climb_note: usize,           // u16, DS:5A62 (/2) — next note of the bonus climb
-    climb_trill: u8,             // u8,  DS:5A82
+    climb_note: usize,    // u16, DS:5A62 (/2) — next note of the bonus climb
+    climb_trill: u8,      // u8,  DS:5A82
     climb_trill_tick: ClockTick, // u16, DS:5A80
-    love_tune_pos: u16,          // u16, DS:59BE
-    love_tune_tick: ClockTick,   // u16, DS:59C0
-    love_tune_last: u16,         // u16, DS:59BC
+    love_tune_pos: u16,   // u16, DS:59BE
+    love_tune_tick: ClockTick, // u16, DS:59C0
+    love_tune_last: u16,  // u16, DS:59BC
 
     last_input_tick: ClockTick, // u16, DS:069F — last BIOS tick when input was processed
 
@@ -346,7 +349,7 @@ impl AlleyCat {
             prev_animation_tick: now, // u16, DS:0544    — last frame tick snapshot
 
             sound_service: SoundService::new(config),
-            title_theme: crate::sound::theme::TitleTheme::new(),
+            music: crate::sound::theme::Music::new(),
 
             frame_update_timer: now, // u16, DS:057D    — BIOS tick snapshot
             some_animation_frame: 0, // u16, DS:057F    — per-frame cadence value
@@ -409,6 +412,7 @@ impl AlleyCat {
             broom: Broom::default(),
 
             pool: Pool::default(),
+            swim_pose: (false, false),
             library: Library::default(),
             kennel: Kennel::default(),
             aviary: Aviary::default(),
@@ -426,8 +430,10 @@ impl AlleyCat {
             last_input_tick: ClockTick::now(), // u16, DS:069F — last BIOS tick when input was processed
 
             // [u8; 7] DS:1F82..1F89 — high score display buffer (7 bytes)
-            high_score: crate::modern::stored_high_score()
-                .map_or_else(|| ds()[HIGH_SCORE_OFFSET..HIGH_SCORE_OFFSET + 7].to_vec(), |d| d.to_vec()),
+            high_score: crate::modern::stored_high_score().map_or_else(
+                || ds()[HIGH_SCORE_OFFSET..HIGH_SCORE_OFFSET + 7].to_vec(),
+                |d| d.to_vec(),
+            ),
             // [u8; 7] DS:1F89..1F90 — high score display buffer (7 bytes)
             player_score: ds()[PLAYER_SCORE_OFFSET..PLAYER_SCORE_OFFSET + 7].to_vec(),
 
@@ -517,6 +523,8 @@ impl AlleyCat {
                 Phase::TitleInit => {
                     // 0081..0099
                     self.update_high_score();
+                    self.music.stop();
+                    self.sound_service.mute_alley_beat(false);
                     self.cur_difficulty_level = 0;
                     self.set_room(RoomId::MainOutside);
                     self.set_palette_and_bg_color(gc);
@@ -534,6 +542,8 @@ impl AlleyCat {
 
                 Phase::Config => {
                     // 00a3..00a9
+                    self.music.stop();
+                    self.sound_service.mute_alley_beat(false);
                     self.sound_service.stop_player();
                     self.startup_config_screen(gc, kb);
                     self.flags.config_done = true;
@@ -631,6 +641,8 @@ impl AlleyCat {
                     if self.handle_room_request(kb) {
                         continue;
                     }
+
+                    self.alley_music(gc);
 
                     if self.handle_keys(gc, kb) {
                         info!("Exit requested, quitting main loop");
@@ -742,6 +754,7 @@ impl AlleyCat {
                 }
 
                 Phase::RoomInit => {
+                    self.alley_music(gc);
                     self.room_init(gc);
                     self.phase = Phase::RoomTick;
                     continue;
@@ -1040,6 +1053,7 @@ impl AlleyCat {
             let now: u16 = ClockTick::now().into();
             self.pool.tick(gc, now); // CS:3675
             self.pool.tick_waves(gc, now, self.cat.x, self.cat.y); // CS:37E5
+            self.tell_pool(gc, false);
         }
 
         if self.room == RoomId::CupidLoveRoom {
@@ -1195,6 +1209,7 @@ impl AlleyCat {
         }
 
         let (anchor_x, anchor_y) = self.active_room.swat_anchor();
+        self.cat.leapt_down = false;
         self.animation_control_flag = 8; // DS:0576
 
         self.cat.vert_dir = if (self.cat.y as u8) < anchor_y as u8 {
@@ -1652,7 +1667,7 @@ impl AlleyCat {
     /// in the modern look its theme (switching with the look).
     fn main_screen_loop(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) {
         self.title_screen_loop(gc, kb);
-        self.title_theme.stop();
+        self.music.stop();
     }
 
     /// In the modern look the theme plays instead of the original's melody
@@ -1660,14 +1675,32 @@ impl AlleyCat {
     /// True when the melody should go on.
     fn title_music(&mut self, gc: &CGAEmulator) -> bool {
         let modern = gc.framebuffer_ref().modern_look();
-        if modern && !self.title_theme.is_playing() {
+        let theme = crate::sound::theme::Piece::Title;
+        if modern && !self.music.is_playing(theme) {
             self.sound_service.stop_player();
-            self.title_theme.start();
-        } else if !modern && self.title_theme.is_playing() {
-            self.title_theme.stop();
+            self.music.start(theme);
+        } else if !modern && self.music.is_playing(theme) {
+            self.music.stop();
             self.sound_service.restart_music();
         }
-        !self.title_theme.is_playing()
+        !self.music.is_playing(theme)
+    }
+
+    /// In the modern look the alley has its own music, in place of the
+    /// original's beeper beat (which goes on silently, so that the game does
+    /// not change); in the rooms, or in the original look, it is the beeper's.
+    fn alley_music(&mut self, gc: &CGAEmulator) {
+        let piece = crate::sound::theme::Piece::Alley;
+        let wanted = gc.framebuffer_ref().modern_look()
+            && self.room == RoomId::MainOutside
+            && self.sound_service.sound_on();
+        if wanted {
+            self.music.start(piece);
+        } else if self.music.is_playing(piece) {
+            self.music.stop();
+        }
+        self.sound_service
+            .mute_alley_beat(wanted && self.music.is_playing(piece));
     }
 
     fn title_screen_loop(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) {
@@ -1829,6 +1862,7 @@ impl AlleyCat {
             // freeze movement and kick a reaction pose (09B9..09D3)
             self.cat.horiz_dir = HorizDirection::Still;
             self.cat.vert_dir = VertDirection::Downward;
+            self.cat.leapt_down = false;
             self.reaction_pose_active = true; // BOOL_1010_05F3
             self.animation_control_flag = GAMEPLAY.animation_control_reset;
             self.set_border_color(gc, 0);
@@ -1979,6 +2013,13 @@ impl AlleyCat {
             }
         }
 
+        // For the modern look (a turn keeps the last way of swimming).
+        if pose_code < 0x0010 {
+            self.swim_pose = (true, pose_code & 0x0008 != 0);
+        } else if pose_code < 0x0018 {
+            self.swim_pose.0 = false;
+        }
+
         // Pose → sprite pointer & index (0B64..0B6F)
         // -----------------------------------------
         // TODO: check the range (0..5 ?)
@@ -2045,10 +2086,31 @@ impl AlleyCat {
         true
     }
 
+    /// Tell the modern look what is in the pool.
+    fn tell_pool(&self, gc: &mut CGAEmulator, shock: bool) {
+        let desc = self.cat.back_buffer_desc;
+        gc.framebuffer_ref().set_pool(Some(PoolScene {
+            swimmers: self.pool.drawn(),
+            cat: SwimCat {
+                x: self.cat.x,
+                y: self.cat.y,
+                width: desc.width() as u32 * 8,
+                height: desc.height() as u32,
+                sideways: self.swim_pose.0,
+                left: self.swim_pose.1,
+                still: self.desired_horiz_dir.is_still() && self.desired_vert_dir.is_still(),
+                vertical: self.desired_vert_dir as i8,
+                drowning: self.reaction_pose_active,
+            },
+            shock,
+        }));
+    }
+
     /// CS:34F1..356E — an eel shocks the cat: draw it zapped and flash the
     /// background for 13 ticks, then leave the pool.
     fn eel_shock(&mut self, gc: &mut CGAEmulator) {
         self.fishbowl_active_flag = true; // DS:0552
+        self.tell_pool(gc, true);
 
         let x = self.cat.x.saturating_sub(8).min(0x116);
         let y = self.cat.y.min(0xB4);
@@ -2244,6 +2306,7 @@ impl AlleyCat {
                     // Landed
                     phase = self.cat.y_phase();
                     self.cat.vert_dir = VertDirection::Still;
+                    self.cat.leapt_down = false;
                     self.animation_state_flag = false;
                     self.cat.set_speed(2);
                     self.cat.set_control_state(0);
@@ -2259,6 +2322,7 @@ impl AlleyCat {
                             phase = GAMEPLAY.cat_jump_primary_peak_phase;
                             // fall into "landed" block
                             self.cat.vert_dir = VertDirection::Still;
+                            self.cat.leapt_down = false;
                             self.animation_state_flag = false;
                             self.cat.set_speed(2);
                             self.cat.set_control_state(0);
@@ -2371,6 +2435,9 @@ impl AlleyCat {
 
         // CS:0e23..0e74: when vertical motion is idle, check for support/fall gating.
         let mut falls = false;
+        // For the modern look: a white cat knocks it off (by wishing it down
+        // and to a side), which is no choice of the cat's.
+        let mut knocked = false;
         if self.cat.vert_dir.is_still()
             && (self.room == RoomId::CupidLoveRoom || self.cat.y < GAMEPLAY.cupid_room_cat_y_limit)
         {
@@ -2382,6 +2449,7 @@ impl AlleyCat {
                 // fall through a broken heart.
                 self.cat.horiz_dir = HorizDirection::Still;
                 self.cat.vert_dir = VertDirection::Downward;
+                self.cat.leapt_down = false;
                 falls = true;
             } else if self.room == RoomId::MainOutside {
                 // CS:0e43..0e74 — white cat collision gate (FUN_1723_22f7).
@@ -2391,6 +2459,7 @@ impl AlleyCat {
                     }
                     self.white_cat_hit_latch = true;
                     self.desired_vert_dir = VertDirection::Downward;
+                    knocked = true;
 
                     let dir = if (random_masked(0x01) & 0x01) != 0 {
                         HorizDirection::Rightward
@@ -2482,6 +2551,8 @@ impl AlleyCat {
 
         // Start jump / vertical move init: down from CS:0E40 or CS:0E9D,
         // by the cat's own way (CS:0E91).
+        // The modern look draws a chosen way down as a leap, not a fall.
+        self.cat.leapt_down = !falls && !knocked && self.cat.vert_dir == VertDirection::Downward;
         if self.cat.vert_dir == VertDirection::Downward {
             // CS:0EB1
             self.cat.set_control_state(8);
@@ -3085,6 +3156,7 @@ impl AlleyCat {
     fn finish_throw_redraw(&mut self, _gc: &mut CGAEmulator) {
         self.cat.dangling = DanglingState::Normal;
         self.cat.vert_dir = VertDirection::Downward;
+        self.cat.leapt_down = false;
         self.animation_control_flag = 2;
         self.cat.vert_step = 1;
         self.cat.vert_accum = 0xFF;
@@ -3502,6 +3574,7 @@ impl AlleyCat {
         );
 
         self.cat.vert_dir = VertDirection::Downward; // +1
+        self.cat.leapt_down = false;
         self.cat.horiz_dir = HorizDirection::Still;
         self.animation_control_flag = 0x01;
         self.cat.vert_step = 64;
@@ -3542,6 +3615,7 @@ impl AlleyCat {
     // CS:1bf0
     pub fn scene_entry_transition(&mut self, gc: &mut CGAEmulator) {
         self.set_border_color(gc, 0); // CS:1BF0: background black
+        gc.framebuffer_ref().set_pool(None);
 
         if self.cached_room == RoomId::CupidLoveRoom && self.pool_cupid_gate_flag {
             self.cupid_won(gc); // CS:528B

@@ -1,10 +1,15 @@
-//! The modern look's title music: `assets/modern/music/title_sonata.mid`, a
-//! ragtime in sonata form for piano and double bass, about three minutes,
-//! looping (made by `tools/music/sonata.py`), played with a small SoundFont
-//! cut from FluidR3_GM (just its piano and
-//! double bass: `tools/music/sf2_subset.py`; MIT licensed, see
-//! `licenses/`). It is synthesised as it plays (`rustysynth`), into an
-//! output of its own.
+//! The modern look's music, played with a small SoundFont cut from
+//! FluidR3_GM (a piano, a double bass, an electric piano, a marimba, a
+//! vibraphone, a xylophone and a celesta: `tools/music/sf2_subset.py`;
+//! MIT licensed, see `licenses/`). It is synthesised as it plays
+//! (`rustysynth`), into an output of its own, and loops:
+//!
+//!  * the title's `assets/modern/music/title_sonata.mid`, a ragtime in sonata
+//!    form for piano and double bass, about three minutes (made by
+//!    `tools/music/sonata.py`);
+//!  * the alley's `assets/modern/music/alley_double_bass_celesta.mid`, a
+//!    groove of about four and a half minutes for double bass, marimba,
+//!    electric piano, vibraphone, xylophone and celesta.
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -14,55 +19,93 @@ use rodio::{OutputStream, Sink, Source};
 use rustysynth::{MidiFile, MidiFileSequencer, SoundFont, Synthesizer, SynthesizerSettings};
 
 const SOUND_FONT: &[u8] = include_bytes!("../../assets/modern/music/theme.sf2");
-const THEME: &[u8] = include_bytes!("../../assets/modern/music/title_sonata.mid");
+const TITLE: &[u8] = include_bytes!("../../assets/modern/music/title_sonata.mid");
+const ALLEY: &[u8] = include_bytes!("../../assets/modern/music/alley_double_bass_celesta.mid");
 
 const SAMPLE_RATE: u32 = 44_100;
 /// Samples rendered at a time, each side.
 const BLOCK: usize = 512;
 
-/// The theme, while it plays: its output and what it plays into.
-pub(crate) struct TitleTheme {
-    music: Option<(Arc<SoundFont>, Arc<MidiFile>)>,
-    playing: Option<(OutputStream, Sink)>,
+/// A piece of the modern look's music.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Piece {
+    Title,
+    Alley,
 }
 
-impl TitleTheme {
+impl Piece {
+    fn midi(self) -> &'static [u8] {
+        match self {
+            Piece::Title => TITLE,
+            Piece::Alley => ALLEY,
+        }
+    }
+
+    /// How loud, to match the others.
+    fn volume(self) -> f32 {
+        match self {
+            Piece::Title => 1.0,
+            Piece::Alley => 0.5,
+        }
+    }
+}
+
+/// The music, while it plays: its output and what it plays into.
+pub(crate) struct Music {
+    font: Option<Arc<SoundFont>>,
+    files: [Option<Arc<MidiFile>>; 2],
+    playing: Option<(Piece, OutputStream, Sink)>,
+}
+
+impl Music {
     pub(crate) fn new() -> Self {
         Self {
-            music: None,
+            font: None,
+            files: [None, None],
             playing: None,
         }
     }
 
-    pub(crate) fn is_playing(&self) -> bool {
-        self.playing.is_some()
+    /// Is `piece` playing?
+    pub(crate) fn is_playing(&self, piece: Piece) -> bool {
+        self.playing.as_ref().is_some_and(|(p, ..)| *p == piece)
     }
 
-    /// Start the theme from its beginning, over and over until stopped. No
-    /// sound device, or music that won't load: no theme (a warning).
-    pub(crate) fn start(&mut self) {
-        if self.playing.is_some() {
+    /// Play `piece` from its beginning, over and over until stopped (what
+    /// else is playing stops). No sound device, or music that won't load: no
+    /// music (a warning).
+    pub(crate) fn start(&mut self, piece: Piece) {
+        if self.is_playing(piece) {
             return;
         }
-        if self.music.is_none() {
-            let font = SoundFont::new(&mut Cursor::new(SOUND_FONT));
-            let midi = MidiFile::new(&mut Cursor::new(THEME));
-            match (font, midi) {
-                (Ok(f), Ok(m)) => self.music = Some((Arc::new(f), Arc::new(m))),
-                (f, m) => {
-                    warn!("title theme won't load: {:?} {:?}", f.err(), m.err());
+        self.stop();
+        let n = piece as usize;
+        if self.font.is_none() {
+            match SoundFont::new(&mut Cursor::new(SOUND_FONT)) {
+                Ok(f) => self.font = Some(Arc::new(f)),
+                Err(e) => {
+                    warn!("music: the sound font won't load: {e:?}");
                     return;
                 }
             }
         }
-        let Some((font, midi)) = &self.music else {
+        if self.files[n].is_none() {
+            match MidiFile::new(&mut Cursor::new(piece.midi())) {
+                Ok(m) => self.files[n] = Some(Arc::new(m)),
+                Err(e) => {
+                    warn!("music: {piece:?} won't load: {e:?}");
+                    return;
+                }
+            }
+        }
+        let (Some(font), Some(midi)) = (&self.font, &self.files[n]) else {
             return;
         };
         let settings = SynthesizerSettings::new(SAMPLE_RATE as i32);
         let synth = match Synthesizer::new(font, &settings) {
             Ok(s) => s,
             Err(e) => {
-                warn!("title theme: no synthesizer: {e:?}");
+                warn!("music: no synthesizer: {e:?}");
                 return;
             }
         };
@@ -77,16 +120,17 @@ impl TitleTheme {
             });
         match output {
             Ok((stream, sink)) => {
+                sink.set_volume(piece.volume());
                 sink.append(Rendered::new(sequencer));
-                self.playing = Some((stream, sink));
+                self.playing = Some((piece, stream, sink));
             }
-            Err(e) => warn!("title theme: no sound output: {e}"),
+            Err(e) => warn!("music: no sound output: {e}"),
         }
     }
 
-    /// Stop the theme.
+    /// Stop the music.
     pub(crate) fn stop(&mut self) {
-        if let Some((_, sink)) = self.playing.take() {
+        if let Some((_, _, sink)) = self.playing.take() {
             sink.stop();
         }
     }
@@ -150,25 +194,34 @@ impl Source for Rendered {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_theme_plays_from_its_sound_font() {
+    fn plays(piece: Piece) -> (f64, bool) {
         let font = Arc::new(SoundFont::new(&mut Cursor::new(SOUND_FONT)).expect("sound font"));
-        let midi = Arc::new(MidiFile::new(&mut Cursor::new(THEME)).expect("theme"));
-        // The piece is about three minutes long.
-        assert!(
-            (170.0..200.0).contains(&midi.get_length()),
-            "{}",
-            midi.get_length()
-        );
+        let midi = Arc::new(MidiFile::new(&mut Cursor::new(piece.midi())).expect("music"));
         let synth = Synthesizer::new(&font, &SynthesizerSettings::new(SAMPLE_RATE as i32))
             .expect("synthesizer");
         let mut sequencer = MidiFileSequencer::new(synth);
         sequencer.play(&midi, false);
-        // Two seconds in, it sounds.
+        // Four seconds in, it sounds.
         let mut rendered = Rendered::new(sequencer);
         let loud = (0..SAMPLE_RATE as usize * 4)
             .filter_map(|_| rendered.next())
             .any(|s| s.abs() > 0.01);
+        (midi.get_length(), loud)
+    }
+
+    #[test]
+    fn the_title_theme_plays_from_its_sound_font() {
+        let (length, loud) = plays(Piece::Title);
+        // The piece is about three minutes long.
+        assert!((170.0..200.0).contains(&length), "{length}");
+        assert!(loud);
+    }
+
+    #[test]
+    fn the_alley_music_plays_from_its_sound_font() {
+        let (length, loud) = plays(Piece::Alley);
+        // The piece is about four and a half minutes long.
+        assert!((260.0..300.0).contains(&length), "{length}");
         assert!(loud);
     }
 }

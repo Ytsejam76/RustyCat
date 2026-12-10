@@ -106,10 +106,15 @@ const BINS_TALL_FULL: usize = 3;
 /// The lid, on every bin: the white cat comes out from under it.
 const BIN_LID: &str = include_str!("../../assets/modern/bins/lid.svg");
 /// The original's bin tiles are this wide; the bin drawn in them stands from
-/// `BIN_LEFT` to `BIN_RIGHT` of that.
+/// `BIN_LEFT` to `BIN_RIGHT` of that. Its top stays where the original's is
+/// (the cat stands there), but to tell the two kinds apart the lower ones
+/// stand further back on the pavement, their feet `BIN_SHORT_FEET` rows
+/// from the original's, and the taller ones further forward.
 const BIN_TILE_WIDTH: usize = 40;
-const BIN_LEFT: f32 = 3.0;
-const BIN_RIGHT: f32 = 33.0;
+const BIN_LEFT: f32 = 2.0;
+const BIN_RIGHT: f32 = 34.0;
+const BIN_SHORT_FEET: isize = -2;
+const BIN_TALL_FEET: isize = 3;
 /// How a bin's lid lies: closed on an empty bin, propped up on the rubbish
 /// in a full one.
 struct Resting {
@@ -125,9 +130,9 @@ const CLOSED: Resting = Resting {
     tilt: 0.0,
 };
 const PROPPED: Resting = Resting {
-    body: 10.0,
-    lid: 6.5,
-    tilt: 18.0,
+    body: 4.0,
+    lid: 5.0,
+    tilt: 14.0,
 };
 /// The lid's tilt once the white cat has pushed it all the way up, with
 /// `WHITE_CAT_ROWS` rows of it out; it comes back down as the cat does.
@@ -410,7 +415,8 @@ impl Alley {
     /// Mark the pixels of the bins where `vram` still shows them as drawn.
     fn find_bins(&mut self, vram: &[u8], bins: &Bins) {
         for &(x0, y0, height) in &bins.at {
-            for y in y0..(y0 + height).min(HEIGHT) {
+            // The original's rows, and any more the drawing reaches down.
+            for y in y0..(y0 + height.max(drawn_height(height))).min(HEIGHT) {
                 for x in x0..(x0 + BIN_TILE_WIDTH).min(WIDTH) {
                     if pixel(vram, x, y) == pixel(&bins.image[..], x, y) {
                         self.mask[y * WIDTH + x] = true;
@@ -513,7 +519,9 @@ impl Alley {
             });
             let on_bin = bins.at.iter().any(|&(bx, by, height)| {
                 let bx = bx as f32;
-                x < bx + BIN_RIGHT && bx + BIN_LEFT < x + w && y < (by + height) as f32
+                x < bx + BIN_RIGHT
+                    && bx + BIN_LEFT < x + w
+                    && y < (by + drawn_height(height)) as f32
             });
             if used[piece] || on_litter || on_bin {
                 continue;
@@ -814,7 +822,7 @@ impl Alley {
                     let (left, up) = (x0 as f32 + BIN_LEFT, y0 as f32 + resting.body);
                     let size = art.size();
                     let w_px = (BIN_RIGHT - BIN_LEFT) * view.scale;
-                    let h_px = (height as f32 - resting.body) * view.scale;
+                    let h_px = (drawn_height(height) as f32 - resting.body) * view.scale;
                     if let Some(p) =
                         super::rasterise_stretched(art, w_px / size.width(), h_px / size.height())
                     {
@@ -922,6 +930,16 @@ impl Alley {
         });
         true
     }
+}
+
+/// The rows a bin is drawn over, the original's being `height`.
+fn drawn_height(height: usize) -> usize {
+    let feet = if height > BIN_SHORT_HEIGHT {
+        BIN_TALL_FEET
+    } else {
+        BIN_SHORT_FEET
+    };
+    height.saturating_add_signed(feet)
 }
 
 fn parse_bins(svgs: &[&str]) -> Vec<super::Art> {

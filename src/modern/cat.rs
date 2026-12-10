@@ -502,6 +502,11 @@ pub(super) fn frame_for(cat: CatInfo, m: Moment) -> usize {
             None if m.leaping.is_some_and(|t| t < SPRING) => JUMP_CROUCH,
             None => JUMP_UP,
         },
+        // Dropping by its own choice: straight down, upright as coming down
+        // from a hop; to a side, stretched out as leaping up (the renderer
+        // points it down).
+        CatPose::Fall if cat.leapt_down && cat.facing_left.is_none() => HOP_DOWN,
+        CatPose::Fall if cat.leapt_down => JUMP_UP,
         CatPose::Fall => match (m.tumbling, m.hopping) {
             (Some(t), _) => TUMBLE[(t / TUMBLE_TIME) as usize % TUMBLE.len()],
             (None, Some(t)) if t < HOP_TUCK => HOP_TOP,
@@ -547,7 +552,41 @@ mod tests {
             y: 0,
             speed,
             running: speed >= crate::cat_state::MODERN_RUN_SPEED,
+            leapt_down: false,
         }
+    }
+
+    #[test]
+    fn a_chosen_way_down_is_the_leap_not_the_fall() {
+        let mut idler = Idler::new(1);
+        let down = CatInfo {
+            leapt_down: true,
+            ..cat(CatPose::Fall, 2)
+        };
+        let moment = Moment {
+            stride: 0.0,
+            running: false,
+            standing: 0.0,
+            idler: &mut idler,
+            tumbling: None,
+            hopping: None,
+            leaping: None,
+        };
+        assert_eq!(FRAMES[frame_for(down, moment)].0, "jump/jump_2");
+        let straight = CatInfo {
+            facing_left: None,
+            ..down
+        };
+        let moment = Moment {
+            stride: 0.0,
+            running: false,
+            standing: 0.0,
+            idler: &mut idler,
+            tumbling: None,
+            hopping: None,
+            leaping: None,
+        };
+        assert_eq!(FRAMES[frame_for(straight, moment)].0, "hop/hop_4");
     }
 
     #[test]

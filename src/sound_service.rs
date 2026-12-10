@@ -27,6 +27,9 @@ pub(crate) struct SoundService {
     enabled: bool, // u8, DS:127c sound_service_enabled
     sfx: SoundSFX,
     player: SoundPlayer,
+    /// The alley's beeper beat is silent (its place taken by other music);
+    /// it still runs, so that the game does not change.
+    alley_beat_muted: bool,
 }
 
 impl SoundService {
@@ -36,6 +39,7 @@ impl SoundService {
             enabled: true,
             sfx: SoundSFX::default(),
             player: SoundPlayer::new(config),
+            alley_beat_muted: false,
         };
 
         svc.player.set_enabled(config.music.enabled);
@@ -57,6 +61,17 @@ impl SoundService {
     }
 
     #[inline]
+    /// Is the sound on in the settings (not the original's DS:127C flag,
+    /// which the game arms for a moment on a bin)?
+    pub(crate) fn sound_on(&self) -> bool {
+        self.player.enabled()
+    }
+
+    /// Silence (or sound again) the alley's beeper beat.
+    pub(crate) fn mute_alley_beat(&mut self, muted: bool) {
+        self.alley_beat_muted = muted;
+    }
+
     pub(crate) fn stop_player(&mut self) {
         self.player.stop();
     }
@@ -456,7 +471,13 @@ impl SoundService {
         }
         if let Some(freq) = play_freq {
             let duration = self.sfx.beeper().duration_ticks;
-            self.play_beep_from_divisor(freq, duration);
+            if self.alley_beat_muted && mode_idx == 0 {
+                // Not heard, but as long as it would be.
+                let secs = (duration as f32) / PIT_FREQUENCY;
+                std::thread::sleep(std::time::Duration::from_secs_f32(secs.max(0.0)));
+            } else {
+                self.play_beep_from_divisor(freq, duration);
+            }
             if should_return {}
         }
     }

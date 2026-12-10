@@ -76,6 +76,8 @@ pub(crate) struct Cat {
     speed: u32, // DS:0572  u16, step size in pixels, usually 1
     /// The modern look's gait: running or walking.
     modern_running: bool,
+    /// For the modern look: the way down it is on is its own choice.
+    pub leapt_down: bool,
 
     pub back_buffer_desc: BlockDesc, // DS:0561, u16, background buffer count length
     pub back_buffer: MemoryReference,
@@ -92,6 +94,7 @@ impl Default for Cat {
             d_vert_dir: VertDirection::Still,
             speed: 1, // Default step size
             modern_running: false,
+            leapt_down: false,
             cur_offset: 0,
             next_offset: 0,
             dangling: DanglingState::Normal,
@@ -310,6 +313,7 @@ impl Cat {
             y: self.y,
             speed: self.speed,
             running: self.modern_running,
+            leapt_down: pose == CatPose::Fall && self.leapt_down,
         }
     }
 

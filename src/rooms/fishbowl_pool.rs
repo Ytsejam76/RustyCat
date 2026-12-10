@@ -11,6 +11,7 @@ use crate::game_data::ByteTable;
 use crate::random::random;
 use crate::room::RoomId;
 use crate::rooms::room::Room;
+use crate::scene::Swimmer;
 use crate::types::{BlockDesc, MemoryReference};
 
 /// Swimmers 0..12 are fish, 12..24 are eels.
@@ -266,6 +267,20 @@ impl Pool {
     /// Swimmers still in the water.
     pub(crate) fn present(&self, i: usize) -> bool {
         !self.gone[i]
+    }
+
+    /// The swimmers on the screen, for the modern look.
+    pub(crate) fn drawn(&self) -> Vec<Swimmer> {
+        (0..SWIMMERS)
+            .filter(|&i| !self.gone[i] && !self.not_drawn[i])
+            .map(|i| Swimmer {
+                index: i,
+                x: u32::from(self.x[i]),
+                y: u32::from(self.y[i]),
+                eel: is_eel(i),
+                left: self.dir_x[i] != 1,
+            })
+            .collect()
     }
 
     /// CS:34B9..34E8 — is the cat touching swimmer `i`?

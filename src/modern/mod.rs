@@ -30,6 +30,7 @@ mod laundry;
 mod motion;
 mod mouse;
 mod pawprints;
+mod pool;
 mod score;
 mod sleeping_dogs;
 mod text;
@@ -57,6 +58,8 @@ const CAT_CENTRE: f32 = 11.0;
 /// How far a leaping cat tilts, nose up and nose down, in degrees.
 const MAX_CLIMB: f32 = 50.0;
 const MAX_DIVE: f32 = 40.0;
+/// Nose down, degrees, as it leaps down off something to a side.
+const LEAP_DOWN_TILT: f32 = 40.0;
 /// How quickly the tilt follows the direction of the leap, per frame drawn.
 const TILT_EASE: f32 = 0.3;
 /// Moving across at least this fast (world units a second), a leaping cat
@@ -224,6 +227,7 @@ pub struct ModernRenderer {
     presents: cupid::Presents,
     /// The cats walking its floors.
     creatures: creatures::Creatures,
+    pool: pool::Pool,
     /// The fence's planks, for the cat to walk up and down their tops.
     planks: std::sync::Arc<fence::Fence>,
     /// How far (world units, down) the cat is drawn from where the game has
@@ -334,6 +338,7 @@ impl ModernRenderer {
             cupids: cupid::Cupids::new(&options),
             presents: cupid::Presents::new(&options),
             creatures: creatures::Creatures::new(),
+            pool: pool::Pool::new(),
             cat_held: false,
             heads: bonus::Heads::new(&options),
             run: seed_from_clock() | 1,
@@ -374,6 +379,7 @@ impl ModernRenderer {
         self.standing_since.is_some()
             || self.mice.animating()
             || self.alley.fading()
+            || self.pool.animating()
             || self.cheese_room.animating()
             || self.dive_seen.is_some()
             || self.sleeping_dogs.animating()
@@ -505,6 +511,11 @@ impl ModernRenderer {
         if frame.title {
             self.fence = self.layout(frame.fence);
             self.title.draw(out, view, self.fence);
+        } else if let Some(pool) = &frame.pool {
+            self.pool
+                .draw(out, view, pool, frame.background, Instant::now());
+            // No cat held over from the room it dived from.
+            self.cat_drawn = None;
         } else if let Some((room, image)) = &frame.room {
             // A room the game noted it drew: its art, where there is some.
             if *room == u8::from(crate::room::RoomId::SwissCheeseRoom)
@@ -980,7 +991,7 @@ impl ModernRenderer {
             0.0
         };
         // A fall that doesn't follow a jump is a tumble.
-        if cat.pose == CatPose::Fall {
+        if cat.pose == CatPose::Fall && !cat.leapt_down {
             if self.tumbling_since.is_none()
                 && self.last_pose != Some(CatPose::Jump)
                 && self.last_pose != Some(CatPose::Fall)
@@ -1021,10 +1032,15 @@ impl ModernRenderer {
         let eased = 1.0 - (-now.duration_since(self.dip.1).as_secs_f32() / DIP_EASE).exp();
         self.dip = (self.dip.0 + (down - self.dip.0) * eased, now);
         let (sx, sy) = (view.x(at.x), view.y(at.y + self.dip.0));
+        // A straight drop stays upright, as a hop does.
+        let dropping = cat.leapt_down && cat.facing_left.is_none();
         let (pixmap, x, y) = match cat.pose {
-            CatPose::Jump | CatPose::Fall if hopping.is_none() => {
+            CatPose::Jump | CatPose::Fall if hopping.is_none() && !dropping => {
                 // Point the leap where the cat is going.
-                let target = if heading.x.abs() + heading.y.abs() < 1.0 {
+                let target = if cat.leapt_down {
+                    // Nose first.
+                    -LEAP_DOWN_TILT
+                } else if heading.x.abs() + heading.y.abs() < 1.0 {
                     self.tilt
                 } else {
                     let across = (heading.x.abs() / FULL_TILT_ACROSS).min(1.0);
@@ -1290,6 +1306,41 @@ fn draw_upright(tree: &usvg::Tree, scale: f32, flip: bool) -> Option<Pixmap> {
     };
     resvg::render(tree, transform, &mut pixmap.as_mut());
     Some(pixmap)
+}
+
+/// One of the four frames of `art`, a sheet of them in two columns and two
+/// rows (`n` counted along the rows), drawn `scale` times the size of a frame
+/// and kept in the picture cache.
+///
+/// `finish`, named by its first part, is made to the picture (given the
+/// pixels to a world unit) before it is kept.
+fn rasterise_frame(
+    art: &Art,
+    scale: f32,
+    n: usize,
+    finish: (&str, fn(&mut Pixmap, f32)),
+) -> Option<Pixmap> {
+    let key = art
+        .key()
+        .text("frame")
+        .text(finish.0)
+        .number(scale)
+        .whole(n as u64);
+    cache::picture(key, || {
+        let size = art.size();
+        let (w, h) = (size.width() / 2.0, size.height() / 2.0);
+        let mut pixmap = Pixmap::new(
+            ((w * scale).ceil() as u32).max(1),
+            ((h * scale).ceil() as u32).max(1),
+        )?;
+        let (col, row) = ((n % 2) as f32, (n / 2 % 2) as f32);
+        let transform =
+            Transform::from_row(scale, 0.0, 0.0, scale, -col * w * scale, -row * h * scale);
+        resvg::render(art, transform, &mut pixmap.as_mut());
+        // A frame is half the sheet across: a world unit is 2 of its scale.
+        (finish.1)(&mut pixmap, scale * 2.0);
+        Some(pixmap)
+    })
 }
 
 /// `art` drawn `sx` of its size across and `sy` down, kept in the picture

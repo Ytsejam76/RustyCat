@@ -245,3 +245,57 @@ impl Source for PcSpeaker {
         None
     }
 }
+
+#[cfg(test)]
+mod render {
+    use super::*;
+
+    /// Plays `art/music/alley_beat_beeps.txt` (made by
+    /// `tools/music/beeper_to_midi.py`) through this speaker, as the game
+    /// plays a beep (`SoundPlayer::play_timed_wave`: a speaker started afresh
+    /// for the beep, which lasts a count of PIT cycles, then silence), and
+    /// writes `art/music/alley_beat.wav`.
+    #[test]
+    #[ignore = "renders a file for listening"]
+    fn render_alley_beat_wav() {
+        const RATE: u32 = 48_000;
+        let list = std::fs::read_to_string("art/music/alley_beat_beeps.txt")
+            .expect("run tools/music/beeper_to_midi.py first");
+        let mut out: Vec<f32> = Vec::new();
+        for line in list.lines() {
+            let f: Vec<f64> = line.split(' ').map(|v| v.parse().unwrap()).collect();
+            let (at, divisor, counts) = (f[0], f[1], f[2]);
+            // The pitch as the game asks for it (`Frequency::from(Divisor)`).
+            let hz = 1_193_182.0_f32 / (2.0 * divisor as f32);
+            let samples = ((counts / 1_193_182.0 * RATE as f64).ceil() as usize).max(1);
+            let first = (at * RATE as f64) as usize;
+            if out.len() < first + samples {
+                out.resize(first + samples, 0.0);
+            }
+            let mut speaker = PcSpeaker::new_with_freq(RATE, hz);
+            for slot in &mut out[first..first + samples] {
+                *slot = speaker.next_sample();
+            }
+        }
+        out.resize(out.len() + RATE as usize / 5, 0.0);
+        let data: Vec<u8> = out
+            .iter()
+            .flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
+            .collect();
+        let mut wav = Vec::new();
+        wav.extend(b"RIFF");
+        wav.extend((36 + data.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend(1u16.to_le_bytes()); // PCM
+        wav.extend(1u16.to_le_bytes()); // mono
+        wav.extend(RATE.to_le_bytes());
+        wav.extend((RATE * 2).to_le_bytes());
+        wav.extend(2u16.to_le_bytes());
+        wav.extend(16u16.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend((data.len() as u32).to_le_bytes());
+        wav.extend(data);
+        std::fs::write("art/music/alley_beat.wav", wav).unwrap();
+    }
+}

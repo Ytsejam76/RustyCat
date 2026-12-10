@@ -33,6 +33,49 @@ pub struct CatInfo {
     /// Shown running rather than walking (the modern look's gait, decided by
     /// the game, held against one-step speed wobbles).
     pub running: bool,
+    /// Going down because it chose to, not for losing its footing or being
+    /// knocked off.
+    pub leapt_down: bool,
+}
+
+/// A fish or an eel in the pool, as the game last drew it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Swimmer {
+    /// Which of the pool's swimmers it is.
+    pub index: usize,
+    /// Its sprite's top left, in pixels.
+    pub x: u32,
+    pub y: u32,
+    pub eel: bool,
+    pub left: bool,
+}
+
+/// The cat in the pool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SwimCat {
+    /// Its sprite's top left and size, in pixels.
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    /// Swimming across (facing `left` or right), rather than upright.
+    pub sideways: bool,
+    pub left: bool,
+    /// The player holds no direction.
+    pub still: bool,
+    /// Going up (-1) or down (1), or neither.
+    pub vertical: i8,
+    /// Out of air.
+    pub drowning: bool,
+}
+
+/// What is in the pool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolScene {
+    pub swimmers: Vec<Swimmer>,
+    pub cat: SwimCat,
+    /// An eel is shocking the cat.
+    pub shock: bool,
 }
 
 /// A clothesline mouse as the game last drew it.
@@ -1224,6 +1267,7 @@ mod tests {
             y: 0,
             speed: 2,
             running: false,
+            leapt_down: false,
         };
         state.cat_drawn(p.clone(), info);
         assert!(state.remove(&mut vram).cat.is_some());
@@ -1245,6 +1289,7 @@ mod tests {
                 y: 0,
                 speed: 2,
                 running: false,
+                leapt_down: false,
             },
         );
         state

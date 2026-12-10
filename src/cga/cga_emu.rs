@@ -8,7 +8,7 @@ use pixels::Pixels;
 
 use crate::scene::{
     Bowl, CatInfo, CatPatch, Dive, Eating, FOOTPRINT_ROWS, Footprints, Garment, HoleMouse,
-    MouseInfo, Rect, SceneState, SleepingDog,
+    MouseInfo, PoolScene, Rect, SceneState, SleepingDog,
 };
 use crate::screen_metrics::SCREEN;
 
@@ -161,6 +161,8 @@ pub struct Framebuffer {
     bins: Mutex<Option<Arc<Bins>>>,
     /// The white cat popping out of a bin (see `Framebuffer::bin_pop`).
     bin_pop: Mutex<Option<(usize, usize)>>,
+    /// What is in the pool, while the game is in it.
+    pool: Mutex<Option<Arc<PoolScene>>>,
     /// The room on the screen and the screen as the game drew it, before
     /// anything moved in it.
     room: Mutex<Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>>,
@@ -218,6 +220,8 @@ pub struct ModernFrame {
     pub bins: Option<Arc<Bins>>,
     /// The white cat out of a bin (see `Framebuffer::bin_pop`).
     pub bin_pop: Option<(usize, usize)>,
+    /// What is in the pool (see `Framebuffer::set_pool`).
+    pub pool: Option<Arc<PoolScene>>,
     /// The room on the screen and the screen as the game drew it (see
     /// `Framebuffer::room_drawn`).
     pub room: Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>,
@@ -256,6 +260,7 @@ impl Framebuffer {
             fence_image: Mutex::new(None),
             bins: Mutex::new(None),
             bin_pop: Mutex::new(None),
+            pool: Mutex::new(None),
             room: Mutex::new(None),
         }
     }
@@ -314,6 +319,13 @@ impl Framebuffer {
     /// The modern look moves that bin's lid with it.
     pub fn bin_pop(&self, pop: Option<(usize, usize)>) {
         *self.bin_pop.lock().expect("bin pop mutex poisoned") = pop;
+    }
+
+    /// Called by the game as the pool changes, and with None as it leaves:
+    /// the modern look draws the pool from this alone.
+    pub fn set_pool(&self, pool: Option<PoolScene>) {
+        *self.pool.lock().expect("pool mutex poisoned") = pool.map(Arc::new);
+        self.set_needs_redraw();
     }
 
     /// Called by the game once it has drawn room `room`'s fixed parts: what
@@ -625,6 +637,7 @@ impl Framebuffer {
                 .clone(),
             bins: self.bins.lock().expect("bins mutex poisoned").clone(),
             bin_pop: *self.bin_pop.lock().expect("bin pop mutex poisoned"),
+            pool: self.pool.lock().expect("pool mutex poisoned").clone(),
             room: self.room.lock().expect("room mutex poisoned").clone(),
             broom,
             footprints,
@@ -679,6 +692,7 @@ impl Framebuffer {
         let mut w = self.get_framebuffer_mut();
         w.fill(0);
         self.scene().sprites_gone();
+        *self.pool.lock().expect("pool mutex poisoned") = None;
         self.set_needs_redraw();
     }
 
@@ -1165,6 +1179,7 @@ mod scene_tests {
             y: 0,
             speed: 2,
             running: false,
+            leapt_down: false,
         };
         fb.cat_drawn(patch, info);
         assert!(fb.modern_frame().cat.is_some());

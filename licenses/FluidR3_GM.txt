@@ -1,6 +1,7 @@
-The modern look's title music plays with assets/modern/music/theme.sf2, a
-SoundFont cut from FluidR3_GM (its Acoustic Grand Piano and Acoustic Double
-Bass) by tools/music/sf2_subset.py. FluidR3_GM is released under the MIT
+The modern look's music (the title's sonata and the alley's double bass and celesta) plays
+with assets/modern/music/theme.sf2, a SoundFont cut from FluidR3_GM (its
+Acoustic Grand Piano, Electric Piano 1, Vibraphone, Marimba, Xylophone,
+Acoustic Bass and Celesta) by tools/music/sf2_subset.py. FluidR3_GM is released under the MIT
 license:
 
 Copyright (c) 2000-2002, 2008 Frank Wen

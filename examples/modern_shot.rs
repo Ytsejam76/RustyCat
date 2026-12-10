@@ -238,6 +238,7 @@ fn main() {
                     fence_image: frame.fence_image.clone(),
                     bins: frame.bins.clone(),
                     bin_pop: frame.bin_pop,
+                    pool: frame.pool.clone(),
                     room: frame.room.clone(),
                     broom: frame.broom,
                     footprints: frame.footprints.clone(),
