@@ -23,6 +23,7 @@ mod bonus;
 mod cache;
 mod cat;
 mod cheese_room;
+mod couple;
 mod creatures;
 mod cupid;
 mod fence;
@@ -239,6 +240,7 @@ pub struct ModernRenderer {
     cat_held: bool,
     /// The bonus screen's heads.
     heads: bonus::Heads,
+    couple: couple::Couple,
     /// Different for each run, so the fences laid out from the game's count
     /// of them (planks, graffiti, litter, windows) differ from run to run.
     run: u32,
@@ -341,6 +343,7 @@ impl ModernRenderer {
             pool: pool::Pool::new(),
             cat_held: false,
             heads: bonus::Heads::new(&options),
+            couple: couple::Couple::new(&options),
             run: seed_from_clock() | 1,
             fence: 0,
             cache: HashMap::new(),
@@ -389,6 +392,7 @@ impl ModernRenderer {
             || self.cupids.shooting()
             || self.creatures.animating()
             || self.heads.moving()
+            || self.couple.animating()
             || self
                 .motion
                 .as_ref()
@@ -587,6 +591,9 @@ impl ModernRenderer {
             (&frame.heads, frame.bonus.is_some()),
             Instant::now(),
         );
+        // The love scene's couple (the game says when they are there; the
+        // screen may already be another room's).
+        self.couple.draw(out, view, frame.couple, Instant::now());
         if !frame.title && !frame.footprints.is_empty() {
             let dirt = dirt_for(out, view, &frame.footprints);
             self.pawprints.draw(out, view, &frame.footprints, dirt);

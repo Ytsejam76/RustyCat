@@ -239,6 +239,7 @@ fn main() {
                     bins: frame.bins.clone(),
                     bin_pop: frame.bin_pop,
                     pool: frame.pool.clone(),
+                    couple: frame.couple,
                     room: frame.room.clone(),
                     broom: frame.broom,
                     footprints: frame.footprints.clone(),

@@ -526,6 +526,7 @@ impl AlleyCat {
         self.room_build_gate_rows = 0; // DS:0414
         self.level_start_tick = ClockTick::now(); // DS:0412
         self.stop_pc_speaker();
+        gc.framebuffer_ref().set_couple(None);
     }
 
     /// CS:5B54
@@ -594,19 +595,25 @@ impl AlleyCat {
             }
             self.cat.y += 8;
 
-            let offset = compute_offset(self.cat.x + 4, self.cat.y);
-            let couple = BlockDesc::new(0x20, 7);
-            blit_masked_blend(
-                gc,
-                offset,
-                global_back_buffer(couple),
-                MemoryReference::from_addr(0x4B8A, couple),
-            );
-            bitblt_blocks(
-                gc,
-                offset + 0xF3,
-                &MemoryReference::from_addr(0x4A82, BlockDesc::new(0x0D, 4)),
-            );
+            if gc.framebuffer_ref().modern_look() {
+                // The modern look draws the couple itself, cuddling.
+                gc.framebuffer_ref()
+                    .set_couple(Some((self.cat.x + 4, self.cat.y)));
+            } else {
+                let offset = compute_offset(self.cat.x + 4, self.cat.y);
+                let couple = BlockDesc::new(0x20, 7);
+                blit_masked_blend(
+                    gc,
+                    offset,
+                    global_back_buffer(couple),
+                    MemoryReference::from_addr(0x4B8A, couple),
+                );
+                bitblt_blocks(
+                    gc,
+                    offset + 0xF3,
+                    &MemoryReference::from_addr(0x4A82, BlockDesc::new(0x0D, 4)),
+                );
+            }
             gc.set_needs_redraw();
 
             if wait == 0x0A {

@@ -163,6 +163,7 @@ pub struct Framebuffer {
     bin_pop: Mutex<Option<(usize, usize)>>,
     /// What is in the pool, while the game is in it.
     pool: Mutex<Option<Arc<PoolScene>>>,
+    couple: Mutex<Option<(u32, u32)>>,
     /// The room on the screen and the screen as the game drew it, before
     /// anything moved in it.
     room: Mutex<Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>>,
@@ -222,6 +223,9 @@ pub struct ModernFrame {
     pub bin_pop: Option<(usize, usize)>,
     /// What is in the pool (see `Framebuffer::set_pool`).
     pub pool: Option<Arc<PoolScene>>,
+    /// Where the couple of the love scene are (the corner of the game's
+    /// sprite), while they are on the screen.
+    pub couple: Option<(u32, u32)>,
     /// The room on the screen and the screen as the game drew it (see
     /// `Framebuffer::room_drawn`).
     pub room: Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>,
@@ -261,6 +265,7 @@ impl Framebuffer {
             bins: Mutex::new(None),
             bin_pop: Mutex::new(None),
             pool: Mutex::new(None),
+            couple: Mutex::new(None),
             room: Mutex::new(None),
         }
     }
@@ -325,6 +330,13 @@ impl Framebuffer {
     /// the modern look draws the pool from this alone.
     pub fn set_pool(&self, pool: Option<PoolScene>) {
         *self.pool.lock().expect("pool mutex poisoned") = pool.map(Arc::new);
+        self.set_needs_redraw();
+    }
+
+    /// Called by the game as the couple of the love scene move (None: they
+    /// are gone); in the modern look it draws them, the game does not.
+    pub fn set_couple(&self, at: Option<(u32, u32)>) {
+        *self.couple.lock().expect("couple mutex poisoned") = at;
         self.set_needs_redraw();
     }
 
@@ -638,6 +650,7 @@ impl Framebuffer {
             bins: self.bins.lock().expect("bins mutex poisoned").clone(),
             bin_pop: *self.bin_pop.lock().expect("bin pop mutex poisoned"),
             pool: self.pool.lock().expect("pool mutex poisoned").clone(),
+            couple: *self.couple.lock().expect("couple mutex poisoned"),
             room: self.room.lock().expect("room mutex poisoned").clone(),
             broom,
             footprints,
