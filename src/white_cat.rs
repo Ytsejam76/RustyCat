@@ -24,6 +24,9 @@ pub(crate) struct WhiteCat {
     prev_offset: usize,   // u16, DS:1D60
     last_bin_idx: usize,  // u8,  DS:1028
     back_buffer: MemoryReference,
+    /// Whether the sprite is drawn on the screen: what the modern look needs
+    /// to know, which draws the stray cats itself and keeps the sprite off.
+    painted: bool,
 }
 
 impl Default for WhiteCat {
@@ -43,6 +46,7 @@ impl Default for WhiteCat {
             prev_offset: 0,
             last_bin_idx: 0,
             back_buffer: allocate_slot(desc),
+            painted: false,
         }
     }
 }
@@ -119,7 +123,13 @@ impl WhiteCat {
         let showing = (self.counter != 0).then(|| (self.x as usize, usize::from(height)));
         gc.framebuffer_ref().bin_pop(showing);
 
-        self.restore_previous(gc);
+        // The modern look draws the white cat itself: the sprite is left out
+        // (and put back out of the way if the look has just changed).
+        let modern = gc.framebuffer_ref().modern_look();
+        if !modern || self.painted {
+            self.restore_previous(gc);
+            self.painted = false;
+        }
 
         if self.probe_collision(cat) {
             gc.framebuffer_ref().bin_pop(None);
@@ -133,6 +143,10 @@ impl WhiteCat {
         self.prev_offset = self.offset;
         self.prev_desc = self.desc;
 
+        if modern {
+            return;
+        }
+        self.painted = true;
         blit_masked_blend(
             gc,
             self.offset,

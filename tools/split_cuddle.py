@@ -91,6 +91,15 @@ def edge_lines(mask, luma_map, width):
     if n:
         sizes = ndimage.sum(dark, lab, range(1, n + 1))
         dark = np.isin(lab, 1 + np.flatnonzero(sizes > 4000))
+    body = ndimage.binary_fill_holes(ndimage.binary_closing(dark, iterations=5))
+    body_edge = []
+    bcs, _ = cv2.findContours(body.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    for c in bcs:
+        if len(c) < 8 or abs(cv2.contourArea(c)) < 4000:
+            continue
+        pts = cv2.approxPolyDP(c, 2.0, True)[:, 0, :].astype(np.float32) + 0.5
+        pts = chaikin(chaikin(chaikin(pts)))
+        body_edge.append('M' + ' L'.join(f'{x:.1f},{y:.1f}' for x, y in pts) + 'Z')
     dark = ndimage.binary_dilation(dark, iterations=8)
     dark_clip = outline(dark)
     stroke = lambda colour: (f'<path fill="none" stroke="{colour}" stroke-width="{width * 2}" '
@@ -98,6 +107,10 @@ def edge_lines(mask, luma_map, width):
     lines = stroke('#6a5a50')
     if dark_clip:
         lines += f'<g clip-path="url(#k)">{stroke("#1b1e22")}</g>'
+    if body_edge:
+        # the dark cat's own edge, where it lies against the other cat
+        lines += (f'<path fill="none" stroke="#1b1e22" stroke-width="{width * 1.2:.1f}" '
+                  f'stroke-linejoin="round" d="{"".join(body_edge)}"/>')
     return lines, dark_clip
 
 
@@ -209,6 +222,33 @@ def subpath_d(sub, dx, dy):
     return ''.join(out)
 
 
+def best_shift(ref, m):
+    """How far to move mask `m` (rows, columns) so that its lower half (the
+    bodies, legs and tails: the part that stays put) lies over the reference's:
+    the feet first, then a search round that."""
+    def rows(mask):
+        ys = np.flatnonzero(mask.any(axis=1))
+        return ys.min(), ys.max()
+    r_top, r_bot = rows(ref)
+    _, m_bot = rows(m)
+    half = lambda x: cv2.resize(x.astype(np.uint8), None, fx=0.5, fy=0.5, interpolation=cv2.INTER_NEAREST) > 0
+    r = half(ref)
+    cut = (r_top + (r_bot - r_top) // 2) // 2
+    r[:cut] = False
+    ms = half(m)
+    dy0 = (r_bot - m_bot) // 2
+    best = (-1.0, 0, dy0)
+    for dy in range(dy0 - 10, dy0 + 11):
+        for dx in range(-24, 25):
+            sh = np.roll(np.roll(ms, dy, axis=0), dx, axis=1)
+            sh[:cut] = False
+            union = (r | sh).sum()
+            score = (r & sh).sum() / union if union else 0.0
+            if score > best[0]:
+                best = (score, dx, dy)
+    return best[1] * 2, best[2] * 2
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('sheet')
@@ -216,22 +256,29 @@ def main():
     ap.add_argument('--blur', type=float, default=1.0, help='for the light layers (the shading)')
     ap.add_argument('--dark-blur', type=float, default=0.4, help='for the dark layers (lines, the black cat)')
     ap.add_argument('--dark', type=int, default=90, help='layers darker than this (luma) are the dark ones')
-    ap.add_argument('--erode', type=int, default=6)
+    ap.add_argument('--erode', type=int, default=3)
     ap.add_argument('--smooth', type=float, default=1.0, help='smoothing of every contour, in samples of 2 px (0: as traced)')
     ap.add_argument('--eyes', type=int, default=0, help='if set, light green pieces (the eyes are some) are kept only this far in from the edge; careful: dropping a hole fills it')
-    ap.add_argument('--line', type=float, default=3.5, help='width of the outline along the edge')
+    ap.add_argument('--line', type=float, default=4.0, help='width of the outline along the edge')
     ap.add_argument('--page-height', type=float, default=0)
     a = ap.parse_args()
     *pngs, out_dir, prefix = a.args
     assert len(pngs) == COLS * ROWS, 'eight frame PNGs'
 
-    # silhouettes
-    masks, lumas = [], []
+    # silhouettes; the frames sit at different heights in their cells, so each
+    # is moved to lie over the first by its feet and body (`shifts`)
+    raws, grays = [], []
     for f in pngs:
         im = cv2.imread(f, cv2.IMREAD_UNCHANGED)
-        lumas.append(cv2.cvtColor(im[:, :, :3], cv2.COLOR_BGR2GRAY))
-        m = ndimage.binary_opening(im[:, :, 3] > 127, iterations=1)
-        m = ndimage.binary_erosion(m, iterations=a.erode)
+        grays.append(cv2.cvtColor(im[:, :, :3], cv2.COLOR_BGR2GRAY))
+        raws.append(ndimage.binary_opening(im[:, :, 3] > 127, iterations=1))
+    shifts = [(0, 0)] + [best_shift(raws[0], m) for m in raws[1:]]
+    print('shifts (x, y):', shifts)
+    masks, lumas = [], []
+    for raw, gray, (sx, sy) in zip(raws, grays, shifts):
+        raw = ndimage.shift(raw.astype(np.uint8), (sy, sx), order=0) > 0
+        lumas.append(ndimage.shift(gray, (sy, sx), order=0))
+        m = ndimage.binary_erosion(raw, iterations=a.erode)
         masks.append(ndimage.gaussian_filter(m.astype(np.float32), 3.0) > 0.5)
     ys, xs = np.where(np.any(masks, axis=0))
     x0, x1, y0, y1 = xs.min() - 3, xs.max() + 4, ys.min() - 3, ys.max() + 4
@@ -254,7 +301,7 @@ def main():
                 # the page-sized rectangle: every frame has its own
                 for n in range(COLS * ROWS):
                     ox, oy = (n % COLS) * FW, (n // COLS) * FH
-                    per[n].append(f'M{num(-x0)},{num(-y0)}h{FW}v{FH}h{-FW}Z')
+                    per[n].append(f'M{num(-x0 + shifts[n][0])},{num(-y0 + shifts[n][1])}h{FW}v{FH}h{-FW}Z')
                 continue
             n = int((ymin + ymax) / 2 // FH) * COLS + int((xmin + xmax) / 2 // FW)
             ox, oy = (n % COLS) * FW, (n // COLS) * FH
@@ -264,7 +311,8 @@ def main():
                 small = xmax - xmin < 90 and ymax - ymin < 90
                 if not (small and 0 <= ix < FW and 0 <= iy < FH and depth[n][iy, ix] > a.eyes):
                     continue
-            per[n].append(smooth_d(sub, -ox - x0, -oy - y0, a.smooth) if a.smooth else subpath_d(sub, -ox - x0, -oy - y0))
+            tx, ty = -ox - x0 + shifts[n][0], -oy - y0 + shifts[n][1]
+            per[n].append(smooth_d(sub, tx, ty, a.smooth) if a.smooth else subpath_d(sub, tx, ty))
         layers.append((fill, per))
         print(p.get('id'), fill, sum(len(q) for q in per), 'subpaths')
 
