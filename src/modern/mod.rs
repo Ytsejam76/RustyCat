@@ -85,14 +85,18 @@ struct Anchor {
     top_y: f32,
 }
 
-/// Each piece's anchor, measured from its ink and shared by its group (see
+/// Each piece's anchor, as its SVG gives it and shared by its group (see
 /// `cat::group_of`), so a cycle doesn't jitter: across, the average; down,
-/// the group's floor, the lowest any frame reaches (a galloping cat's flight
-/// lifts it off the ground, it doesn't sink it).
-fn anchors_of(art: &[Art]) -> Vec<Anchor> {
-    let measured: Vec<Anchor> = art.iter().map(measure).collect();
+/// the lowest paws.
+fn anchors_of(frames: &[(&str, &str)]) -> Vec<Anchor> {
+    let own: Vec<Anchor> = frames
+        .iter()
+        .map(|(name, svg)| {
+            anchor_in(svg).unwrap_or_else(|| panic!("cat art {name} has no anchors"))
+        })
+        .collect();
     let mut groups: HashMap<usize, (Anchor, f32)> = HashMap::new();
-    for (i, m) in measured.iter().enumerate() {
+    for (i, m) in own.iter().enumerate() {
         let (sum, n) = groups.entry(cat::group_of(i)).or_default();
         sum.foot_x += m.foot_x;
         sum.foot_y = sum.foot_y.max(m.foot_y);
@@ -100,7 +104,7 @@ fn anchors_of(art: &[Art]) -> Vec<Anchor> {
         sum.top_y += m.top_y;
         *n += 1.0;
     }
-    (0..art.len())
+    (0..frames.len())
         .map(|i| {
             let (sum, n) = groups[&cat::group_of(i)];
             Anchor {
@@ -113,42 +117,38 @@ fn anchors_of(art: &[Art]) -> Vec<Anchor> {
         .collect()
 }
 
-/// A piece's anchor, from its ink rasterised small: the bottom row with ink
-/// and the middle of the ink just above it; the same at the top.
-fn measure(tree: &Art) -> Anchor {
-    let scale = 200.0 / tree.size().width();
-    let Some(p) = rasterise(tree, scale, false) else {
-        return Anchor {
-            foot_x: 0.5,
-            foot_y: 1.0,
-            top_x: 0.5,
-            top_y: 0.0,
-        };
-    };
-    let (w, h) = (p.width() as usize, p.height() as usize);
-    let ink = |x: usize, y: usize| p.data()[(y * w + x) * 4 + 3] > 64;
-    let rows: Vec<usize> = (0..h).filter(|&y| (0..w).any(|x| ink(x, y))).collect();
-    let (Some(&top), Some(&bottom)) = (rows.first(), rows.last()) else {
-        return Anchor {
-            foot_x: 0.5,
-            foot_y: 1.0,
-            top_x: 0.5,
-            top_y: 0.0,
-        };
-    };
-    let band = (h / 25).max(1);
-    let middle = |ys: std::ops::RangeInclusive<usize>| {
-        let xs: Vec<usize> = ys
-            .flat_map(|y| (0..w).filter(move |&x| ink(x, y)))
-            .collect();
-        xs.iter().sum::<usize>() as f32 / xs.len().max(1) as f32
-    };
-    Anchor {
-        foot_x: middle(bottom.saturating_sub(band)..=bottom) / w as f32,
-        foot_y: (bottom + 1) as f32 / h as f32,
-        top_x: middle(top..=(top + band).min(h - 1)) / w as f32,
-        top_y: top as f32 / h as f32,
-    }
+/// The root element's start tag of an SVG.
+fn root_tag(svg: &str) -> Option<&str> {
+    let from = &svg[svg.find("<svg")?..];
+    Some(&from[..from.find('>')?])
+}
+
+/// The numbers of `tag`'s attribute `name`.
+fn numbers<const N: usize>(tag: &str, name: &str) -> Option<[f32; N]> {
+    let at = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+    let value = &tag[at..at + tag[at..].find('"')?];
+    let found: Vec<f32> = value
+        .split_whitespace()
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .ok()?;
+    found.try_into().ok()
+}
+
+/// A drawing's own anchor, from its root element: `data-foot`, the middle of
+/// the paws on the ground, and `data-top`, the middle of the top, both `x y`
+/// in the drawing's `viewBox` units.
+fn anchor_in(svg: &str) -> Option<Anchor> {
+    let tag = root_tag(svg)?;
+    let [left, top, width, height] = numbers(tag, "viewBox")?;
+    let [foot_x, foot_y] = numbers(tag, "data-foot")?;
+    let [top_x, top_y] = numbers(tag, "data-top")?;
+    Some(Anchor {
+        foot_x: (foot_x - left) / width,
+        foot_y: (foot_y - top) / height,
+        top_x: (top_x - left) / width,
+        top_y: (top_y - top) / height,
+    })
 }
 
 /// How long the window must keep a size before all the art is rasterised at
@@ -321,7 +321,7 @@ impl ModernRenderer {
                     .unwrap_or_else(|e| panic!("cat art {name} doesn't parse: {e}"))
             })
             .collect::<Vec<_>>();
-        let anchors = anchors_of(&art);
+        let anchors = anchors_of(&cat::FRAMES);
         let fence = std::sync::Arc::new(fence::Fence::new());
         let art = art.into();
         info!("modern look: {} pieces of art loaded", cat::FRAMES.len());
@@ -1698,13 +1698,97 @@ mod tests {
         eprintln!("rasterise at 1920x1080, both ways: {:?}", t.elapsed());
     }
 
+    /// An anchor measured from a piece's ink rasterised small: the bottom
+    /// row with ink and the middle of the ink just above it; the same at
+    /// the top.
+    fn measure(tree: &Art) -> Anchor {
+        let scale = 200.0 / tree.size().width();
+        let p = rasterise(tree, scale, false).expect("rasterised");
+        let (w, h) = (p.width() as usize, p.height() as usize);
+        let ink = |x: usize, y: usize| p.data()[(y * w + x) * 4 + 3] > 64;
+        let rows: Vec<usize> = (0..h).filter(|&y| (0..w).any(|x| ink(x, y))).collect();
+        let (top, bottom) = (rows[0], rows[rows.len() - 1]);
+        let band = (h / 25).max(1);
+        let middle = |ys: std::ops::RangeInclusive<usize>| {
+            let xs: Vec<usize> = ys
+                .flat_map(|y| (0..w).filter(move |&x| ink(x, y)))
+                .collect();
+            xs.iter().sum::<usize>() as f32 / xs.len().max(1) as f32
+        };
+        Anchor {
+            foot_x: middle(bottom.saturating_sub(band)..=bottom) / w as f32,
+            foot_y: (bottom + 1) as f32 / h as f32,
+            top_x: middle(top..=(top + band).min(h - 1)) / w as f32,
+            top_y: top as f32 / h as f32,
+        }
+    }
+
+    /// Writes every cat and mouse drawing's anchors into it, over any it
+    /// has. Run it after drawing or changing their art:
+    /// `cargo test --release embed_anchors -- --ignored`
+    #[test]
+    #[ignore = "writes into assets/"]
+    fn embed_anchors() {
+        let options = usvg::Options::default();
+        let cats = cat::FRAMES.iter().map(|(name, _)| ("cat", name));
+        let mice = mouse::SIT_ART.iter().chain(mouse::WALK_ART);
+        for (kind, name) in cats.chain(mice.map(|(name, _)| ("mouse", name))) {
+            let path = format!(
+                "{}/assets/modern/{kind}/{name}.svg",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            // Read now: the built-in text may be out of date.
+            let mut svg = std::fs::read_to_string(&path).expect("read");
+            for attribute in [" data-foot=\"", " data-top=\""] {
+                if let Some(at) = svg.find(attribute) {
+                    let value = at + attribute.len();
+                    let end = value + svg[value..].find('"').expect("closed") + 1;
+                    svg.replace_range(at..end, "");
+                }
+            }
+            let a = measure(&Art::parse(&svg, &options).expect("parses"));
+            let tag = root_tag(&svg).expect("an svg");
+            let [left, top, width, height] = numbers(tag, "viewBox").expect("a viewBox");
+            let attributes = format!(
+                " data-foot=\"{:.2} {:.2}\" data-top=\"{:.2} {:.2}\"",
+                left + a.foot_x * width,
+                top + a.foot_y * height,
+                left + a.top_x * width,
+                top + a.top_y * height,
+            );
+            let at = svg.find("<svg").expect("an svg") + "<svg".len();
+            svg.insert_str(at, &attributes);
+            let read = anchor_in(&svg).expect("read back");
+            for (wrote, got) in [
+                (a.foot_x, read.foot_x),
+                (a.foot_y, read.foot_y),
+                (a.top_x, read.top_x),
+                (a.top_y, read.top_y),
+            ] {
+                assert!((wrote - got).abs() < 1e-3, "{name}: {a:?} {read:?}");
+            }
+            std::fs::write(&path, svg).expect("write");
+        }
+    }
+
+    #[test]
+    fn anchors_are_read_in_view_box_units() {
+        let svg = r#"<?xml?><svg data-foot="30 120" data-top="20 20" viewBox="10 20 40 100">"#;
+        let a = anchor_in(svg).expect("anchors");
+        assert_eq!(
+            (a.foot_x, a.foot_y, a.top_x, a.top_y),
+            (0.5, 1.0, 0.25, 0.0)
+        );
+        assert!(anchor_in(r#"<svg viewBox="0 0 1 1">"#).is_none());
+    }
+
     #[test]
     fn every_piece_is_anchored_on_its_own_paws() {
         let r = ModernRenderer::new();
         for (i, a) in r.anchors.iter().enumerate() {
             let name = cat::FRAMES[i].0;
             assert!(
-                (0.0..=1.0).contains(&a.foot_x) && (0.5..=1.0).contains(&a.foot_y),
+                (0.0..=1.0).contains(&a.foot_x) && (0.5..=1.001).contains(&a.foot_y),
                 "{name}: {a:?}"
             );
             assert!(a.top_y < a.foot_y, "{name}: {a:?}");

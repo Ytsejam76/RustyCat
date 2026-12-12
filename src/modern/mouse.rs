@@ -11,7 +11,7 @@ use resvg::tiny_skia::Pixmap;
 use resvg::usvg;
 
 use super::motion::{Motion, Point};
-use super::{Anchor, View, blend, measure, rasterise};
+use super::{Anchor, View, anchor_in, blend, rasterise};
 use crate::scene::{MICE, MouseInfo, Rect};
 
 macro_rules! art {
@@ -26,8 +26,8 @@ macro_rules! walk {
     };
 }
 
-const SIT_ART: &[(&str, &str)] = art!("mouse_sitting");
-const WALK_ART: &[(&str, &str)] = walk!(
+pub(super) const SIT_ART: &[(&str, &str)] = art!("mouse_sitting");
+pub(super) const WALK_ART: &[(&str, &str)] = walk!(
     "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16",
     "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32",
 );
@@ -89,7 +89,13 @@ impl Mice {
             })
             .collect();
         // The walk's frames share one anchor, so the cycle doesn't jitter.
-        let measured: Vec<Anchor> = art.iter().map(measure).collect();
+        let measured: Vec<Anchor> = SIT_ART
+            .iter()
+            .chain(WALK_ART)
+            .map(|(name, svg)| {
+                anchor_in(svg).unwrap_or_else(|| panic!("mouse art {name} has no anchors"))
+            })
+            .collect();
         let walk = &measured[WALK..];
         let shared = Anchor {
             foot_x: walk.iter().map(|a| a.foot_x).sum::<f32>() / walk.len() as f32,
