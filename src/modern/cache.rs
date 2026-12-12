@@ -26,7 +26,8 @@
 //! The pictures last used are held in memory too, so that one on the screen
 //! isn't read and unpacked again at every frame.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::panic::Location;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -40,8 +41,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 /// (the renderer changed): the old ones are then never asked for again.
 const VERSION: u64 = 1;
 /// The cache file's layout: the pictures in a file of another layout are
-/// dropped. (3: turned pictures are no longer made at every angle.)
-const SCHEMA: i32 = 3;
+/// dropped. (4: each picture says what it is.)
+const SCHEMA: i32 = 4;
 /// The most bytes of pictures held in memory.
 const MEMORY_BYTES: usize = 128_000_000;
 /// Runs a window size may go unused before its pictures are dropped (the
@@ -52,27 +53,24 @@ static MAX_BYTES: AtomicU64 = AtomicU64::new(0);
 /// Runs whose counts are kept.
 const RUNS_COUNTED: i64 = 30;
 
-/// What this run has asked of the cache: pictures found in memory, read
-/// from the file, and drawn (and how long the drawing took), and pictures
-/// trimmed to stay in size.
-struct Counts {
-    memory: AtomicU64,
-    disk: AtomicU64,
-    drawn: AtomicU64,
-    drawing_us: AtomicU64,
-    trimmed: AtomicU64,
+/// What this run has asked of the cache for one kind of picture: how many
+/// were found in memory, read from the file, or drawn, and the drawing time.
+#[derive(Clone, Copy, Default)]
+struct Tally {
+    memory: u64,
+    disk: u64,
+    drawn: u64,
+    drawing_us: u64,
 }
 
-static COUNTS: Counts = Counts {
-    memory: AtomicU64::new(0),
-    disk: AtomicU64::new(0),
-    drawn: AtomicU64::new(0),
-    drawing_us: AtomicU64::new(0),
-    trimmed: AtomicU64::new(0),
-};
+/// The run's counts, by kind, and the pictures trimmed to stay in size.
+static TALLIES: Mutex<BTreeMap<&str, Tally>> = Mutex::new(BTreeMap::new());
+static TRIMMED: AtomicU64 = AtomicU64::new(0);
 
-fn count(counter: &AtomicU64, n: u64) {
-    counter.fetch_add(n, Ordering::Relaxed);
+fn count(key: Key, add: impl FnOnce(&mut Tally)) {
+    if let Ok(mut tallies) = TALLIES.lock() {
+        add(tallies.entry(key.1).or_default());
+    }
 }
 
 /// Write this run's counts to the file, for `--cache-info`. At the end of
@@ -85,29 +83,58 @@ pub(crate) fn save_counts() {
     else {
         return;
     };
-    let read = |c: &AtomicU64| c.load(Ordering::Relaxed) as i64;
-    let kept = store
-        .db
-        .execute(
-            "INSERT OR REPLACE INTO usage VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                store.run,
-                read(&COUNTS.memory),
-                read(&COUNTS.disk),
-                read(&COUNTS.drawn),
-                read(&COUNTS.drawing_us) / 1000,
-                read(&COUNTS.trimmed),
-            ],
-        )
-        .and_then(|_| {
-            store.db.execute(
-                "DELETE FROM usage WHERE run <= ?1",
-                params![store.run - RUNS_COUNTED],
-            )
-        });
-    if let Err(e) = kept {
+    let Ok(tallies) = TALLIES.lock() else {
+        return;
+    };
+    let trimmed = TRIMMED.load(Ordering::Relaxed);
+    if let Err(e) = keep_counts(&store.db, store.run, &tallies, trimmed) {
         warn!("picture cache: counts not kept: {e}");
     }
+}
+
+/// Write run `run`'s counts to `db`, and forget those of runs long past.
+fn keep_counts(
+    db: &Connection,
+    run: i64,
+    tallies: &BTreeMap<&str, Tally>,
+    trimmed: u64,
+) -> rusqlite::Result<()> {
+    let mut all = Tally::default();
+    for (kind, t) in tallies {
+        all.memory += t.memory;
+        all.disk += t.disk;
+        all.drawn += t.drawn;
+        all.drawing_us += t.drawing_us;
+        db.execute(
+            "INSERT OR REPLACE INTO usage_kinds VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                run,
+                kind,
+                t.memory as i64,
+                t.disk as i64,
+                t.drawn as i64,
+                (t.drawing_us / 1000) as i64
+            ],
+        )?;
+    }
+    db.execute(
+        "INSERT OR REPLACE INTO usage VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            run,
+            all.memory as i64,
+            all.disk as i64,
+            all.drawn as i64,
+            (all.drawing_us / 1000) as i64,
+            trimmed as i64
+        ],
+    )?;
+    for table in ["usage", "usage_kinds"] {
+        db.execute(
+            &format!("DELETE FROM {table} WHERE run <= ?1"),
+            params![run - RUNS_COUNTED],
+        )?;
+    }
+    Ok(())
 }
 
 /// The window size pictures are being drawn for (a view's scale key; 0 for
@@ -180,13 +207,28 @@ pub(super) fn use_resolution(key: u32) {
 }
 
 /// A key for a picture: a hash of what it was drawn from. Stable across
-/// runs and builds (FNV-1a), unlike the standard library's hashers.
+/// runs and builds (FNV-1a), unlike the standard library's hashers. It also
+/// carries what the picture is, as `group/item`, for `--cache-info`: not
+/// part of the hash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Key(u64);
+pub(crate) struct Key(u64, &'static str);
 
 impl Key {
+    /// A new key, for the sort of picture the calling module draws.
+    #[track_caller]
     pub(super) fn new() -> Self {
-        Self(0xcbf2_9ce4_8422_2325).bytes(&VERSION.to_le_bytes())
+        Self::for_source(Location::caller().file())
+    }
+
+    /// A new key, for the sort of picture the source file `file` draws.
+    pub(super) fn for_source(file: &str) -> Self {
+        Self(0xcbf2_9ce4_8422_2325, kind_of(file)).bytes(&VERSION.to_le_bytes())
+    }
+
+    /// The same key, for a picture of `kind`.
+    pub(super) fn of(mut self, kind: &'static str) -> Self {
+        self.1 = kind;
+        self
     }
 
     pub(super) fn bytes(mut self, bytes: &[u8]) -> Self {
@@ -208,12 +250,37 @@ impl Key {
         self.bytes(&n.to_le_bytes())
     }
 
+    /// With `other`'s key added: the picture is then of its kind.
     pub(super) fn key(self, other: Key) -> Self {
-        self.whole(other.0)
+        self.whole(other.0).of(other.1)
     }
 
     fn name(self) -> String {
         format!("{:016x}", self.0)
+    }
+}
+
+/// What the pictures of a module under `src/modern` are.
+fn kind_of(file: &str) -> &'static str {
+    match Path::new(file).file_stem().and_then(|s| s.to_str()) {
+        Some("mod") => "cats/the cat",
+        Some("creatures") => "cats/Cupid's cats",
+        Some("walking_dog") => "dogs/walking",
+        Some("sleeping_dogs") => "dogs/sleeping",
+        Some("alley") => "alley/backdrop",
+        Some("fence") => "alley/fence",
+        Some("laundry") => "alley/laundry",
+        Some("mouse") => "alley/mice",
+        Some("pawprints") => "alley/pawprints",
+        Some("cheese_room") => "rooms/other",
+        Some("library") => "rooms/library",
+        Some("pool") => "rooms/pool",
+        Some("cupid") => "rooms/Cupid's room",
+        Some("title") => "screens/title",
+        Some("text" | "score") => "screens/text and score",
+        Some("bonus") => "screens/bonus",
+        Some("couple") => "screens/love scene",
+        _ => "other/other",
     }
 }
 
@@ -248,6 +315,7 @@ fn folder() -> Option<PathBuf> {
 const TABLES: &str = "CREATE TABLE IF NOT EXISTS pictures (
          key TEXT PRIMARY KEY,
          resolution INTEGER NOT NULL,
+         kind TEXT NOT NULL,
          width INTEGER NOT NULL,
          height INTEGER NOT NULL,
          format TEXT NOT NULL,
@@ -266,6 +334,15 @@ const TABLES: &str = "CREATE TABLE IF NOT EXISTS pictures (
          drawn INTEGER NOT NULL,
          drawing_ms INTEGER NOT NULL,
          trimmed INTEGER NOT NULL
+     );
+     CREATE TABLE IF NOT EXISTS usage_kinds (
+         run INTEGER NOT NULL,
+         kind TEXT NOT NULL,
+         memory INTEGER NOT NULL,
+         disk INTEGER NOT NULL,
+         drawn INTEGER NOT NULL,
+         drawing_ms INTEGER NOT NULL,
+         PRIMARY KEY (run, kind)
      );
      -- Not a cache: never dropped, not even by a new layout of the rest.
      CREATE TABLE IF NOT EXISTS high_score (
@@ -326,7 +403,9 @@ fn describe(db: &Connection, path: &Path) -> rusqlite::Result<String> {
         megabytes(bytes as u64),
         if high_score > 0 { "kept" } else { "none" },
     );
+    out.push_str(&describe_kinds(db));
     out.push_str(&describe_runs(db));
+    out.push_str(&describe_last_run(db));
     let mut by_size = db.prepare(
         "SELECT p.resolution, count(*), sum(length(p.picture)), r.last_run
          FROM pictures p LEFT JOIN resolutions r USING (resolution)
@@ -362,6 +441,92 @@ fn describe(db: &Connection, path: &Path) -> rusqlite::Result<String> {
         ));
     }
     Ok(out)
+}
+
+/// Rows of `sql`: a kind and `N` numbers. None if the file has no such
+/// table or column (one from an older version).
+fn by_kind<const N: usize>(db: &Connection, sql: &str) -> Vec<(String, [i64; N])> {
+    db.prepare(sql)
+        .and_then(|mut q| {
+            q.query_map([], |r| {
+                let mut numbers = [0i64; N];
+                for (i, value) in numbers.iter_mut().enumerate() {
+                    *value = r.get(i + 1)?;
+                }
+                Ok((r.get(0)?, numbers))
+            })?
+            .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A line of a breakdown: its name and numbers.
+type Line<const N: usize> = (String, [i64; N]);
+
+/// `rows`, their `group/item` kinds gathered by group: the groups with their
+/// sums, the largest (by number `by`) first, and so the items in each.
+fn grouped<const N: usize>(rows: Vec<Line<N>>, by: usize) -> Vec<Line<N>> {
+    let mut groups: BTreeMap<String, ([i64; N], Vec<Line<N>>)> = BTreeMap::new();
+    for (kind, numbers) in rows {
+        let (group, item) = kind.split_once('/').unwrap_or((&kind, &kind));
+        let (sum, items) = groups
+            .entry(group.to_string())
+            .or_insert(([0; N], Vec::new()));
+        for (s, n) in sum.iter_mut().zip(numbers) {
+            *s += n;
+        }
+        items.push((format!("  {item}"), numbers));
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by_key(|(_, (sum, _))| -sum[by]);
+    let mut out = Vec::new();
+    for (name, (sum, mut items)) in groups {
+        out.push((name, sum));
+        items.sort_by_key(|(_, n)| -n[by]);
+        out.append(&mut items);
+    }
+    out
+}
+
+/// The stored pictures by what they are.
+fn describe_kinds(db: &Connection) -> String {
+    let rows = by_kind::<2>(
+        db,
+        "SELECT kind, count(*), sum(length(picture)) FROM pictures GROUP BY kind",
+    );
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("  stored, by what it is:    pictures        size\n");
+    for (name, [count, bytes]) in grouped(rows, 1) {
+        out.push_str(&format!(
+            "    {name:<24}{count:>8}  {:>10}\n",
+            megabytes(bytes as u64)
+        ));
+    }
+    out
+}
+
+/// The last counted run by kind of picture.
+fn describe_last_run(db: &Connection) -> String {
+    let rows = by_kind::<4>(
+        db,
+        "SELECT kind, memory, disk, drawn, drawing_ms FROM usage_kinds
+         WHERE run = (SELECT max(run) FROM usage_kinds)",
+    );
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "  the last run, by what was asked for:\n                              memory      disk     drawn  drawing\n",
+    );
+    for (name, [memory, disk, drawn, ms]) in grouped(rows, 2) {
+        out.push_str(&format!(
+            "    {name:<24}{memory:>8}  {disk:>8}  {drawn:>8}  {:>6.1}s\n",
+            ms as f64 / 1000.0
+        ));
+    }
+    out
 }
 
 /// The last few runs' counts, newest first; nothing if none were kept.
@@ -469,6 +634,7 @@ fn open() -> Option<Mutex<Store>> {
                  DROP TABLE IF EXISTS resolutions;
                  DROP TABLE IF EXISTS runs;
                  DROP TABLE IF EXISTS usage;
+                 DROP TABLE IF EXISTS usage_kinds;
                  PRAGMA user_version = {SCHEMA};"
             ))?;
         }
@@ -504,7 +670,7 @@ fn open() -> Option<Mutex<Store>> {
         if max > 0 {
             let (over, left) = trim(&db, max, run)?;
             bytes = left;
-            count(&COUNTS.trimmed, over as u64);
+            TRIMMED.fetch_add(over as u64, Ordering::Relaxed);
             if over > 0 {
                 info!("picture cache: dropped {over} pictures to stay in its size");
                 // Give the space back to the disk.
@@ -569,11 +735,12 @@ fn put(key: Key, picture: &Pixmap) {
         return;
     };
     if let Err(e) = store.db.execute(
-        "INSERT OR REPLACE INTO pictures (key, resolution, width, height, format, picture)
-         VALUES (?1, ?2, ?3, ?4, 'qoi', ?5)",
+        "INSERT OR REPLACE INTO pictures (key, resolution, kind, width, height, format, picture)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'qoi', ?6)",
         params![
             key.name(),
             RESOLUTION.load(Ordering::Relaxed),
+            key.1,
             picture.width(),
             picture.height(),
             &blob
@@ -588,7 +755,7 @@ fn put(key: Key, picture: &Pixmap) {
         // The room freed is used again; the file shrinks at the next start.
         match trim(&store.db, max, store.run) {
             Ok((gone, left)) => {
-                count(&COUNTS.trimmed, gone as u64);
+                TRIMMED.fetch_add(gone as u64, Ordering::Relaxed);
                 store.bytes = left;
             }
             Err(e) => warn!("picture cache: not trimmed: {e}"),
@@ -622,19 +789,22 @@ static HELD: OnceLock<Mutex<Held>> = OnceLock::new();
 pub(super) fn picture(key: Key, draw: impl FnOnce() -> Option<Pixmap>) -> Option<Pixmap> {
     let held = HELD.get_or_init(Mutex::default);
     if let Some(p) = held.lock().ok()?.pictures.get(&key) {
-        count(&COUNTS.memory, 1);
+        count(key, |t| t.memory += 1);
         return Some(p.clone());
     }
     let p = match get(key) {
         Some(p) => {
-            count(&COUNTS.disk, 1);
+            count(key, |t| t.disk += 1);
             p
         }
         None => {
             let started = Instant::now();
             let p = draw()?;
-            count(&COUNTS.drawn, 1);
-            count(&COUNTS.drawing_us, started.elapsed().as_micros() as u64);
+            let took = started.elapsed().as_micros() as u64;
+            count(key, |t| {
+                t.drawn += 1;
+                t.drawing_us += took;
+            });
             put(key, &p);
             p
         }
@@ -663,9 +833,9 @@ mod tests {
         db.execute_batch(TABLES).expect("tables");
         db.execute_batch(
             "INSERT INTO resolutions VALUES (3000, 9), (4000, 2);
-             INSERT INTO pictures VALUES ('new', 3000, 1, 1, 'qoi', zeroblob(40));
-             INSERT INTO pictures VALUES ('old', 4000, 1, 1, 'qoi', zeroblob(40));
-             INSERT INTO pictures VALUES ('newer', 3000, 1, 1, 'qoi', zeroblob(40));",
+             INSERT INTO pictures VALUES ('new', 3000, 'a/b', 1, 1, 'qoi', zeroblob(40));
+             INSERT INTO pictures VALUES ('old', 4000, 'a/b', 1, 1, 'qoi', zeroblob(40));
+             INSERT INTO pictures VALUES ('newer', 3000, 'a/b', 1, 1, 'qoi', zeroblob(40));",
         )
         .expect("rows");
         assert_eq!(trim(&db, 120, 9).expect("trims"), (0, 120));
@@ -698,7 +868,7 @@ mod tests {
         db.execute_batch(
             "INSERT INTO runs VALUES (7);
              INSERT INTO resolutions VALUES (3000, 5);
-             INSERT INTO pictures VALUES ('a', 3000, 1, 1, 'qoi', zeroblob(2000000));",
+             INSERT INTO pictures VALUES ('a', 3000, 'cats/strays', 1, 1, 'qoi', zeroblob(2000000));",
         )
         .expect("rows");
         let text = describe(&db, Path::new("nowhere")).expect("report");
@@ -711,6 +881,35 @@ mod tests {
             .expect("a run");
         let text = describe(&db, Path::new("nowhere")).expect("report");
         assert!(text.contains("900        80        20     1.5s"), "{text}");
+        assert!(text.contains("strays"), "{text}");
+        let mut tallies = BTreeMap::new();
+        tallies.insert(
+            "alley/fence",
+            Tally {
+                drawn: 3,
+                ..Default::default()
+            },
+        );
+        tallies.insert(
+            "alley/litter",
+            Tally {
+                drawn: 4,
+                memory: 2,
+                ..Default::default()
+            },
+        );
+        keep_counts(&db, 8, &tallies, 0).expect("kept");
+        let text = describe(&db, Path::new("nowhere")).expect("report");
+        let alley = "alley                          2         0         7";
+        assert!(text.contains(alley), "{text}");
+    }
+
+    #[test]
+    fn a_picture_is_of_its_art_s_kind() {
+        let art = Key::for_source("src/modern/pool.rs").text("fish");
+        let canvas = Key::for_source("src/modern/title.rs").key(art);
+        assert_eq!(canvas.1, "rooms/pool");
+        assert_eq!(art.of("cats/strays").name(), art.name());
     }
 
     #[test]
