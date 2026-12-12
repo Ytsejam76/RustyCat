@@ -163,19 +163,18 @@ const WHITE_CAT_ROWS: f32 = 13.0;
 const STRAY_SCALE: f32 = 0.9;
 /// How long the shown rows take to close most of the way to the game's.
 const STRAY_EASE: f32 = 0.05;
-/// The seconds the lid takes to open, before the cat shows, and to close,
-/// once it has gone.
-const STRAY_LID_TIME: f32 = 0.12;
 /// The seconds the cat stays up after the game's starts going back, and
 /// then takes to get all the way down.
 const STRAY_HOLD: f32 = 0.5;
 const STRAY_SINK: f32 = 0.7;
 /// The alley was not drawn for this long: the cat is forgotten.
 const STRAY_STALE: f32 = 0.5;
-/// The lid's tilt with a cat all the way out, and how far below the bin's
-/// far rim its hinge is.
-const STRAY_LID_TILT: f32 = 38.0;
-const STRAY_LID_HINGE: f32 = 1.0;
+/// A lid lifted by a cat levels to this tilt (degrees). It rests on the
+/// paws, and comes down over the head and ears by this much (world units);
+/// the head is this far either side of the cat's middle, the paws further.
+const STRAY_LID_TILT: f32 = 6.0;
+const STRAY_LID_ON_HEAD: f32 = 3.8;
+const STRAY_HEAD_HALF: f32 = 5.2;
 const STRAY_DEPTH: f32 = 5.0;
 /// The rows above the rim that are in the bin's shadow, and how dark it gets
 /// at the rim (a share of the light).
@@ -257,9 +256,43 @@ struct Stray {
     /// How far out it is shown, from 0 to 1: the rows, eased, so that it
     /// glides between the game's steps.
     shown: f32,
-    /// How far open the lid is, from 0 to 1.
-    lid: f32,
+    /// Whether the cat is still under the lid.
+    there: bool,
+    /// How far the lid was last lifted (world units), and how much of that
+    /// is left as it settles after the cat.
+    lift: std::cell::Cell<f32>,
+    settle: f32,
     at: Instant,
+}
+
+/// How far (pixels) `over`, its corner at `at`, must go up to lie on top of
+/// `under`, its corner at `below`. It may come down into `under`'s head (the
+/// columns within `head.0` of its middle) by `head.1`, and nowhere else.
+fn rest_on(
+    over: &Pixmap,
+    at: (i32, i32),
+    under: &Pixmap,
+    below: (i32, i32),
+    head: (i32, i32),
+) -> i32 {
+    let solid =
+        |p: &Pixmap, x: i32, y: u32| p.data()[((y * p.width()) as i32 + x) as usize * 4 + 3] > 128;
+    (0..over.width() as i32)
+        .filter_map(|x| {
+            let across = at.0 + x - below.0;
+            if !(0..under.width() as i32).contains(&across) {
+                return None;
+            }
+            let bottom = (0..over.height()).rev().find(|&y| solid(over, x, y))?;
+            let top = (0..under.height()).find(|&y| solid(under, across, y))?;
+            let sink = if (across - under.width() as i32 / 2).abs() <= head.0 {
+                head.1
+            } else {
+                0
+            };
+            Some(at.1 + bottom as i32 + 1 - (below.1 + top as i32 + sink))
+        })
+        .fold(0, i32::max)
 }
 
 pub(super) struct Alley {
@@ -469,12 +502,6 @@ impl Alley {
                 .as_ref()
                 .is_none_or(|s| s.x != x || s.gone || (s.back.is_some() && rows > s.rows));
             if new {
-                // The lid of the same bin goes on from where it is.
-                let lid = self
-                    .stray
-                    .as_ref()
-                    .filter(|s| s.x == x)
-                    .map_or(0.0, |s| s.lid);
                 self.stray = Some(Stray {
                     cat: self.next_stray(),
                     fence,
@@ -484,7 +511,9 @@ impl Alley {
                     back: None,
                     gone: false,
                     shown: 0.0,
-                    lid,
+                    there: true,
+                    lift: Default::default(),
+                    settle: 1.0,
                     at: now,
                 });
             }
@@ -512,18 +541,27 @@ impl Alley {
         // How long it has been going down, after holding on at the top.
         let sinking = s.back.map(|t| since(t) - STRAY_HOLD).filter(|&t| t > 0.0);
         let goal = (s.top - sinking.unwrap_or(0.0) / STRAY_SINK).max(0.0);
-        if sinking.is_some() && goal == 0.0 && s.shown < 0.02 {
+        let ease = 1.0 - (-dt / STRAY_EASE).exp();
+        s.shown += (goal - s.shown) * ease;
+        // Gone once down: the lid comes to rest after it.
+        let gone = sinking.is_some() && goal == 0.0 && s.shown < 0.02;
+        if gone {
             s.shown = 0.0;
-            s.lid -= dt / STRAY_LID_TIME;
-            if s.lid <= 0.0 {
+        }
+        s.there = !gone;
+        if gone {
+            s.settle *= 1.0 - ease;
+            if s.settle < 0.05 {
                 self.stray = None;
             }
-            return;
+        } else {
+            s.settle = 1.0;
         }
-        s.lid = (s.lid + dt / STRAY_LID_TIME).min(1.0);
-        if s.lid >= 1.0 {
-            s.shown += (goal - s.shown) * (1.0 - (-dt / STRAY_EASE).exp());
-        }
+    }
+
+    /// Which of `frames` shows a cat `out` of its bin.
+    fn frame_at(out: f32, frames: usize) -> usize {
+        ((out * (frames - 1) as f32).round() as usize).min(frames - 1)
     }
 
     /// Which cat comes out next: not the one before it, if it can be helped.
@@ -586,51 +624,52 @@ impl Alley {
                 .filter(|s| (x0..x0 + BIN_TILE_WIDTH).contains(&s.x));
             // Some lean the one way, some the other.
             let flip = (n + fence as usize) % 3 == 1;
-            // The lid swings open and shut with no cat in the way.
-            let lid_at = stray.map_or(0.0, |s| s.lid);
-            let opened = lid_at * lid_at * (3.0 - 2.0 * lid_at);
-            let tilt = resting.tilt + (STRAY_LID_TILT - resting.tilt) * opened;
-            let degrees = if flip { -tilt } else { tilt };
-            let lid = super::rasterise_turned(&self.lid, scale, flip, degrees);
-            // Hinged on the rim at its low corner, the lid swings up behind
-            // the cat, away from that side.
             let rest = y0 as f32 + resting.lid;
-            let hinge_side = if flip { -1.0 } else { 1.0 };
-            let half_lid = (BIN_RIGHT - BIN_LEFT) / 2.0;
-            let radians = tilt.to_radians();
-            let open_x = middle + hinge_side * half_lid * (1.0 - radians.cos());
-            let open_y = y0 as f32 + resting.body + STRAY_LID_HINGE - half_lid * radians.sin();
-            let lid_x = middle + (open_x - middle) * opened;
-            let lid_y = rest + (open_y - rest) * opened;
-            if let Some(p) = &lid {
-                let half = p.width() as f32 / 2.0;
-                super::blend(
-                    out,
-                    view.width,
-                    p,
-                    (view.x(lid_x) - half).round() as i32,
-                    (view.y(lid_y) - half).round() as i32,
-                );
+            // The cat's rim is at the bin mouth's near edge.
+            let rim = y0 as f32 + resting.body + STRAY_DEPTH;
+            let mut cat = None;
+            if let Some(stray) = stray.filter(|s| s.there) {
+                let scaled = view.scale * STRAY_SCALE;
+                // The sixteen frames are the cat coming up over the rim, its
+                // paws hanging over it; going back down plays them backwards.
+                let frames = &self.strays[stray.cat];
+                let frame = Self::frame_at(stray.shown, frames.len());
+                let hanging = (STRAY_PAWS * scaled).round() as i32;
+                if let Some(p) = super::rasterise(&frames[frame], scaled, false) {
+                    let left = (view.x(middle) - p.width() as f32 / 2.0).round() as i32;
+                    // The art's ledge lies on the rim, its paws over the lip
+                    // (the drawing has its own shading).
+                    let above = p.height() as i32 - hanging;
+                    let top = view.y(rim).round() as i32 - above;
+                    super::blend(out, view.width, &p, left, top);
+                    let head = (
+                        (STRAY_HEAD_HALF * view.scale).round() as i32,
+                        (STRAY_LID_ON_HEAD * view.scale).round() as i32,
+                    );
+                    cat = Some((p, (left, top), head));
+                }
             }
-            // No paw shows until the lid is out of the way.
-            let Some(stray) = stray.filter(|s| s.lid >= 1.0) else {
-                continue;
-            };
-            let up = stray.shown;
-            let scaled = view.scale * STRAY_SCALE;
-            // The sixteen frames are the cat coming up over the rim, its
-            // paws hanging over it; going back down plays them backwards.
-            let frames = &self.strays[stray.cat];
-            let frame = ((up * (frames.len() - 1) as f32).round() as usize).min(frames.len() - 1);
-            let hanging = (STRAY_PAWS * scaled).round() as i32;
-            // The art's rim is at the bin mouth's near edge.
-            let rim = view.y(y0 as f32 + resting.body + STRAY_DEPTH).round() as i32;
-            if let Some(p) = super::rasterise(&frames[frame], scaled, false) {
-                let left = (view.x(middle) - p.width() as f32 / 2.0).round() as i32;
-                // The art's ledge lies on the rim, its paws over the lip
-                // (the drawing has its own shading).
-                let above = p.height() as i32 - hanging;
-                super::blend(out, view.width, &p, left, rim - above);
+            // Closed, or lying on the cat: on its paws first, then its head.
+            let settle = stray.map_or(0.0, |s| s.settle);
+            let tilt = resting.tilt + (STRAY_LID_TILT - resting.tilt) * settle;
+            let degrees = if flip { -tilt } else { tilt };
+            if let Some(p) = super::rasterise_turned(&self.lid, scale, flip, degrees) {
+                let half = p.width() as f32 / 2.0;
+                let at = (
+                    (view.x(middle) - half).round() as i32,
+                    (view.y(rest) - half).round() as i32,
+                );
+                let lift = match (&cat, stray) {
+                    (Some((c, corner, head)), Some(s)) => {
+                        let lift = rest_on(&p, at, c, *corner, *head);
+                        s.lift.set(lift as f32 / view.scale);
+                        lift
+                    }
+                    // Nothing under it any more: down it comes.
+                    (None, Some(s)) => (s.lift.get() * s.settle * view.scale).round() as i32,
+                    _ => 0,
+                };
+                super::blend(out, view.width, &p, at.0, at.1 - lift);
             }
         }
     }
@@ -1258,7 +1297,7 @@ mod tests {
     }
 
     #[test]
-    fn strays_wait_for_the_lid_and_linger() {
+    fn strays_linger_and_the_lid_settles_after_them() {
         let mut a = Alley::new(Arc::new(Fence::new()));
         let start = Instant::now();
         let mut ms = 0;
@@ -1268,19 +1307,30 @@ mod tests {
                 a.follow_stray(0, pop, start + std::time::Duration::from_millis(ms));
             }
         };
-        step(&mut a, Some((42, 13)), 6);
-        let s = a.stray.as_ref().unwrap();
-        assert!(s.lid < 1.0 && s.shown == 0.0);
         step(&mut a, Some((42, 13)), 40);
-        assert!(a.stray.as_ref().unwrap().shown > 0.9);
         // Still up for a while after the game's cat has gone.
         step(&mut a, None, 40);
         assert!(a.stray.as_ref().unwrap().shown > 0.9);
-        // Down, the lid still open, and then both gone.
-        step(&mut a, None, 90);
-        assert!(a.stray.as_ref().is_some_and(|s| s.shown < 0.1));
-        step(&mut a, None, 60);
+        // Down, and the lid after it.
+        step(&mut a, None, 200);
         assert!(a.stray.is_none());
+    }
+
+    #[test]
+    fn a_lid_rests_on_what_is_under_it() {
+        let block = |w, h| {
+            let mut p = Pixmap::new(w, h).unwrap();
+            p.fill(resvg::tiny_skia::Color::WHITE);
+            p
+        };
+        let (lid, paw) = (block(10, 4), block(2, 6));
+        // The lid's bottom is at row 14; the paw's top at row 11.
+        assert_eq!(rest_on(&lid, (0, 10), &paw, (4, 11), (0, 0)), 3);
+        // As a head, it takes the lid down over it.
+        assert_eq!(rest_on(&lid, (0, 10), &paw, (4, 11), (1, 2)), 1);
+        // Clear of it, or beside it: the lid stays.
+        assert_eq!(rest_on(&lid, (0, 10), &paw, (4, 20), (0, 0)), 0);
+        assert_eq!(rest_on(&lid, (0, 10), &paw, (40, 0), (0, 0)), 0);
     }
 
     #[test]
