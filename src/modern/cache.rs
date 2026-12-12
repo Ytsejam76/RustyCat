@@ -22,10 +22,15 @@
 //! `cache_max_mb` caps what the pictures take: past it, those of the sizes
 //! unused the longest go first, then the oldest.
 //! Without a cache folder, or with `RUSTYCAT_CACHE=off`, nothing is kept.
+//!
+//! The pictures last used are held in memory too, so that one on the screen
+//! isn't read and unpacked again at every frame.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use log::{info, warn};
 use resvg::tiny_skia::{IntSize, Pixmap};
@@ -34,13 +39,77 @@ use rusqlite::{Connection, OptionalExtension, params};
 /// Bumped when the pictures would come out differently from the same art
 /// (the renderer changed): the old ones are then never asked for again.
 const VERSION: u64 = 1;
-/// The cache file's layout: a file of another layout is started afresh.
-const SCHEMA: i32 = 2;
+/// The cache file's layout: the pictures in a file of another layout are
+/// dropped. (3: turned pictures are no longer made at every angle.)
+const SCHEMA: i32 = 3;
+/// The most bytes of pictures held in memory.
+const MEMORY_BYTES: usize = 128_000_000;
 /// Runs a window size may go unused before its pictures are dropped (the
 /// config's `cache_keep_runs`).
 static KEEP_RUNS: AtomicU32 = AtomicU32::new(30);
 /// The most bytes of pictures kept (the config's `cache_max_mb`; 0: any).
 static MAX_BYTES: AtomicU64 = AtomicU64::new(0);
+/// Runs whose counts are kept.
+const RUNS_COUNTED: i64 = 30;
+
+/// What this run has asked of the cache: pictures found in memory, read
+/// from the file, and drawn (and how long the drawing took), and pictures
+/// trimmed to stay in size.
+struct Counts {
+    memory: AtomicU64,
+    disk: AtomicU64,
+    drawn: AtomicU64,
+    drawing_us: AtomicU64,
+    trimmed: AtomicU64,
+}
+
+static COUNTS: Counts = Counts {
+    memory: AtomicU64::new(0),
+    disk: AtomicU64::new(0),
+    drawn: AtomicU64::new(0),
+    drawing_us: AtomicU64::new(0),
+    trimmed: AtomicU64::new(0),
+};
+
+fn count(counter: &AtomicU64, n: u64) {
+    counter.fetch_add(n, Ordering::Relaxed);
+}
+
+/// Write this run's counts to the file, for `--cache-info`. At the end of
+/// the game; nothing to do if the file was never opened.
+pub(crate) fn save_counts() {
+    let Some(store) = STORE
+        .get()
+        .and_then(Option::as_ref)
+        .and_then(|s| s.lock().ok())
+    else {
+        return;
+    };
+    let read = |c: &AtomicU64| c.load(Ordering::Relaxed) as i64;
+    let kept = store
+        .db
+        .execute(
+            "INSERT OR REPLACE INTO usage VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                store.run,
+                read(&COUNTS.memory),
+                read(&COUNTS.disk),
+                read(&COUNTS.drawn),
+                read(&COUNTS.drawing_us) / 1000,
+                read(&COUNTS.trimmed),
+            ],
+        )
+        .and_then(|_| {
+            store.db.execute(
+                "DELETE FROM usage WHERE run <= ?1",
+                params![store.run - RUNS_COUNTED],
+            )
+        });
+    if let Err(e) = kept {
+        warn!("picture cache: counts not kept: {e}");
+    }
+}
+
 /// The window size pictures are being drawn for (a view's scale key; 0 for
 /// pictures that don't depend on it).
 static RESOLUTION: AtomicU32 = AtomicU32::new(0);
@@ -190,6 +259,14 @@ const TABLES: &str = "CREATE TABLE IF NOT EXISTS pictures (
          last_run INTEGER NOT NULL
      );
      CREATE TABLE IF NOT EXISTS runs (counted INTEGER NOT NULL);
+     CREATE TABLE IF NOT EXISTS usage (
+         run INTEGER PRIMARY KEY,
+         memory INTEGER NOT NULL,
+         disk INTEGER NOT NULL,
+         drawn INTEGER NOT NULL,
+         drawing_ms INTEGER NOT NULL,
+         trimmed INTEGER NOT NULL
+     );
      -- Not a cache: never dropped, not even by a new layout of the rest.
      CREATE TABLE IF NOT EXISTS high_score (
          id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -249,6 +326,7 @@ fn describe(db: &Connection, path: &Path) -> rusqlite::Result<String> {
         megabytes(bytes as u64),
         if high_score > 0 { "kept" } else { "none" },
     );
+    out.push_str(&describe_runs(db));
     let mut by_size = db.prepare(
         "SELECT p.resolution, count(*), sum(length(p.picture)), r.last_run
          FROM pictures p LEFT JOIN resolutions r USING (resolution)
@@ -284,6 +362,39 @@ fn describe(db: &Connection, path: &Path) -> rusqlite::Result<String> {
         ));
     }
     Ok(out)
+}
+
+/// The last few runs' counts, newest first; nothing if none were kept.
+fn describe_runs(db: &Connection) -> String {
+    let runs = db
+        .prepare(
+            "SELECT run, memory, disk, drawn, drawing_ms, trimmed
+             FROM usage ORDER BY run DESC LIMIT 5",
+        )
+        .and_then(|mut q| {
+            q.query_map([], |r| {
+                let mut row = [0i64; 6];
+                for (i, value) in row.iter_mut().enumerate() {
+                    *value = r.get(i)?;
+                }
+                Ok(row)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .unwrap_or_default();
+    if runs.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "  last runs (pictures asked for, and where they came from):\n       run    memory      disk     drawn  drawing  trimmed\n",
+    );
+    for [run, memory, disk, drawn, ms, trimmed] in runs {
+        out.push_str(&format!(
+            "    {run:>6}  {memory:>8}  {disk:>8}  {drawn:>8}  {:>6.1}s  {trimmed:>7}\n",
+            ms as f64 / 1000.0
+        ));
+    }
+    out
 }
 
 /// Deletes every stored picture (`--clear-cache`), keeping the high score.
@@ -357,10 +468,15 @@ fn open() -> Option<Mutex<Store>> {
                 "DROP TABLE IF EXISTS pictures;
                  DROP TABLE IF EXISTS resolutions;
                  DROP TABLE IF EXISTS runs;
+                 DROP TABLE IF EXISTS usage;
                  PRAGMA user_version = {SCHEMA};"
             ))?;
         }
         db.execute_batch(TABLES)?;
+        if schema != SCHEMA && schema != 0 {
+            // Give the dropped pictures' room back to the disk.
+            db.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        }
         // This run.
         let run: i64 = db
             .query_row("SELECT counted FROM runs", [], |r| r.get(0))
@@ -388,6 +504,7 @@ fn open() -> Option<Mutex<Store>> {
         if max > 0 {
             let (over, left) = trim(&db, max, run)?;
             bytes = left;
+            count(&COUNTS.trimmed, over as u64);
             if over > 0 {
                 info!("picture cache: dropped {over} pictures to stay in its size");
                 // Give the space back to the disk.
@@ -470,19 +587,59 @@ fn put(key: Key, picture: &Pixmap) {
     if max > 0 && store.bytes > max {
         // The room freed is used again; the file shrinks at the next start.
         match trim(&store.db, max, store.run) {
-            Ok((_, left)) => store.bytes = left,
+            Ok((gone, left)) => {
+                count(&COUNTS.trimmed, gone as u64);
+                store.bytes = left;
+            }
             Err(e) => warn!("picture cache: not trimmed: {e}"),
         }
     }
 }
 
-/// The picture for `key`: kept from before, or drawn by `draw` (and kept).
-pub(super) fn picture(key: Key, draw: impl FnOnce() -> Option<Pixmap>) -> Option<Pixmap> {
-    if let Some(p) = get(key) {
-        return Some(p);
+/// The pictures held in memory, and their bytes.
+#[derive(Default)]
+struct Held {
+    pictures: HashMap<Key, Pixmap>,
+    bytes: usize,
+}
+
+impl Held {
+    fn hold(&mut self, key: Key, picture: &Pixmap) {
+        let bytes = picture.data().len();
+        // Full: start again, with what is being drawn now coming back first.
+        if self.bytes + bytes > MEMORY_BYTES {
+            *self = Self::default();
+        }
+        self.bytes += bytes;
+        self.pictures.insert(key, picture.clone());
     }
-    let p = draw()?;
-    put(key, &p);
+}
+
+static HELD: OnceLock<Mutex<Held>> = OnceLock::new();
+
+/// The picture for `key`: held in memory or kept from before, or drawn by
+/// `draw` (and kept).
+pub(super) fn picture(key: Key, draw: impl FnOnce() -> Option<Pixmap>) -> Option<Pixmap> {
+    let held = HELD.get_or_init(Mutex::default);
+    if let Some(p) = held.lock().ok()?.pictures.get(&key) {
+        count(&COUNTS.memory, 1);
+        return Some(p.clone());
+    }
+    let p = match get(key) {
+        Some(p) => {
+            count(&COUNTS.disk, 1);
+            p
+        }
+        None => {
+            let started = Instant::now();
+            let p = draw()?;
+            count(&COUNTS.drawn, 1);
+            count(&COUNTS.drawing_us, started.elapsed().as_micros() as u64);
+            put(key, &p);
+            p
+        }
+    };
+    held.lock().ok()?.hold(key, &p);
     Some(p)
 }
 
@@ -521,6 +678,20 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_in_memory_is_not_drawn_again() {
+        let key = Key::new().text("held in memory");
+        let mut drawn = 0;
+        for _ in 0..3 {
+            let p = picture(key, || {
+                drawn += 1;
+                Pixmap::new(2, 2)
+            });
+            assert!(p.is_some());
+        }
+        assert_eq!(drawn, 1);
+    }
+
+    #[test]
     fn says_what_is_in_it() {
         let db = Connection::open_in_memory().expect("database");
         db.execute_batch(TABLES).expect("tables");
@@ -535,6 +706,11 @@ mod tests {
         assert!(text.contains("960x600"), "{text}");
         assert!(text.contains("last used 2 runs before"), "{text}");
         assert!(text.contains("high score:  none"), "{text}");
+        assert!(!text.contains("last runs"), "{text}");
+        db.execute_batch("INSERT INTO usage VALUES (7, 900, 80, 20, 1500, 0);")
+            .expect("a run");
+        let text = describe(&db, Path::new("nowhere")).expect("report");
+        assert!(text.contains("900        80        20     1.5s"), "{text}");
     }
 
     #[test]

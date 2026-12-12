@@ -1248,6 +1248,7 @@ fn seed_from_clock() -> u32 {
 /// `art` drawn at `scale` (mirrored if `flip`), turned `degrees` about its
 /// middle on a square big enough for any turn, kept in the picture cache.
 fn rasterise_turned(art: &Art, scale: f32, flip: bool, degrees: f32) -> Option<Pixmap> {
+    let degrees = turn_step(degrees);
     let key = art
         .key()
         .text("turned")
@@ -1255,6 +1256,14 @@ fn rasterise_turned(art: &Art, scale: f32, flip: bool, degrees: f32) -> Option<P
         .whole(u64::from(flip))
         .number(degrees);
     cache::picture(key, || draw_turned(art, scale, flip, degrees))
+}
+
+/// The angle a turned drawing is made at: the nearest of a few, so that a
+/// smoothly tilting one doesn't make a new picture at every frame.
+fn turn_step(degrees: f32) -> f32 {
+    const STEP: f32 = 3.0;
+    // (+ 0.0: no "minus zero", which would be a picture of its own.)
+    (degrees / STEP).round() * STEP + 0.0
 }
 
 fn draw_turned(tree: &usvg::Tree, scale: f32, flip: bool, degrees: f32) -> Option<Pixmap> {
@@ -1646,6 +1655,13 @@ fn blend_faded(dst: &mut [u8], dst_w: u32, src: &Pixmap, x: i32, y: i32, opacity
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn turns_in_steps() {
+        assert_eq!(super::turn_step(17.3), 18.0);
+        assert_eq!(super::turn_step(-1.4).to_bits(), 0.0f32.to_bits());
+        assert_eq!(super::turn_step(180.0), 180.0);
+    }
+
     use super::*;
 
     #[test]
@@ -1824,6 +1840,11 @@ mod size_probe {
 /// Call before the game starts.
 pub fn clear_cache() -> Result<usize, String> {
     cache::clear().map_err(|e| e.to_string())
+}
+
+/// Keep this run's cache counts for `--cache-info`. Call as the game ends.
+pub fn save_cache_counts() {
+    cache::save_counts();
 }
 
 /// What the picture cache holds (`--cache-info`).
