@@ -242,6 +242,7 @@ fn main() {
                     pool: frame.pool.clone(),
                     couple: frame.couple,
                     room: frame.room.clone(),
+                    library: frame.library,
                     broom: frame.broom,
                     footprints: frame.footprints.clone(),
                     dive: frame.dive,

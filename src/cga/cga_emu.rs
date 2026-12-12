@@ -169,6 +169,18 @@ pub struct Framebuffer {
     /// The room on the screen and the screen as the game drew it, before
     /// anything moved in it.
     room: Mutex<Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>>,
+    /// The library's moving things (see `LibraryThings`).
+    library: Mutex<LibraryThings>,
+}
+
+/// The library's spider and flower pots, as the modern look draws them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LibraryThings {
+    /// The top left corner of the spider's picture, once it is drawn.
+    pub spider: Option<(u32, u32)>,
+    /// The flower pots still there, and the corner of each one's patch.
+    pub pots: [bool; 3],
+    pub pot_at: [(u32, u32); 3],
 }
 
 /// An object thrown from a window, as the modern look draws it.
@@ -246,6 +258,8 @@ pub struct ModernFrame {
     /// The room on the screen and the screen as the game drew it (see
     /// `Framebuffer::room_drawn`).
     pub room: Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>,
+    /// The library's spider and pots, while its room is the one drawn.
+    pub library: LibraryThings,
     /// The room's broom: the byte its sprite starts at, and its step.
     pub broom: Option<(usize, usize)>,
     /// The room floor's strips with footprints on them.
@@ -285,6 +299,7 @@ impl Framebuffer {
             pool: Mutex::new(None),
             couple: Mutex::new(None),
             room: Mutex::new(None),
+            library: Mutex::default(),
         }
     }
 
@@ -370,7 +385,25 @@ impl Framebuffer {
     pub fn room_drawn(&self, room: u8) {
         let image = self.snapshot();
         *self.room.lock().expect("room mutex poisoned") = Some((room, image));
+        *self.library.lock().expect("library mutex poisoned") = LibraryThings::default();
         self.scene().broom = None;
+    }
+
+    /// The library's flower pots still there (`pots`), and the screen byte
+    /// each one's patch starts at.
+    pub fn library_pots(&self, pots: [bool; 3], offsets: [usize; 3]) {
+        let mut library = self.library.lock().expect("library mutex poisoned");
+        library.pots = pots;
+        library.pot_at = offsets.map(|offset| {
+            let in_plane = offset % PLANE_OFFSET;
+            let y = in_plane / BYTES_PER_LINE * 2 + usize::from(offset >= PLANE_OFFSET);
+            ((in_plane % BYTES_PER_LINE * 4) as u32, y as u32)
+        });
+    }
+
+    /// The game drew the library's spider with its corner at `at`.
+    pub fn spider_drawn(&self, at: (u32, u32)) {
+        self.library.lock().expect("library mutex poisoned").spider = Some(at);
     }
 
     /// The game is off to another screen than the room it drew.
@@ -678,6 +711,7 @@ impl Framebuffer {
             pool: self.pool.lock().expect("pool mutex poisoned").clone(),
             couple: *self.couple.lock().expect("couple mutex poisoned"),
             room: self.room.lock().expect("room mutex poisoned").clone(),
+            library: *self.library.lock().expect("library mutex poisoned"),
             broom,
             footprints,
             dive,

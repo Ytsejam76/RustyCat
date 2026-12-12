@@ -28,6 +28,7 @@ mod creatures;
 mod cupid;
 mod fence;
 mod laundry;
+mod library;
 mod motion;
 mod mouse;
 mod pawprints;
@@ -35,8 +36,8 @@ mod pool;
 mod score;
 mod sleeping_dogs;
 mod text;
-mod title;
 pub(crate) mod thrown;
+mod title;
 mod walking_dog;
 
 use motion::{Motion, Point};
@@ -214,6 +215,8 @@ pub struct ModernRenderer {
     alley: alley::Alley,
     cheese_room: cheese_room::CheeseRoom,
     dogs_room: cheese_room::CheeseRoom,
+    library_room: cheese_room::CheeseRoom,
+    library: library::Library,
     pawprints: pawprints::Pawprints,
     sleeping_dogs: sleeping_dogs::SleepingDogs,
     walking_dogs: walking_dog::WalkingDogs,
@@ -332,6 +335,8 @@ impl ModernRenderer {
             dip: (0.0, Instant::now()),
             cheese_room: cheese_room::CheeseRoom::new(&cheese_room::CHEESE),
             dogs_room: cheese_room::CheeseRoom::new(&cheese_room::DOGS),
+            library_room: cheese_room::CheeseRoom::new(&cheese_room::LIBRARY),
+            library: library::Library::new(),
             pawprints: pawprints::Pawprints::new(),
             sleeping_dogs: sleeping_dogs::SleepingDogs::new(),
             walking_dogs: walking_dog::WalkingDogs::new(),
@@ -524,9 +529,14 @@ impl ModernRenderer {
         } else if let Some((room, image)) = &frame.room {
             // A room the game noted it drew: its art, where there is some.
             if *room == u8::from(crate::room::RoomId::SwissCheeseRoom)
-                && self
-                    .cheese_room
-                    .draw(out, view, frame, (&image[..], &self.small), true)
+                && self.cheese_room.draw(
+                    out,
+                    view,
+                    frame,
+                    (&image[..], &self.small),
+                    true,
+                    std::iter::empty(),
+                )
             {
                 self.cheese_room
                     .draw_mice(out, view, &frame.hole_mice, Instant::now());
@@ -535,10 +545,26 @@ impl ModernRenderer {
                     Some(dive) => self.draw_dive(out, view, dive, Instant::now()),
                     None => self.dive_seen = None,
                 }
+            } else if *room == u8::from(crate::room::RoomId::SpiderLibraryRoom)
+                && self.library_room.draw(
+                    out,
+                    view,
+                    frame,
+                    (&image[..], &self.small),
+                    true,
+                    library::hidden(&frame.library),
+                )
+            {
+                self.library.draw(out, view, &frame.library, Instant::now());
             } else if !(*room == u8::from(crate::room::RoomId::SleepingDogsRoom)
-                && self
-                    .dogs_room
-                    .draw(out, view, frame, (&image[..], &self.small), false)
+                && self.dogs_room.draw(
+                    out,
+                    view,
+                    frame,
+                    (&image[..], &self.small),
+                    false,
+                    std::iter::empty(),
+                )
                 && {
                     dogs_room_drawn = true;
                     true

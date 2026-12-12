@@ -293,7 +293,15 @@ impl Library {
             self.back_buffer.with_desc(SPIDER_DESC),
             sprite,
         );
+        gc.framebuffer_ref()
+            .spider_drawn((self.x, u32::from(self.y)));
         gc.set_needs_redraw();
+    }
+
+    /// Tell the modern look which pots are there.
+    pub fn publish_pots(&self, gc: &CGAEmulator) {
+        let offsets = std::array::from_fn(|i| usize::from(ITEM_OFFSET.get(i)));
+        gc.framebuffer_ref().library_pots(self.present, offsets);
     }
 
     /// CS:3E38 — put back what was under the spider.
@@ -342,6 +350,7 @@ impl Library {
             ITEM_DESC.height() as u32,
             ITEM_DESC.width(),
         );
+        self.publish_pots(gc);
         gc.set_needs_redraw();
         self.items_left -= 1;
         self.items_left == 0
