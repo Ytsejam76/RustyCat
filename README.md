@@ -118,6 +118,8 @@ eel_buzz = "smooth"             # or "original", harsher like the DOS game
 
 [graphics]
 look = "modern"                 # or "classic", the original CGA screen
+cache_keep_runs = 30            # drop a window size's pictures after this long unused
+cache_max_mb = 0                # most the stored pictures may take; 0: no limit
 ```
 
 The game starts in the look set by `look` (the modern one if it's not set);

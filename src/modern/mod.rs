@@ -1290,6 +1290,12 @@ pub fn keep_pictures_for_runs(runs: u32) {
     cache::keep_runs(runs);
 }
 
+/// Keep no more than `mb` megabytes of stored pictures (the config's
+/// `cache_max_mb`; 0: no limit).
+pub fn limit_picture_cache(mb: u32) {
+    cache::max_size(mb);
+}
+
 /// A drawing of the modern look's art, with what tells it apart in the
 /// picture cache (its SVG text). It reads as the parsed drawing.
 pub(super) struct Art {

@@ -96,6 +96,7 @@ impl App {
         start_game: Arc<AtomicBool>,
     ) -> Self {
         rusty_cat::modern::keep_pictures_for_runs(config.graphics.cache_keep_runs);
+        rusty_cat::modern::limit_picture_cache(config.graphics.cache_max_mb);
         Self {
             window: None,
             window_id: None,
