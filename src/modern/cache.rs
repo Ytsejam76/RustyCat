@@ -21,7 +21,7 @@
 //! runs (the config's `[graphics]`, 30 by default) has its pictures dropped.
 //! Without a cache folder, or with `RUSTYCAT_CACHE=off`, nothing is kept.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -153,6 +153,86 @@ fn open_file() -> Option<Connection> {
         return None;
     }
     Connection::open(path).ok()
+}
+
+/// What the cache holds, to be read by a person (`--cache-info`). Looking
+/// counts no run and changes nothing.
+pub fn report() -> rusqlite::Result<String> {
+    let path = folder().map(|d| d.join("pictures.sqlite3"));
+    match (path, open_file()) {
+        (Some(path), Some(db)) => describe(&db, &path),
+        (Some(path), None) => Ok(format!("picture cache: none yet ({})\n", path.display())),
+        _ => Ok("picture cache: no cache folder on this system\n".into()),
+    }
+}
+
+fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1e6)
+}
+
+fn describe(db: &Connection, path: &Path) -> rusqlite::Result<String> {
+    // The file and the writes not yet folded into it.
+    let on_disk: u64 = ["", "-wal"]
+        .iter()
+        .filter_map(|end| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(end);
+            std::fs::metadata(name).ok()
+        })
+        .map(|m| m.len())
+        .sum();
+    let (count, bytes): (i64, i64) = db.query_row(
+        "SELECT count(*), coalesce(sum(length(picture)), 0) FROM pictures",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let run: i64 = db
+        .query_row("SELECT counted FROM runs", [], |r| r.get(0))
+        .optional()?
+        .unwrap_or(0);
+    let high_score: i64 = db.query_row("SELECT count(*) FROM high_score", [], |r| r.get(0))?;
+    let mut out = format!(
+        "picture cache: {}\n  on disk:     {}\n  pictures:    {count}, {}\n  runs:        {run}\n  high score:  {}\n",
+        path.display(),
+        megabytes(on_disk),
+        megabytes(bytes as u64),
+        if high_score > 0 { "kept" } else { "none" },
+    );
+    let mut by_size = db.prepare(
+        "SELECT p.resolution, count(*), sum(length(p.picture)), r.last_run
+         FROM pictures p LEFT JOIN resolutions r USING (resolution)
+         GROUP BY p.resolution ORDER BY p.resolution",
+    )?;
+    let rows = by_size.query_map([], |r| {
+        Ok((
+            r.get::<_, u32>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, Option<i64>>(3)?,
+        ))
+    })?;
+    out.push_str("  by window size (the game's 320x200, scaled):\n");
+    for row in rows {
+        let (key, count, bytes, last) = row?;
+        let size = match key {
+            0 => "any size".to_string(),
+            _ => {
+                let scale = f64::from(key) / 1000.0;
+                format!("{:.0}x{:.0}", 320.0 * scale, 200.0 * scale)
+            }
+        };
+        let used = match last.map(|l| run - l) {
+            None => String::new(),
+            Some(0) => "used in the last run".into(),
+            Some(1) => "last used 1 run before".into(),
+            Some(n) => format!("last used {n} runs before"),
+        };
+        out.push_str(&format!(
+            "    {size:>10}  {count:>7} pictures  {:>10}  {used}\n",
+            megabytes(bytes as u64)
+        ));
+    }
+    Ok(out)
 }
 
 /// Deletes every stored picture (`--clear-cache`), keeping the high score.
@@ -346,6 +426,23 @@ mod tests {
         assert_ne!(a, Key::new().text("<svg />").number(2.0));
         // Known value: the hash must not change between builds.
         assert_eq!(Key::new().text("cat").name(), Key::new().text("cat").name());
+    }
+
+    #[test]
+    fn says_what_is_in_it() {
+        let db = Connection::open_in_memory().expect("database");
+        db.execute_batch(TABLES).expect("tables");
+        db.execute_batch(
+            "INSERT INTO runs VALUES (7);
+             INSERT INTO resolutions VALUES (3000, 5);
+             INSERT INTO pictures VALUES ('a', 3000, 1, 1, 'qoi', zeroblob(2000000));",
+        )
+        .expect("rows");
+        let text = describe(&db, Path::new("nowhere")).expect("report");
+        assert!(text.contains("1, 2.0 MB"), "{text}");
+        assert!(text.contains("960x600"), "{text}");
+        assert!(text.contains("last used 2 runs before"), "{text}");
+        assert!(text.contains("high score:  none"), "{text}");
     }
 
     #[test]

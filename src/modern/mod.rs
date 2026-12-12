@@ -1820,6 +1820,11 @@ pub fn clear_cache() -> Result<usize, String> {
     cache::clear().map_err(|e| e.to_string())
 }
 
+/// What the picture cache holds (`--cache-info`).
+pub fn cache_report() -> Result<String, String> {
+    cache::report().map_err(|e| e.to_string())
+}
+
 /// Forgets the stored high score (`--reset-highscore`). Call before the game
 /// starts. Returns whether there was one.
 pub fn reset_high_score() -> Result<bool, String> {
