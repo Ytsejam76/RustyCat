@@ -1313,11 +1313,19 @@ pub(super) struct Art {
 }
 
 impl Art {
+    #[track_caller]
     pub(super) fn parse(svg: &str, options: &usvg::Options) -> Result<Self, usvg::Error> {
+        let by = std::panic::Location::caller().file();
         Ok(Self {
             tree: usvg::Tree::from_str(svg, options)?,
-            key: cache::Key::new().text(svg),
+            key: cache::Key::for_source(by).text(svg),
         })
+    }
+
+    /// The same drawing, its pictures counted as `kind` in the cache.
+    pub(super) fn of(mut self, kind: &'static str) -> Self {
+        self.key = self.key.of(kind);
+        self
     }
 
     /// What tells this drawing apart, for keys of pictures made from it.

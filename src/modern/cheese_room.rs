@@ -64,12 +64,15 @@ const BROOM: &str = include_str!("../../assets/modern/rooms/broom.svg");
 /// its size in the world, and it stands where the original's does (see
 /// `broom_layout`).
 pub(super) struct RoomArt {
+    /// What its pictures are counted as in the cache.
+    kind: &'static str,
     pieces: &'static [Piece],
     broom: &'static str,
 }
 
 /// The Swiss cheese room.
 pub(super) const CHEESE: RoomArt = RoomArt {
+    kind: "rooms/Swiss cheese",
     pieces: &PIECES,
     broom: BROOM,
 };
@@ -83,6 +86,7 @@ pub(super) const CHEESE: RoomArt = RoomArt {
 /// from the side, the right one mirrored: a negative width draws a piece
 /// right to left). Its dogs and bowls are drawn by `sleeping_dogs`.
 pub(super) const DOGS: RoomArt = RoomArt {
+    kind: "rooms/sleeping dogs",
     pieces: &[
         (
             include_str!("../../assets/modern/rooms/dogs/room.svg"),
@@ -114,6 +118,7 @@ pub(super) const DOGS: RoomArt = RoomArt {
 
 /// The library: the room as drawn, to the original's layout.
 pub(super) const LIBRARY: RoomArt = RoomArt {
+    kind: "rooms/library",
     pieces: &[(
         include_str!("../../assets/modern/rooms/library/room.svg"),
         [0.0, 0.0, 320.0, 200.0],
@@ -295,6 +300,7 @@ fn at(offset: usize) -> (usize, usize) {
 
 impl CheeseRoom {
     pub(super) fn new(art: &RoomArt) -> Self {
+        let parse = |svg| parse(svg).of(art.kind);
         let broom = parse(art.broom);
         Self {
             pieces: art.pieces.iter().map(|&(svg, r)| (parse(svg), r)).collect(),

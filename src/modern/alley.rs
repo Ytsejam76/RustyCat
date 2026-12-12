@@ -392,13 +392,17 @@ impl Alley {
                 .map(|svg| {
                     super::Art::parse(svg, &usvg::Options::default())
                         .unwrap_or_else(|e| panic!("litter doesn't parse: {e}"))
+                        .of("alley/litter")
                 })
                 .collect(),
             litter_raster: None,
-            bins: (parse_bins(&BINS_SHORT), parse_bins(&BINS_TALL)),
-            lid: parse_bins(&[BIN_LID]).remove(0),
-            strays: STRAYS.iter().map(|c| parse_bins(c)).collect(),
-            thrown: parse_bins(&thrown::SVGS),
+            bins: (
+                parse_as(&BINS_SHORT, "alley/bins and lids"),
+                parse_as(&BINS_TALL, "alley/bins and lids"),
+            ),
+            lid: parse_as(&[BIN_LID], "alley/bins and lids").remove(0),
+            strays: STRAYS.iter().map(|c| parse_as(c, "cats/strays")).collect(),
+            thrown: parse_as(&thrown::SVGS, "alley/thrown"),
             stray: None,
             last_stray: None,
             luck: std::time::SystemTime::now()
@@ -1205,11 +1209,14 @@ fn drawn_height(height: usize) -> usize {
     height.saturating_add_signed(feet)
 }
 
-fn parse_bins(svgs: &[&str]) -> Vec<super::Art> {
+/// The drawings `svgs`, their pictures counted as `kind` in the cache.
+fn parse_as(svgs: &[&str], kind: &'static str) -> Vec<super::Art> {
     let options = usvg::Options::default();
     svgs.iter()
         .map(|svg| {
-            super::Art::parse(svg, &options).unwrap_or_else(|e| panic!("a bin doesn't parse: {e}"))
+            super::Art::parse(svg, &options)
+                .unwrap_or_else(|e| panic!("{kind} doesn't parse: {e}"))
+                .of(kind)
         })
         .collect()
 }
