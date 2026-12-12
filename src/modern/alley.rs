@@ -117,12 +117,16 @@ macro_rules! stray {
         ))),*]
     };
 }
-const STRAYS: [&[&str]; 5] = [
-    stray!("tuxedo": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
-    stray!("calico": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
-    stray!("grey": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
-    stray!("tabby": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
+const STRAYS: [&[&str]; 9] = [
+    stray!("maine": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
     stray!("ginger": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
+    stray!("tortie": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
+    stray!("silver": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
+    stray!("calico": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
+    stray!("tabby": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
+    stray!("brindle": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
+    stray!("tuxedo": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
+    stray!("patches": 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16),
 ];
 /// The original's bin tiles are this wide; the bin drawn in them stands from
 /// `BIN_LEFT` to `BIN_RIGHT` of that. Its top stays where the original's is
@@ -159,6 +163,15 @@ const WHITE_CAT_ROWS: f32 = 13.0;
 const STRAY_SCALE: f32 = 0.9;
 /// How long the shown rows take to close most of the way to the game's.
 const STRAY_EASE: f32 = 0.05;
+/// The seconds the lid takes to open, before the cat shows, and to close,
+/// once it has gone.
+const STRAY_LID_TIME: f32 = 0.12;
+/// The seconds the cat stays up after the game's starts going back, and
+/// then takes to get all the way down.
+const STRAY_HOLD: f32 = 0.5;
+const STRAY_SINK: f32 = 0.7;
+/// The alley was not drawn for this long: the cat is forgotten.
+const STRAY_STALE: f32 = 0.5;
 /// The lid's tilt with a cat all the way out, and how far below the bin's
 /// far rim its hinge is.
 const STRAY_LID_TILT: f32 = 38.0;
@@ -227,15 +240,25 @@ type BaseKey = (
     Option<Vec<(usize, usize, usize)>>,
 );
 
-/// The stray cat out of a bin: which of the cats, the rows of it the game
-/// shows, and whether it is on its way up.
+/// The stray cat out of a bin. It takes after the game's white cat, but in
+/// its own time: the lid opens first, and it lingers before going back.
 struct Stray {
     cat: usize,
+    /// The bin: its fence, and where the game has the white cat across.
+    fence: u32,
+    x: usize,
+    /// The rows of the white cat the game showed last.
     rows: usize,
-    rising: bool,
+    /// The furthest out the game has had it, from 0 to 1.
+    top: f32,
+    /// When the game's cat started going back, and whether it has gone.
+    back: Option<Instant>,
+    gone: bool,
     /// How far out it is shown, from 0 to 1: the rows, eased, so that it
     /// glides between the game's steps.
     shown: f32,
+    /// How far open the lid is, from 0 to 1.
+    lid: f32,
     at: Instant,
 }
 
@@ -435,44 +458,86 @@ impl Alley {
     }
 
     /// The stray cat now out of a bin, from the rows the game shows of the
-    /// white cat: a new cat each time, which of the cycle's frames it is
-    /// following the rows (up, then down).
-    fn follow_stray(&mut self, pop: Option<(usize, usize)>) {
-        let Some((_, rows)) = pop else {
-            self.stray = None;
+    /// white cat (up, then down) on fence `fence`: a new cat each time.
+    fn follow_stray(&mut self, fence: u32, pop: Option<(usize, usize)>, now: Instant) {
+        let since = |t: Instant| now.duration_since(t).as_secs_f32();
+        self.stray
+            .take_if(|s| s.fence != fence || since(s.at) > STRAY_STALE);
+        if let Some((x, rows)) = pop {
+            let new = self
+                .stray
+                .as_ref()
+                .is_none_or(|s| s.x != x || s.gone || (s.back.is_some() && rows > s.rows));
+            if new {
+                // The lid of the same bin goes on from where it is.
+                let lid = self
+                    .stray
+                    .as_ref()
+                    .filter(|s| s.x == x)
+                    .map_or(0.0, |s| s.lid);
+                self.stray = Some(Stray {
+                    cat: self.next_stray(),
+                    fence,
+                    x,
+                    rows,
+                    top: 0.0,
+                    back: None,
+                    gone: false,
+                    shown: 0.0,
+                    lid,
+                    at: now,
+                });
+            }
+        }
+        let Some(s) = &mut self.stray else {
             return;
         };
-        if let Some(s) = &mut self.stray {
-            match rows.cmp(&s.rows) {
-                std::cmp::Ordering::Greater => s.rising = true,
-                std::cmp::Ordering::Less => s.rising = false,
-                std::cmp::Ordering::Equal => {}
+        match pop {
+            Some((_, rows)) => {
+                if rows < s.rows {
+                    s.back.get_or_insert(now);
+                }
+                s.rows = rows;
+                if s.back.is_none() {
+                    s.top = s.top.max(Self::out_of(rows));
+                }
             }
-            s.rows = rows;
-            let goal = Self::out_of(rows);
-            let k = 1.0 - (-s.at.elapsed().as_secs_f32() / STRAY_EASE).exp();
-            s.shown += (goal - s.shown) * k;
-            s.at = Instant::now();
+            None => {
+                s.gone = true;
+                s.back.get_or_insert(now);
+            }
+        }
+        let dt = since(s.at);
+        s.at = now;
+        // How long it has been going down, after holding on at the top.
+        let sinking = s.back.map(|t| since(t) - STRAY_HOLD).filter(|&t| t > 0.0);
+        let goal = (s.top - sinking.unwrap_or(0.0) / STRAY_SINK).max(0.0);
+        if sinking.is_some() && goal == 0.0 && s.shown < 0.02 {
+            s.shown = 0.0;
+            s.lid -= dt / STRAY_LID_TIME;
+            if s.lid <= 0.0 {
+                self.stray = None;
+            }
             return;
         }
-        // Not the one before it, if it can be helped.
+        s.lid = (s.lid + dt / STRAY_LID_TIME).min(1.0);
+        if s.lid >= 1.0 {
+            s.shown += (goal - s.shown) * (1.0 - (-dt / STRAY_EASE).exp());
+        }
+    }
+
+    /// Which cat comes out next: not the one before it, if it can be helped.
+    fn next_stray(&mut self) -> usize {
         self.luck ^= self.luck << 13;
         self.luck ^= self.luck >> 7;
         self.luck ^= self.luck << 17;
-        let last = self.last_stray;
         let mut cat = (self.luck >> 16) as usize % self.strays.len();
-        if Some(cat) == last {
+        if Some(cat) == self.last_stray {
             cat = (cat + 1 + (self.luck >> 40) as usize % (self.strays.len() - 1))
                 % self.strays.len();
         }
         self.last_stray = Some(cat);
-        self.stray = Some(Stray {
-            cat,
-            rows,
-            rising: true,
-            shown: Self::out_of(rows),
-            at: Instant::now(),
-        });
+        cat
     }
 
     /// The object now thrown from a window (see `Framebuffer::thrown`),
@@ -510,25 +575,20 @@ impl Alley {
     /// The bins' lids, and the stray cat in the one it came out of. The cat is
     /// held by the bin: nothing of it shows below the rim or beside the bin's
     /// sides. The lid stays on its head.
-    fn draw_lids(
-        &self,
-        out: &mut [u8],
-        view: &View,
-        fence: u32,
-        bins: &Bins,
-        pop: Option<(usize, usize)>,
-    ) {
+    fn draw_lids(&self, out: &mut [u8], view: &View, fence: u32, bins: &Bins) {
         let scale = (BIN_RIGHT - BIN_LEFT) * view.scale / self.lid.size().width();
         for (n, &(x0, y0, height)) in bins.at.iter().enumerate() {
             let (_, resting) = self.bin_for(fence, n, height);
-            let out_here = pop.is_some_and(|(x, _)| (x0..x0 + BIN_TILE_WIDTH).contains(&x));
             let middle = x0 as f32 + (BIN_LEFT + BIN_RIGHT) / 2.0;
-            let stray = self.stray.as_ref().filter(|_| out_here);
-            let up = stray.map_or(0.0, |s| s.shown);
+            let stray = self
+                .stray
+                .as_ref()
+                .filter(|s| (x0..x0 + BIN_TILE_WIDTH).contains(&s.x));
             // Some lean the one way, some the other.
             let flip = (n + fence as usize) % 3 == 1;
-            // The lid is pushed open early: by the time the head shows.
-            let opened = (up * 2.5).min(1.0);
+            // The lid swings open and shut with no cat in the way.
+            let lid_at = stray.map_or(0.0, |s| s.lid);
+            let opened = lid_at * lid_at * (3.0 - 2.0 * lid_at);
             let tilt = resting.tilt + (STRAY_LID_TILT - resting.tilt) * opened;
             let degrees = if flip { -tilt } else { tilt };
             let lid = super::rasterise_turned(&self.lid, scale, flip, degrees);
@@ -552,7 +612,11 @@ impl Alley {
                     (view.y(lid_y) - half).round() as i32,
                 );
             }
-            let Some(stray) = stray else { continue };
+            // No paw shows until the lid is out of the way.
+            let Some(stray) = stray.filter(|s| s.lid >= 1.0) else {
+                continue;
+            };
+            let up = stray.shown;
             let scaled = view.scale * STRAY_SCALE;
             // The sixteen frames are the cat coming up over the rim, its
             // paws hanging over it; going back down plays them backwards.
@@ -906,7 +970,7 @@ impl Alley {
         {
             return false;
         }
-        self.follow_stray(pop);
+        self.follow_stray(fence.0, pop, Instant::now());
         let (
             Some((_, wall)),
             Some((_, art)),
@@ -1044,7 +1108,7 @@ impl Alley {
         // The score's digits, on the fence.
         self.score.draw(out, view);
         if let Some(bins) = bins {
-            self.draw_lids(out, view, fence.0, bins, pop);
+            self.draw_lids(out, view, fence.0, bins);
         }
         // The caught mice's badges, over all that, fading as they show.
         let now = Instant::now();
@@ -1191,6 +1255,32 @@ mod tests {
             }
         }
         vram
+    }
+
+    #[test]
+    fn strays_wait_for_the_lid_and_linger() {
+        let mut a = Alley::new(Arc::new(Fence::new()));
+        let start = Instant::now();
+        let mut ms = 0;
+        let mut step = |a: &mut Alley, pop, times| {
+            for _ in 0..times {
+                ms += 10;
+                a.follow_stray(0, pop, start + std::time::Duration::from_millis(ms));
+            }
+        };
+        step(&mut a, Some((42, 13)), 6);
+        let s = a.stray.as_ref().unwrap();
+        assert!(s.lid < 1.0 && s.shown == 0.0);
+        step(&mut a, Some((42, 13)), 40);
+        assert!(a.stray.as_ref().unwrap().shown > 0.9);
+        // Still up for a while after the game's cat has gone.
+        step(&mut a, None, 40);
+        assert!(a.stray.as_ref().unwrap().shown > 0.9);
+        // Down, the lid still open, and then both gone.
+        step(&mut a, None, 90);
+        assert!(a.stray.as_ref().is_some_and(|s| s.shown < 0.1));
+        step(&mut a, None, 60);
+        assert!(a.stray.is_none());
     }
 
     #[test]
