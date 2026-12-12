@@ -2832,7 +2832,7 @@ impl AlleyCat {
         let Some(item) = self.throw_controller.item() else {
             return false;
         };
-        if item.y() == 0 || !item.collision(&self.cat) {
+        if item.y() == 0 || !item.hits(&self.cat, gc.framebuffer_ref().modern_look()) {
             return false;
         }
 

@@ -36,6 +36,7 @@ mod score;
 mod sleeping_dogs;
 mod text;
 mod title;
+pub(crate) mod thrown;
 mod walking_dog;
 
 use motion::{Motion, Point};
@@ -644,6 +645,7 @@ impl ModernRenderer {
         }
         if alley_drawn {
             self.alley.draw_litter(out, view, behind..f32::INFINITY);
+            self.alley.draw_thrown(out, view, frame.thrown);
         }
         // What's in front of the cat in the sleeping dogs room.
         let room = &mut self.dogs_room;
