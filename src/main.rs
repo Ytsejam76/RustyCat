@@ -607,6 +607,7 @@ fn main() -> Result<(), winit::error::EventLoopError> {
 
     event_loop.run_app(&mut app)?;
 
+    rusty_cat::modern::save_cache_counts();
     info!("shutting down");
     Ok(())
 }

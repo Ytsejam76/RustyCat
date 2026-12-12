@@ -66,7 +66,8 @@ cargo run --release -- --exe /path/to/cat.exe
 (they are drawn again as needed). The high score lives in the same file but
 in a table of its own, which clearing keeps; `--reset-highscore` forgets it.
 `--cache-info` prints where the file is, how big it is and what it holds for
-each window size, then quits.
+each window size, and for the last runs how many pictures came from memory,
+from the file, or had to be drawn; then it quits.
 
 ## Keys
 
