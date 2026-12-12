@@ -33,6 +33,11 @@ pub struct GraphicsConfig {
     /// runs of the game (`cache_keep_runs = 30`).
     #[serde(default = "default_keep_runs")]
     pub cache_keep_runs: u32,
+    /// The most the cache's pictures may take, in megabytes; past it those
+    /// of the window sizes unused the longest go first. 0, the default, sets
+    /// no limit.
+    #[serde(default)]
+    pub cache_max_mb: u32,
 }
 
 fn default_keep_runs() -> u32 {
@@ -44,6 +49,7 @@ impl Default for GraphicsConfig {
         Self {
             look: Look::default(),
             cache_keep_runs: default_keep_runs(),
+            cache_max_mb: 0,
         }
     }
 }
@@ -75,6 +81,14 @@ mod tests {
         };
         assert_eq!(keep(""), 30);
         assert_eq!(keep("[graphics]\ncache_keep_runs = 5"), 5);
+        let most = |t: &str| {
+            toml::from_str::<File>(t)
+                .expect("parses")
+                .graphics
+                .cache_max_mb
+        };
+        assert_eq!(most(""), 0);
+        assert_eq!(most("[graphics]\ncache_max_mb = 200"), 200);
     }
 
     #[test]

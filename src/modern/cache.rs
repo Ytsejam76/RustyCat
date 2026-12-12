@@ -19,10 +19,12 @@
 //! `VERSION`. Each picture also notes the window size it was drawn for: the
 //! cache counts the game's runs, and a size not used for `cache_keep_runs`
 //! runs (the config's `[graphics]`, 30 by default) has its pictures dropped.
+//! `cache_max_mb` caps what the pictures take: past it, those of the sizes
+//! unused the longest go first, then the oldest.
 //! Without a cache folder, or with `RUSTYCAT_CACHE=off`, nothing is kept.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use log::{info, warn};
@@ -37,6 +39,8 @@ const SCHEMA: i32 = 2;
 /// Runs a window size may go unused before its pictures are dropped (the
 /// config's `cache_keep_runs`).
 static KEEP_RUNS: AtomicU32 = AtomicU32::new(30);
+/// The most bytes of pictures kept (the config's `cache_max_mb`; 0: any).
+static MAX_BYTES: AtomicU64 = AtomicU64::new(0);
 /// The window size pictures are being drawn for (a view's scale key; 0 for
 /// pictures that don't depend on it).
 static RESOLUTION: AtomicU32 = AtomicU32::new(0);
@@ -45,6 +49,51 @@ static RESOLUTION: AtomicU32 = AtomicU32::new(0);
 /// Before the first picture is asked for.
 pub(crate) fn keep_runs(runs: u32) {
     KEEP_RUNS.store(runs.max(1), Ordering::Relaxed);
+}
+
+/// Keep no more than `mb` megabytes of pictures (0: no limit). Before the
+/// first picture is asked for.
+pub(crate) fn max_size(mb: u32) {
+    MAX_BYTES.store(u64::from(mb) * 1_000_000, Ordering::Relaxed);
+}
+
+/// Where the pictures take more than `max` bytes, drop them down to nine
+/// tenths of it (so as not to be back here at once): those of the window
+/// sizes unused the longest first, then the oldest written. Returns how many
+/// went and the bytes left.
+fn trim(db: &Connection, max: u64, run: i64) -> rusqlite::Result<(usize, u64)> {
+    let total: i64 = db.query_row(
+        "SELECT coalesce(sum(length(picture)), 0) FROM pictures",
+        [],
+        |r| r.get(0),
+    )?;
+    let mut total = total as u64;
+    if total <= max {
+        return Ok((0, total));
+    }
+    let mut going = Vec::new();
+    {
+        let mut oldest = db.prepare(
+            "SELECT p.rowid, length(p.picture)
+             FROM pictures p LEFT JOIN resolutions r USING (resolution)
+             ORDER BY coalesce(r.last_run, ?1), p.rowid",
+        )?;
+        let mut rows = oldest.query(params![run])?;
+        while total > max - max / 10 {
+            let Some(row) = rows.next()? else { break };
+            going.push(row.get::<_, i64>(0)?);
+            total = total.saturating_sub(row.get::<_, i64>(1)? as u64);
+        }
+    }
+    let all = db.unchecked_transaction()?;
+    {
+        let mut delete = all.prepare("DELETE FROM pictures WHERE rowid = ?1")?;
+        for id in &going {
+            delete.execute(params![id])?;
+        }
+    }
+    all.commit()?;
+    Ok((going.len(), total))
 }
 
 /// The window size (`View::key`) the pictures drawn from now on are for: it
@@ -103,6 +152,8 @@ struct Store {
     db: Connection,
     /// This run of the game, counted in the file.
     run: i64,
+    /// The bytes of pictures kept, near enough (counted afresh on trimming).
+    bytes: u64,
 }
 
 static STORE: OnceLock<Option<Mutex<Store>>> = OnceLock::new();
@@ -332,7 +383,18 @@ fn open() -> Option<Mutex<Store>> {
         if dropped > 0 {
             info!("picture cache: dropped {dropped} pictures of window sizes long unused");
         }
-        Ok(Store { db, run })
+        let max = MAX_BYTES.load(Ordering::Relaxed);
+        let mut bytes = 0;
+        if max > 0 {
+            let (over, left) = trim(&db, max, run)?;
+            bytes = left;
+            if over > 0 {
+                info!("picture cache: dropped {over} pictures to stay in its size");
+                // Give the space back to the disk.
+                db.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+            }
+        }
+        Ok(Store { db, run, bytes })
     });
     match opened {
         Ok(store) => {
@@ -383,7 +445,7 @@ fn put(key: Key, picture: &Pixmap) {
     if !pictures_kept() {
         return;
     }
-    let Some(store) = store().and_then(|s| s.lock().ok()) else {
+    let Some(mut store) = store().and_then(|s| s.lock().ok()) else {
         return;
     };
     let Ok(blob) = qoi::encode_to_vec(picture.data(), picture.width(), picture.height()) else {
@@ -397,10 +459,20 @@ fn put(key: Key, picture: &Pixmap) {
             RESOLUTION.load(Ordering::Relaxed),
             picture.width(),
             picture.height(),
-            blob
+            &blob
         ],
     ) {
         warn!("picture cache: not kept: {e}");
+        return;
+    }
+    store.bytes += blob.len() as u64;
+    let max = MAX_BYTES.load(Ordering::Relaxed);
+    if max > 0 && store.bytes > max {
+        // The room freed is used again; the file shrinks at the next start.
+        match trim(&store.db, max, store.run) {
+            Ok((_, left)) => store.bytes = left,
+            Err(e) => warn!("picture cache: not trimmed: {e}"),
+        }
     }
 }
 
@@ -426,6 +498,26 @@ mod tests {
         assert_ne!(a, Key::new().text("<svg />").number(2.0));
         // Known value: the hash must not change between builds.
         assert_eq!(Key::new().text("cat").name(), Key::new().text("cat").name());
+    }
+
+    #[test]
+    fn keeps_to_its_size_dropping_the_longest_unused_first() {
+        let db = Connection::open_in_memory().expect("database");
+        db.execute_batch(TABLES).expect("tables");
+        db.execute_batch(
+            "INSERT INTO resolutions VALUES (3000, 9), (4000, 2);
+             INSERT INTO pictures VALUES ('new', 3000, 1, 1, 'qoi', zeroblob(40));
+             INSERT INTO pictures VALUES ('old', 4000, 1, 1, 'qoi', zeroblob(40));
+             INSERT INTO pictures VALUES ('newer', 3000, 1, 1, 'qoi', zeroblob(40));",
+        )
+        .expect("rows");
+        assert_eq!(trim(&db, 120, 9).expect("trims"), (0, 120));
+        assert_eq!(trim(&db, 100, 9).expect("trims"), (1, 80));
+        assert_eq!(trim(&db, 50, 9).expect("trims"), (1, 40));
+        let left: String = db
+            .query_row("SELECT key FROM pictures", [], |r| r.get(0))
+            .expect("one left");
+        assert_eq!(left, "newer");
     }
 
     #[test]
