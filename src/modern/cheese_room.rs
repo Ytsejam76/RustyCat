@@ -112,6 +112,15 @@ pub(super) const DOGS: RoomArt = RoomArt {
     broom: BROOM,
 };
 
+/// The library: the room as drawn, to the original's layout.
+pub(super) const LIBRARY: RoomArt = RoomArt {
+    pieces: &[(
+        include_str!("../../assets/modern/rooms/library/room.svg"),
+        [0.0, 0.0, 320.0, 200.0],
+    )],
+    broom: BROOM,
+};
+
 /// The caught mice, shown at the top of the room: a mouse standing, facing
 /// out, as wide as the original's.
 const CAUGHT: &str = include_str!("../../assets/modern/mouse/mouse_front_standing.svg");
@@ -518,6 +527,7 @@ impl CheeseRoom {
         frame: &ModernFrame,
         (image, small): (&[u8], &[u8]),
         with_broom: bool,
+        replaced: impl Iterator<Item = Rect>,
     ) -> bool {
         let (vram, broom, dive) = (&frame.vram[..], frame.broom, frame.dive.as_ref());
         let mut changed = 0;
@@ -546,9 +556,15 @@ impl CheeseRoom {
         }
 
         // The original's pictures of the cat diving, and of the mice it
-        // caught: the modern look draws its own.
+        // caught, and whatever else (`replaced`): the modern look draws its
+        // own.
         let caught = frame.caught.iter().copied();
-        for hole in dive.iter().flat_map(|d| [d.from, d.to]).chain(caught) {
+        for hole in dive
+            .iter()
+            .flat_map(|d| [d.from, d.to])
+            .chain(caught)
+            .chain(replaced)
+        {
             for y in hole.y as usize..((hole.y + hole.h) as usize).min(HEIGHT) {
                 for x in hole.x as usize..((hole.x + hole.w) as usize).min(WIDTH) {
                     self.mask[y * WIDTH + x] = false;
