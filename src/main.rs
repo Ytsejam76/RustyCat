@@ -552,6 +552,15 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         }
     }
 
+    // --cache-info: say what the cache holds, and stop there.
+    if std::env::args_os().any(|a| a == "--cache-info") {
+        match rusty_cat::modern::cache_report() {
+            Ok(report) => print!("{report}"),
+            Err(e) => eprintln!("picture cache: could not read it: {e}"),
+        }
+        return Ok(());
+    }
+
     config.logging();
 
     // Original game data: --exe <path> takes precedence over the config file.

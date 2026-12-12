@@ -65,6 +65,8 @@ cargo run --release -- --exe /path/to/cat.exe
 `--clear-cache` deletes the modern look's stored pictures before starting
 (they are drawn again as needed). The high score lives in the same file but
 in a table of its own, which clearing keeps; `--reset-highscore` forgets it.
+`--cache-info` prints where the file is, how big it is and what it holds for
+each window size, then quits.
 
 ## Keys
 
