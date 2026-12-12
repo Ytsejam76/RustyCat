@@ -28,6 +28,8 @@ use super::View;
 use super::fence::Fence;
 use super::laundry::{self, Laundry};
 use super::score::Score;
+use super::thrown;
+use crate::cga::cga_emu::ThrownObject;
 use crate::cga::cga_emu::{BYTES_PER_LINE, Bins, HEIGHT, PLANE_OFFSET, WIDTH};
 use crate::scene::{Garment, Rect as SceneRect};
 
@@ -246,6 +248,8 @@ pub(super) struct Alley {
     lid: super::Art,
     /// The stray cats' frames, and the one now out of a bin.
     strays: Vec<Vec<super::Art>>,
+    /// The thrown objects' drawings.
+    thrown: Vec<super::Art>,
     stray: Option<Stray>,
     last_stray: Option<usize>,
     /// What picks the next stray (xorshift).
@@ -333,6 +337,7 @@ impl Alley {
             bins: (parse_bins(&BINS_SHORT), parse_bins(&BINS_TALL)),
             lid: parse_bins(&[BIN_LID]).remove(0),
             strays: STRAYS.iter().map(|c| parse_bins(c)).collect(),
+            thrown: parse_bins(&thrown::SVGS),
             stray: None,
             last_stray: None,
             luck: std::time::SystemTime::now()
@@ -457,6 +462,33 @@ impl Alley {
             rows,
             rising: true,
         });
+    }
+
+    /// The object now thrown from a window (see `Framebuffer::thrown`),
+    /// as the game has turned it.
+    pub(super) fn draw_thrown(&self, out: &mut [u8], view: &View, thrown: Option<ThrownObject>) {
+        let Some(t) = thrown else {
+            return;
+        };
+        let Some(art) = self.thrown.get(t.shape) else {
+            return;
+        };
+        let scale = thrown::SIZE * view.scale / art.size().width();
+        let Some(p) = super::rasterise_turned(art, scale, false, t.angle) else {
+            return;
+        };
+        let rows = thrown::ROWS.get(t.kind).copied().unwrap_or(thrown::SIZE);
+        let (cx, cy) = (
+            view.x(t.x as f32 + thrown::SIZE / 2.0),
+            view.y(t.y as f32 + rows / 2.0),
+        );
+        super::blend(
+            out,
+            view.width,
+            &p,
+            (cx - p.width() as f32 / 2.0).round() as i32,
+            (cy - p.height() as f32 / 2.0).round() as i32,
+        );
     }
 
     /// The bins' lids, and the stray cat in the one it came out of. The cat is

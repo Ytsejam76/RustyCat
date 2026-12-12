@@ -161,12 +161,27 @@ pub struct Framebuffer {
     bins: Mutex<Option<Arc<Bins>>>,
     /// The white cat popping out of a bin (see `Framebuffer::bin_pop`).
     bin_pop: Mutex<Option<(usize, usize)>>,
+    /// The object thrown from a window (see `Framebuffer::thrown`).
+    thrown: Mutex<Option<ThrownObject>>,
     /// What is in the pool, while the game is in it.
     pool: Mutex<Option<Arc<PoolScene>>>,
     couple: Mutex<Option<(u32, u32)>>,
     /// The room on the screen and the screen as the game drew it, before
     /// anything moved in it.
     room: Mutex<Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>>,
+}
+
+/// An object thrown from a window, as the modern look draws it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThrownObject {
+    /// The left pixel and top row of the original's sprite.
+    pub x: usize,
+    pub y: usize,
+    /// Which of the original's four objects the game threw (its sprite).
+    pub kind: usize,
+    /// Which drawing stands for it, and how far it has turned, degrees.
+    pub shape: usize,
+    pub angle: f32,
 }
 
 /// What the modern look draws from: the screen without the cat, and the cat.
@@ -221,6 +236,8 @@ pub struct ModernFrame {
     pub bins: Option<Arc<Bins>>,
     /// The white cat out of a bin (see `Framebuffer::bin_pop`).
     pub bin_pop: Option<(usize, usize)>,
+    /// The object thrown from a window (see `Framebuffer::thrown`).
+    pub thrown: Option<ThrownObject>,
     /// What is in the pool (see `Framebuffer::set_pool`).
     pub pool: Option<Arc<PoolScene>>,
     /// Where the couple of the love scene are (the corner of the game's
@@ -264,6 +281,7 @@ impl Framebuffer {
             fence_image: Mutex::new(None),
             bins: Mutex::new(None),
             bin_pop: Mutex::new(None),
+            thrown: Mutex::new(None),
             pool: Mutex::new(None),
             couple: Mutex::new(None),
             room: Mutex::new(None),
@@ -317,6 +335,13 @@ impl Framebuffer {
         };
         *self.bins.lock().expect("bins mutex poisoned") = Some(Arc::new(bins));
         self.bin_pop(None);
+        self.thrown(None);
+    }
+
+    /// Called by the game as an object thrown from a window flies, None once
+    /// it is gone. The modern look draws it itself.
+    pub fn thrown(&self, item: Option<ThrownObject>) {
+        *self.thrown.lock().expect("thrown mutex poisoned") = item;
     }
 
     /// Called by the game as the white cat comes out of a bin or goes back:
@@ -649,6 +674,7 @@ impl Framebuffer {
                 .clone(),
             bins: self.bins.lock().expect("bins mutex poisoned").clone(),
             bin_pop: *self.bin_pop.lock().expect("bin pop mutex poisoned"),
+            thrown: *self.thrown.lock().expect("thrown mutex poisoned"),
             pool: self.pool.lock().expect("pool mutex poisoned").clone(),
             couple: *self.couple.lock().expect("couple mutex poisoned"),
             room: self.room.lock().expect("room mutex poisoned").clone(),

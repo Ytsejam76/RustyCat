@@ -2,12 +2,13 @@ use log::debug;
 
 use crate::blitting::{allocate_slot, bitblt_blocks, blit_masked_blend, compute_offset};
 use crate::cat_state::Cat;
-use crate::cga::cga_emu::CGAEmulator;
+use crate::cga::cga_emu::{CGAEmulator, ThrownObject};
 use crate::clock_tick::{ClockTick, is_in_vertical_retrace};
 use crate::clotheslines::Clotheslines;
 use crate::collidable::{Bounds, Collidable};
 use crate::constants::*;
 use crate::game_data::{ByteTable, WordTable, ds};
+use crate::modern::thrown::{self, TURN};
 use crate::random::random_masked;
 use crate::screen_elements::{CLOSED_WINDOWS_ODD, THROWN_ITEM_SPRITES};
 use crate::types::{BlockDesc, HorizDirection, MemoryReference, VertDirection};
@@ -92,6 +93,15 @@ pub(crate) struct ThrownItem {
     last_dir: HorizDirection, // u8, DS:1674 (1 = right, 255 = left, 0 = still)
 
     pub spawned: bool,
+    /// Which of the four objects it is (an index into the sprites).
+    kind: usize,
+    /// In the modern look: which drawing stands for it, which way it turns
+    /// and how far it has turned (degrees).
+    shape: usize,
+    way: f32,
+    angle: f32,
+    /// Is the original's sprite on the screen (it isn't in the modern look)?
+    painted: std::cell::Cell<bool>,
 }
 
 pub(crate) struct ThrownItemTickResult {
@@ -335,6 +345,9 @@ impl ThrowItemController {
                 object_dest: compute_offset(x, y) as u32,
                 background,
                 sprite: Some(sprite),
+                kind: sel,
+                shape: next_shape(),
+                way: if next_shape() & 1 == 0 { 1.0 } else { -1.0 },
                 drop_bias: THROW_DROP_BIAS_TABLE.get(sel),
                 age: 1,
                 fx_started: false,
@@ -477,7 +490,7 @@ impl ThrownItem {
     #[inline]
     // CS:1922
     pub fn plot(&self, gc: &mut CGAEmulator) {
-        if let Some(_sprite) = self.sprite.as_ref() {
+        if self.sprite.is_some() && self.painted.replace(false) {
             // CS:1922 — plot_thrown_object uses allowance size (DS:17E3).
             let back = self.background.with_desc(self.allowance);
             bitblt_blocks(gc, self.object_dest as usize, &back);
@@ -540,6 +553,7 @@ impl ThrownItem {
             self.y = 0;
             self.spawned = false;
             self.plot(gc);
+            gc.framebuffer_ref().thrown(None);
             result.stopped = true;
             return result;
         }
@@ -548,19 +562,34 @@ impl ThrownItem {
         self.target_x = self.x;
         self.screen_off = compute_offset(self.x, self.y) as u32;
 
+        // The modern look draws the object itself, and turns it as it falls.
+        let modern = gc.framebuffer_ref().modern_look();
+        self.angle += TURN * self.way;
+        gc.framebuffer_ref().thrown(modern.then_some(ThrownObject {
+            x: self.x as usize,
+            y: self.y as usize,
+            kind: self.kind,
+            shape: self.shape,
+            angle: self.angle,
+        }));
+
         // CS:18F8 — skip plot when age == 2
         if self.age != 2 {
             self.plot(gc);
         }
 
         // CS:18FD — collision gate
-        if self.collision(cat) {
+        if self.hits(cat, modern) {
             result.collided = true;
             return result;
         }
 
         // CS:1906
         self.object_dest = self.screen_off;
+        if modern {
+            return result;
+        }
+        self.painted.set(true);
         let back = self.background.with_desc(self.allowance);
         blit_masked_blend(gc, self.screen_off as usize, back, *self.sprite());
         result
@@ -568,6 +597,23 @@ impl ThrownItem {
 }
 
 impl ThrownItem {
+    /// Has the object hit the cat? In the original look as the original has
+    /// it (the cat's position within a box around the object); in the modern
+    /// look, the cat's box touching the drawn shape as it is turned.
+    pub(crate) fn hits(&self, cat: &Cat, modern: bool) -> bool {
+        if !modern {
+            return self.collision(cat);
+        }
+        self.y != 0
+            && thrown::hits(
+                self.shape,
+                self.kind,
+                self.angle,
+                (self.x as f32, self.y as f32),
+                (cat.x as f32, cat.y as f32),
+            )
+    }
+
     /// CS:1BC0 — it bounces off the cat the other way, fast.
     pub fn bounce(&mut self) {
         self.last_dir = if self.last_dir == HorizDirection::Leftward {
@@ -575,6 +621,7 @@ impl ThrownItem {
         } else {
             HorizDirection::Leftward
         };
+        self.way = -self.way; // the modern look turns it the other way
         self.countdown = 0x60; // DS:17EA
         self.age = 1; // DS:17E9
     }
@@ -608,4 +655,23 @@ impl std::fmt::Display for ThrownItem {
             self.x, self.y, self.spawned
         )
     }
+}
+
+/// Which drawing stands for the next object thrown in the modern look: from
+/// a generator of its own, so the original's random numbers go on as ever.
+fn next_shape() -> usize {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut x = STATE.load(Ordering::Relaxed);
+    if x == 0 {
+        x = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0x9E37_79B9_7F4A_7C15, |d| d.as_nanos() as u64)
+            | 1;
+    }
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    STATE.store(x, Ordering::Relaxed);
+    (x >> 16) as usize % thrown::SVGS.len()
 }
