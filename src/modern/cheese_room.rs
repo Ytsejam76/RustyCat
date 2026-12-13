@@ -126,6 +126,16 @@ pub(super) const LIBRARY: RoomArt = RoomArt {
     broom: BROOM,
 };
 
+/// The bird cage room by moonlight, its furniture where the original's is.
+pub(super) const AVIARY: RoomArt = RoomArt {
+    kind: "rooms/bird cage",
+    pieces: &[(
+        include_str!("../../assets/modern/rooms/aviary/room.svg"),
+        [0.0, 0.0, 320.0, 200.0],
+    )],
+    broom: BROOM,
+};
+
 /// The caught mice, shown at the top of the room: a mouse standing, facing
 /// out, as wide as the original's.
 const CAUGHT: &str = include_str!("../../assets/modern/mouse/mouse_front_standing.svg");

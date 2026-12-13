@@ -19,6 +19,7 @@ use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, convert_cga_to_rgba};
 use crate::scene::{self, CatInfo, CatPose, Dive, Rect};
 
 mod alley;
+mod aviary;
 mod bonus;
 mod cache;
 mod cat;
@@ -218,6 +219,8 @@ pub struct ModernRenderer {
     dogs_room: cheese_room::CheeseRoom,
     library_room: cheese_room::CheeseRoom,
     library: library::Library,
+    aviary_room: cheese_room::CheeseRoom,
+    aviary: aviary::Aviary,
     pawprints: pawprints::Pawprints,
     sleeping_dogs: sleeping_dogs::SleepingDogs,
     walking_dogs: walking_dog::WalkingDogs,
@@ -338,6 +341,8 @@ impl ModernRenderer {
             dogs_room: cheese_room::CheeseRoom::new(&cheese_room::DOGS),
             library_room: cheese_room::CheeseRoom::new(&cheese_room::LIBRARY),
             library: library::Library::new(),
+            aviary_room: cheese_room::CheeseRoom::new(&cheese_room::AVIARY),
+            aviary: aviary::Aviary::new(),
             pawprints: pawprints::Pawprints::new(),
             sleeping_dogs: sleeping_dogs::SleepingDogs::new(),
             walking_dogs: walking_dog::WalkingDogs::new(),
@@ -557,6 +562,17 @@ impl ModernRenderer {
                 )
             {
                 self.library.draw(out, view, &frame.library, Instant::now());
+            } else if *room == u8::from(crate::room::RoomId::BirdCageRoom)
+                && self.aviary_room.draw(
+                    out,
+                    view,
+                    frame,
+                    (&image[..], &self.small),
+                    true,
+                    aviary::hidden(&frame.aviary),
+                )
+            {
+                self.aviary.draw(out, view, &frame.aviary, Instant::now());
             } else if !(*room == u8::from(crate::room::RoomId::SleepingDogsRoom)
                 && self.dogs_room.draw(
                     out,
