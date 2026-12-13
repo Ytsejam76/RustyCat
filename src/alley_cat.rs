@@ -545,7 +545,12 @@ impl AlleyCat {
                     self.music.stop();
                     self.sound_service.mute_alley_beat(false);
                     self.sound_service.stop_player();
-                    self.startup_config_screen(gc, kb);
+                    // The modern look goes from the title straight to the
+                    // alley, at the difficulty last chosen (house cat if
+                    // none was).
+                    if !gc.framebuffer_ref().modern_look() {
+                        self.startup_config_screen(gc, kb);
+                    }
                     self.flags.config_done = true;
 
                     self.phase = Phase::Restart;
