@@ -627,12 +627,18 @@ impl Framebuffer {
 
     /// Whether the modern look may replace the cat on this screen.
     pub fn set_cat_replaceable(&self, replaceable: bool) {
-        self.scene().cat_replaceable = replaceable;
+        let was = std::mem::replace(&mut self.scene().cat_replaceable, replaceable);
+        if was != replaceable {
+            self.set_needs_redraw();
+        }
     }
 
     /// The game is playing room `room` (a `RoomId`; 0 is the alley).
     pub fn set_game_room(&self, room: u8) {
-        self.scene().game_room = room;
+        let was = std::mem::replace(&mut self.scene().game_room, room);
+        if was != room {
+            self.set_needs_redraw();
+        }
     }
 
     /// The screen without the cat and the mice, and where they were. VRAM

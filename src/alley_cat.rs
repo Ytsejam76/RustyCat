@@ -632,6 +632,10 @@ impl AlleyCat {
                     // CS:0152 — some_sound_related_init (sound service init).
                     self.some_sound_related_init();
 
+                    // Now the alley is drawn: without this the modern look
+                    // shows the original's until the first animation step.
+                    self.publish_room(gc);
+
                     self.phase = Phase::YardTick;
                     continue;
                 }
@@ -2153,12 +2157,11 @@ impl AlleyCat {
         self.sound_service.play_sound(Divisor(0x0DEC), 0x1800);
     }
 
-    // CS:08e5
-    fn execute_animation_step(&mut self, gc: &mut CGAEmulator) {
-        let now = ClockTick::now();
-        // The modern look has art for the cat in the alley, the library, the
-        // Swiss cheese room, the sleeping dogs room and Cupid's room, so far.
+    /// Tell the modern look where the game is now.
+    fn publish_room(&self, gc: &CGAEmulator) {
         gc.framebuffer_ref().set_game_room(self.room.into());
+        // It has art for the cat in the alley, the library, the Swiss cheese
+        // room, the sleeping dogs room and Cupid's room, so far.
         gc.framebuffer_ref().set_cat_replaceable(matches!(
             self.room,
             RoomId::MainOutside
@@ -2167,6 +2170,12 @@ impl AlleyCat {
                 | RoomId::SleepingDogsRoom
                 | RoomId::CupidLoveRoom
         ));
+    }
+
+    // CS:08e5
+    fn execute_animation_step(&mut self, gc: &mut CGAEmulator) {
+        let now = ClockTick::now();
+        self.publish_room(gc);
 
         // INT 1Ah tick pacing (08E5..091B)
         if self.frame_update_timer == now {
