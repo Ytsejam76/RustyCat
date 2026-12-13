@@ -265,6 +265,21 @@ struct Stray {
     at: Instant,
 }
 
+/// The game's white cat's width (pixels).
+const WHITE_CAT_WIDTH: usize = 16;
+
+/// Which of `bins` the white cat at `x` comes out of: the one it is most
+/// nearly in the middle of.
+fn holding(bins: &[(usize, usize, usize)], x: usize) -> Option<usize> {
+    let cat = x as f32 + WHITE_CAT_WIDTH as f32 / 2.0;
+    bins.iter()
+        .enumerate()
+        .filter(|(_, (x0, ..))| (*x0..x0 + BIN_TILE_WIDTH).contains(&x))
+        .map(|(n, &(x0, ..))| (n, (x0 as f32 + (BIN_LEFT + BIN_RIGHT) / 2.0 - cat).abs()))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(n, _)| n)
+}
+
 /// How far (pixels) `over`, its corner at `at`, must go up to lie on top of
 /// `under`, its corner at `below`. It may come down into `under`'s head (the
 /// columns within `head.0` of its middle) by `head.1`, and nowhere else.
@@ -619,13 +634,12 @@ impl Alley {
     /// sides. The lid stays on its head.
     fn draw_lids(&self, out: &mut [u8], view: &View, fence: u32, bins: &Bins) {
         let scale = (BIN_RIGHT - BIN_LEFT) * view.scale / self.lid.size().width();
+        // Bins' tiles overlap: only one of them holds the stray.
+        let holder = self.stray.as_ref().and_then(|s| holding(&bins.at, s.x));
         for (n, &(x0, y0, height)) in bins.at.iter().enumerate() {
             let (_, resting) = self.bin_for(fence, n, height);
             let middle = x0 as f32 + (BIN_LEFT + BIN_RIGHT) / 2.0;
-            let stray = self
-                .stray
-                .as_ref()
-                .filter(|s| (x0..x0 + BIN_TILE_WIDTH).contains(&s.x));
+            let stray = self.stray.as_ref().filter(|_| holder == Some(n));
             // Some lean the one way, some the other.
             let flip = (n + fence as usize) % 3 == 1;
             let rest = y0 as f32 + resting.lid;
@@ -1256,6 +1270,15 @@ fn find_wall(vram: &[u8], mask: &mut [bool]) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_bin_holds_the_stray() {
+        let bins = [(40, 140, 40), (72, 140, 40), (160, 140, 40)];
+        // In both of the first two bins' tiles.
+        assert_eq!(holding(&bins, 76), Some(1));
+        assert_eq!(holding(&bins, 50), Some(0));
+        assert_eq!(holding(&bins, 130), None);
+    }
     use crate::cga::cga_emu::{FRAMEBUFFER_SIZE, convert_cga_to_rgba};
 
     fn set(vram: &mut [u8], x: usize, y: usize, c: u8) {
