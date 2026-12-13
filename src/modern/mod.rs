@@ -15,7 +15,7 @@ use log::{info, warn};
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use resvg::usvg;
 
-use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, cga_rgb, convert_cga_to_rgba};
+use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, convert_cga_to_rgba};
 use crate::scene::{self, CatInfo, CatPose, Dive, Rect};
 
 mod alley;
@@ -701,11 +701,9 @@ impl ModernRenderer {
                 .partition(|c| frame.bonus.is_some_and(|y| bonus::is_total(c, y)));
             self.lettering
                 .draw(out, view, &text, (frame.palette, background));
-            if let Some(first) = won.first() {
+            if !won.is_empty() {
                 let line: String = won.iter().map(|c| char::from(c.ch)).collect();
-                let colour = cga_rgb(frame.palette, background, first.fg);
-                self.lettering
-                    .banner(out, view, &line, bonus::TOTAL_AT, colour);
+                self.lettering.banner(out, view, &line, bonus::TOTAL_AT);
             }
         }
     }

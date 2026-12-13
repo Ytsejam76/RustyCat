@@ -858,7 +858,9 @@ pub struct CGAEmulator {
     fb: Arc<Framebuffer>, // shareable VRAM + flag
 
     // game-only / UI-only mutable fields (NOT shared)
-    cursor_x: u32,   // pixel x
+    cursor_x: u32, // pixel x
+    /// Whether the text being printed is a won bonus.
+    festive: bool,
     cursor_y: u32,   // pixel y
     cursor_col: u32, // 0..TEXT_WIDTH-1
     cursor_row: u32, // 0..TEXT_HEIGHT-1
@@ -878,6 +880,7 @@ impl CGAEmulator {
         Self {
             fb: Arc::new(Framebuffer::new()),
             cursor_x: 0,
+            festive: false,
             cursor_y: 0,
             cursor_col: 0,
             cursor_row: 0,
@@ -1046,6 +1049,7 @@ impl CGAEmulator {
             ch: glyph,
             fg,
             bg,
+            festive: self.festive,
         });
     }
 
@@ -1083,6 +1087,14 @@ impl CGAEmulator {
             self.cursor_col = next;
             self.cursor_x = self.cursor_col * 8;
         }
+    }
+
+    /// [`Self::print_string`] for a won bonus: the modern look letters it to
+    /// celebrate.
+    pub fn print_festive(&mut self, s: &str) {
+        self.festive = true;
+        self.print_string(s);
+        self.festive = false;
     }
 
     /// Print a UTF-8 string using 8x8 glyphs at the text cursor.

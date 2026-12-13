@@ -240,7 +240,7 @@ impl AlleyCat {
         gc.set_cursor(u32::from(y >> 3), 0x12);
         gc.set_color(3, 0);
         let digits: String = bonus[3..7].iter().map(|d| char::from(b'0' + d)).collect();
-        gc.print_string(&digits);
+        gc.print_festive(&digits);
     }
 
     /// CS:3A6C — "BONUS MULTIPLIER: nn" at row 10, column 10.
@@ -250,7 +250,7 @@ impl AlleyCat {
         message[19] = ds()[CUPID_MULTIPLIER_TEXT + text + 1];
         gc.set_cursor(10, 10);
         gc.set_color(3, 0);
-        gc.print_string(&String::from_utf8_lossy(&message));
+        gc.print_festive(&String::from_utf8_lossy(&message));
     }
 
     /// CS:39FA — keep what the bonus texts cover in Cupid's room.
