@@ -1,7 +1,7 @@
 use log::{info, trace};
 use pixels::{Pixels, SurfaceTexture};
 use rusty_cat::config::Look;
-use rusty_cat::modern::{ModernRenderer, View};
+use rusty_cat::modern::{ModernRenderer, Notice, View};
 use rusty_cat::sprite_display::{SpriteDisplay, redraw_with_custom_bg};
 use rusty_cat::{config, game_data};
 use std::path::PathBuf;
@@ -32,6 +32,82 @@ struct SpriteDisplayState {
 
 /// How often the window checks for a new frame (~60 Hz).
 const FRAME_INTERVAL: Duration = Duration::from_micros(16_667);
+
+/// How often to look for `cat.exe` while it is missing.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+
+/// The window while there is no game data: it says what is missing, and the
+/// game starts once that turns up.
+struct Waiting {
+    exe_paths: Vec<PathBuf>,
+    notice: Notice,
+    lines: Vec<String>,
+    next_look: Instant,
+}
+
+impl Waiting {
+    fn new(exe_paths: Vec<PathBuf>) -> Self {
+        let lines = Self::lines(&exe_paths);
+        Self {
+            exe_paths,
+            notice: Notice::new(),
+            lines,
+            next_look: Instant::now() + LOOK_AGAIN,
+        }
+    }
+
+    /// What to tell the player, the heading first.
+    fn lines(exe_paths: &[PathBuf]) -> Vec<String> {
+        let name = game_data::EXE_NAME;
+        let found = game_data::candidate_paths(exe_paths)
+            .into_iter()
+            .find(|p| p.is_file());
+        // beside the program, however it was started
+        let folder = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.display().to_string()))
+            .unwrap_or_else(|| "the game's folder".to_string());
+        let mut lines = vec![
+            format!("{name} is missing"),
+            String::new(),
+            format!("Rusty Paws needs your own copy of {name}."),
+        ];
+        match found {
+            Some(path) => lines.extend([
+                "This one can't be used (see the log):".to_string(),
+                path.display().to_string(),
+            ]),
+            None => lines.extend(["Copy it into this folder:".to_string(), folder]),
+        }
+        lines.extend([
+            "The game then starts by itself.".to_string(),
+            String::new(),
+            "Ctrl+Y quits.".to_string(),
+        ]);
+        lines
+    }
+
+    /// Look for the data again when due: whether it is loaded now, and
+    /// whether what there is to say changed.
+    fn look(&mut self, now: Instant) -> (bool, bool) {
+        if now < self.next_look {
+            return (false, false);
+        }
+        self.next_look = now + LOOK_AGAIN;
+        match game_data::init_from_candidates(&self.exe_paths) {
+            Ok(source) => {
+                info!("game data loaded from {source}");
+                (true, true)
+            }
+            Err(_) => {
+                let lines = Self::lines(&self.exe_paths);
+                let changed = lines != self.lines;
+                self.lines = lines;
+                (false, changed)
+            }
+        }
+    }
+}
 
 struct App {
     window: Option<Arc<Window>>,
@@ -64,6 +140,8 @@ struct App {
     /// modern one when its art is loaded, so the game opens in it rather
     /// than showing the classic screen meanwhile.
     start_game: Arc<AtomicBool>,
+    /// Set while the game data is missing.
+    waiting: Option<Waiting>,
     /// Size of the pixel buffer.
     canvas: (u32, u32),
     /// Presenting waits for the display's refresh (the modern look, which
@@ -122,6 +200,7 @@ impl App {
             modern: None,
             modern_loading: None,
             start_game,
+            waiting: None,
             canvas: (width, height),
             vsync: false,
             next_frame: Instant::now(),
@@ -137,7 +216,7 @@ impl App {
             .with_inner_size(winit::dpi::PhysicalSize::new(scaled_w, scaled_h))
             // A window in the modern look shows once its art is ready, not
             // black meanwhile (fullscreen shows black: it takes the screen).
-            .with_visible(self.look == Look::Original || self.fullscreen);
+            .with_visible(self.look == Look::Original || self.fullscreen || self.waiting.is_some());
 
         let window = Arc::new(
             event_loop
@@ -213,6 +292,17 @@ impl App {
         if let Some(window) = &self.window {
             window.request_redraw();
         }
+    }
+
+    /// The game data is there: load the art and let the game start (at once
+    /// in the classic look, else when the art is ready).
+    fn begin(&mut self, window: &Window) {
+        let size = window.inner_size();
+        self.load_modern(View::fit(size.width, size.height));
+        if self.look == Look::Original {
+            self.start_game.store(true, Ordering::Release);
+        }
+        window.request_redraw();
     }
 
     /// Start loading the modern look's art for `view`.
@@ -297,10 +387,10 @@ impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none() {
             let window = self.init_screen(event_loop);
-            let size = window.inner_size();
-            self.load_modern(View::fit(size.width, size.height));
-            if self.look == Look::Original {
-                self.start_game.store(true, Ordering::Release);
+            if self.waiting.is_none() {
+                self.begin(&window);
+            } else {
+                window.request_redraw();
             }
             self.window = Some(window);
             info!("window created, entering main loop");
@@ -352,6 +442,24 @@ impl ApplicationHandler for App {
                         }
                         _ => {}
                     }
+                }
+
+                // With no game there is only quitting and the window's size:
+                // the rest would need the data.
+                if self.waiting.is_some() {
+                    use winit::keyboard::KeyCode as K;
+                    let pressed = state == ElementState::Pressed;
+                    match key_code {
+                        K::ControlLeft | K::ControlRight => self.ctrl_down = pressed,
+                        K::KeyY if pressed && self.ctrl_down => event_loop.exit(),
+                        K::Enter | K::NumpadEnter
+                            if pressed && (self.alt_down || self.ctrl_down) =>
+                        {
+                            self.toggle_fullscreen();
+                        }
+                        _ => {}
+                    }
+                    return;
                 }
 
                 if state == ElementState::Pressed {
@@ -424,6 +532,17 @@ impl ApplicationHandler for App {
                 if self.window.is_none() {
                     return;
                 }
+                if self.waiting.is_some() {
+                    self.fit_canvas(true);
+                    let view = View::fit(self.canvas.0, self.canvas.1);
+                    let pixels = self.pixels.as_mut().expect("pixels not initialized");
+                    let waiting = self.waiting.as_mut().expect("checked");
+                    waiting
+                        .notice
+                        .draw(pixels.frame_mut(), &view, &waiting.lines);
+                    let _ = pixels.render();
+                    return;
+                }
                 // Clear before rendering, so a frame drawn meanwhile is
                 // picked up next time. A redraw the game didn't ask for
                 // (resize, expose) always presents.
@@ -488,6 +607,22 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(waiting) = &mut self.waiting {
+            let (found, changed) = waiting.look(Instant::now());
+            let next = waiting.next_look;
+            if found {
+                self.waiting = None;
+            }
+            match self.window.clone() {
+                Some(window) if found => self.begin(&window),
+                Some(window) if changed => window.request_redraw(),
+                _ => {}
+            }
+            if !found {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(next));
+                return;
+            }
+        }
         // Picks up the art when loaded (and so starts the game), whatever
         // the look by then.
         let just_loaded = self.modern.is_none() && self.modern_ready();
@@ -567,13 +702,17 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     // Original game data: --exe <path> takes precedence over the config file.
     let mut exe_paths: Vec<PathBuf> = exe_arg().into_iter().collect();
     exe_paths.extend(config.game_exe.clone());
-    match game_data::init_from_candidates(&exe_paths) {
-        Ok(source) => info!("game data loaded from {source}"),
+    // Without it the window still opens, and says what is missing.
+    let waiting = match game_data::init_from_candidates(&exe_paths) {
+        Ok(source) => {
+            info!("game data loaded from {source}");
+            None
+        }
         Err(err) => {
             eprintln!("{err:#}");
-            std::process::exit(1);
+            Some(Waiting::new(exe_paths))
         }
-    }
+    };
 
     info!("starting up");
     let event_loop = EventLoop::new()?;
@@ -592,6 +731,7 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         Arc::clone(&pause_flag),
         Arc::clone(&start_game),
     );
+    app.waiting = waiting;
 
     game_fb.set_modern_look(config.graphics.look == Look::Modern);
     let game_config = config.clone();
