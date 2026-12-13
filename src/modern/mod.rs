@@ -27,6 +27,7 @@ mod couple;
 mod creatures;
 mod cupid;
 mod fence;
+mod floor;
 mod laundry;
 mod library;
 mod motion;

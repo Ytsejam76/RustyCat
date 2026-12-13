@@ -330,6 +330,8 @@ pub(super) struct Alley {
     last_stray: Option<usize>,
     /// What picks the next stray (xorshift).
     luck: u64,
+    /// The pavement and what grows on it.
+    floor: super::floor::Floor,
     /// The litter, as on the title, and the pieces rasterised for one view
     /// (its scale key), each at the size of the piece it replaces.
     litter: Vec<super::Art>,
@@ -387,7 +389,12 @@ impl Alley {
             }
             px
         });
+        let luck = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0x9E37_79B9, |d| d.as_nanos() as u64)
+            | 1;
         Self {
+            floor: super::floor::Floor::new((luck >> 8) as u32),
             wall,
             raster: None,
             windows,
@@ -420,10 +427,7 @@ impl Alley {
             thrown: parse_as(&thrown::SVGS, "alley/thrown"),
             stray: None,
             last_stray: None,
-            luck: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0x9E37_79B9, |d| d.as_nanos() as u64)
-                | 1,
+            luck,
             fence,
             fence_raster: None,
             base: None,
@@ -977,30 +981,23 @@ impl Alley {
                 self.mask[y * WIDTH..(y + 1) * WIDTH].fill(true);
             }
         }
-        // The game's litter: its own place, and the pavement around where
-        // the modern piece goes (what passes in front stays).
-        if self.litter_for(view, fence.0, dirt, bins).is_none() {
-            return false;
-        }
+        // The game's flat ground, all of it: the modern pavement is there.
         let pavement = pixel(vram, 0, HEIGHT - 1);
-        for d in dirt {
-            for y in d.y as usize..((d.y + d.h) as usize).min(HEIGHT) {
-                for x in d.x as usize..((d.x + d.w) as usize).min(WIDTH) {
+        for y in FENCE_BOTTOM as usize..HEIGHT {
+            for x in 0..WIDTH {
+                if pixel(vram, x, y) == pavement {
                     self.mask[y * WIDTH + x] = true;
                 }
             }
         }
-        if let Some((_, pieces)) = &self.litter_raster {
-            for (x, y, p) in pieces {
-                let (x0, y0) = (x.max(0.0) as usize, y.max(0.0) as usize);
-                let x1 = ((x + p.width() as f32 / view.scale).ceil() as usize).min(WIDTH);
-                let y1 = ((y + p.height() as f32 / view.scale).ceil() as usize).min(HEIGHT);
-                for yy in y0..y1 {
-                    for xx in x0..x1 {
-                        if pixel(vram, xx, yy) == pavement {
-                            self.mask[yy * WIDTH + xx] = true;
-                        }
-                    }
+        // The game's litter: its own place (what passes in front stays).
+        if self.litter_for(view, fence.0, dirt, bins).is_none() {
+            return false;
+        }
+        for d in dirt {
+            for y in d.y as usize..((d.y + d.h) as usize).min(HEIGHT) {
+                for x in d.x as usize..((d.x + d.w) as usize).min(WIDTH) {
+                    self.mask[y * WIDTH + x] = true;
                 }
             }
         }
@@ -1028,6 +1025,7 @@ impl Alley {
             return false;
         }
         self.follow_stray(fence.0, pop, Instant::now());
+        self.floor.prepare(view, fence.0);
         let (
             Some((_, wall)),
             Some((_, art)),
@@ -1093,6 +1091,15 @@ impl Alley {
                     fence_layer,
                     view.left.round() as i32,
                     view.top.round() as i32,
+                );
+            }
+            if let Some(p) = self.floor.picture() {
+                super::blend(
+                    &mut base,
+                    view.width,
+                    p,
+                    view.x(0.0).round() as i32,
+                    view.y(self.floor.top()).round() as i32,
                 );
             }
             if let Some(bins) = bins {

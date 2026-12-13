@@ -269,6 +269,7 @@ fn kind_of(file: &str) -> &'static str {
         Some("sleeping_dogs") => "dogs/sleeping",
         Some("alley") => "alley/backdrop",
         Some("fence") => "alley/fence",
+        Some("floor") => "alley/pavement",
         Some("laundry") => "alley/laundry",
         Some("mouse") => "alley/mice",
         Some("pawprints") => "alley/pawprints",
