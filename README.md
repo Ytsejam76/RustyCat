@@ -85,7 +85,7 @@ The keys of the original game:
 | Esc | Pause ("paws mode") |
 | Ctrl+S | Sound on/off |
 | Ctrl+R | Restart the game |
-| Ctrl+M | Back to the difficulty menu |
+| Ctrl+M | Back to the difficulty menu (classic look; the modern look starts a new game) |
 | Ctrl+Y | Quit |
 | Ctrl+9 | Cheat: nine lives |
 
