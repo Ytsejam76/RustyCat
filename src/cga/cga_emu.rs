@@ -7,6 +7,7 @@ use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
 use crate::scene::{
+    Dancer,
     Bowl, CatInfo, CatPatch, Dive, Eating, FOOTPRINT_ROWS, Footprints, Garment, HoleMouse,
     MouseInfo, PoolScene, Rect, SceneState, SleepingDog,
 };
@@ -166,6 +167,8 @@ pub struct Framebuffer {
     /// What is in the pool, while the game is in it.
     pool: Mutex<Option<Arc<PoolScene>>>,
     couple: Mutex<Option<(u32, u32)>>,
+    /// The dancing cats, while they dance.
+    dancers: Mutex<Option<Arc<Vec<Dancer>>>>,
     /// The room on the screen and the screen as the game drew it, before
     /// anything moved in it.
     room: Mutex<Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>>,
@@ -269,6 +272,8 @@ pub struct ModernFrame {
     /// Where the couple of the love scene are (the corner of the game's
     /// sprite), while they are on the screen.
     pub couple: Option<(u32, u32)>,
+    /// The cats dancing on a screen of their own, after Cupid's room.
+    pub dancers: Option<Arc<Vec<Dancer>>>,
     /// The room on the screen and the screen as the game drew it (see
     /// `Framebuffer::room_drawn`).
     pub room: Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>,
@@ -314,6 +319,7 @@ impl Framebuffer {
             thrown: Mutex::new(None),
             pool: Mutex::new(None),
             couple: Mutex::new(None),
+            dancers: Mutex::default(),
             room: Mutex::new(None),
             library: Mutex::default(),
             aviary: Mutex::default(),
@@ -394,6 +400,12 @@ impl Framebuffer {
     /// are gone); in the modern look it draws them, the game does not.
     pub fn set_couple(&self, at: Option<(u32, u32)>) {
         *self.couple.lock().expect("couple mutex poisoned") = at;
+        self.set_needs_redraw();
+    }
+
+    /// Called by the game as the cats start dancing and when they stop.
+    pub fn set_dancers(&self, dancers: Option<Vec<Dancer>>) {
+        *self.dancers.lock().expect("dancers mutex poisoned") = dancers.map(Arc::new);
         self.set_needs_redraw();
     }
 
@@ -747,6 +759,7 @@ impl Framebuffer {
             thrown: *self.thrown.lock().expect("thrown mutex poisoned"),
             pool: self.pool.lock().expect("pool mutex poisoned").clone(),
             couple: *self.couple.lock().expect("couple mutex poisoned"),
+            dancers: self.dancers.lock().expect("dancers mutex poisoned").clone(),
             room: self.room.lock().expect("room mutex poisoned").clone(),
             library: *self.library.lock().expect("library mutex poisoned"),
             aviary: *self.aviary.lock().expect("aviary mutex poisoned"),

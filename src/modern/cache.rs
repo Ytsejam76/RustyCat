@@ -282,6 +282,7 @@ fn kind_of(file: &str) -> &'static str {
         Some("text" | "score") => "screens/text and score",
         Some("bonus") => "screens/bonus",
         Some("couple") => "screens/love scene",
+        Some("dancers") => "screens/dancing cats",
         _ => "other/other",
     }
 }

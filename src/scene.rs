@@ -1213,6 +1213,15 @@ impl SceneState {
     }
 }
 
+/// One of the cats dancing after Cupid's room is won: the corner of the
+/// game's sprite, and whether it starts on the other of its two frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dancer {
+    pub x: u32,
+    pub y: u32,
+    pub off_beat: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
