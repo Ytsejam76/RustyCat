@@ -213,6 +213,8 @@ pub struct TextCell {
     /// Its colour and the cell's, as colour indices (0..4).
     pub fg: u8,
     pub bg: u8,
+    /// Part of a won bonus, which the modern look letters to celebrate.
+    pub festive: bool,
 }
 
 /// A written character, as on the screen: what the modern look sets in its
