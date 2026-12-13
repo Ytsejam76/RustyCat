@@ -26,8 +26,8 @@ The file is looked up in this order:
 5. `cat.exe` next to the RustyCat binary
 
 Only the known release of `cat.exe` is accepted: its data segment is checked
-against a hash, and RustyCat exits with an error listing the paths it tried if
-none of them works.
+against a hash. If none of these works, the window opens with a notice (and the
+paths tried are printed), and the game starts by itself once the file is there.
 
 ### Embedding the data in your own build
 

@@ -23,6 +23,8 @@ const FESTIVE: &[u8] = include_bytes!("../../assets/modern/fonts/LuckiestGuy-Reg
 /// A won bonus: its letters, and the edge round them.
 const GOLD: [u8; 3] = [255, 222, 70];
 const EDGE: [u8; 3] = [150, 30, 120];
+/// A notice's plain lines.
+const PALE: [u8; 3] = [220, 224, 232];
 /// The edge's width against the capitals' height.
 const EDGE_PER_CAP: f32 = 0.045;
 
@@ -33,6 +35,11 @@ const EM_PER_CELL: f32 = 1.15;
 /// The page's lines are spread this much farther apart than the grid's
 /// rows, evenly (less when the last line wouldn't fit).
 const LINE_SPACING: f32 = 1.4;
+
+/// A notice page (world units): the height of a line, and the room kept free
+/// at each side.
+const NOTICE_LINE: f32 = 14.0;
+const NOTICE_MARGIN: f32 = 8.0;
 
 /// A font, and what its glyphs are kept under.
 struct Face {
@@ -200,6 +207,34 @@ impl Lettering {
                 let colour = cga_rgb(palette, background, first.fg);
                 self.line(out, view.width, &line, at, (px, 0, false), colour);
             }
+        }
+    }
+
+    /// Set `lines` as a page centred on the canvas: the first as a heading,
+    /// each as big as the text grid's but no wider than the screen.
+    pub(super) fn page(&mut self, out: &mut [u8], view: &View, lines: &[String]) {
+        let room = (WIDTH as f32 - 2.0 * NOTICE_MARGIN) * view.scale;
+        let mut top = (HEIGHT as f32 - lines.len() as f32 * NOTICE_LINE) / 2.0;
+        for (n, line) in lines.iter().enumerate() {
+            let heading = n == 0;
+            let face = self.face(heading);
+            let mut px = CELL * EM_PER_CELL * view.scale;
+            let width = face.advance(line, px);
+            if width > room {
+                px *= room / width;
+            }
+            let Some(font) = &face.font else {
+                return;
+            };
+            let cap = font.metrics('H', px).height as f32;
+            let pen = view.x(WIDTH as f32 / 2.0) - face.advance(line, px) / 2.0;
+            let at = (pen, view.y(top + NOTICE_LINE / 2.0) + cap / 2.0);
+            if heading {
+                self.celebrate(out, view.width, line, at, (px, cap));
+            } else {
+                self.line(out, view.width, line, at, (px, 0, false), PALE);
+            }
+            top += NOTICE_LINE;
         }
     }
 

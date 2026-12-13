@@ -200,6 +200,25 @@ impl View {
     }
 }
 
+/// A page of words on black, for when there is no game to show: it needs
+/// none of the original's data, nor the rest of the modern look's art.
+pub struct Notice(text::Lettering);
+
+impl Notice {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(text::Lettering::new())
+    }
+
+    /// Black out `out` and set `lines` on it, the first as their heading.
+    pub fn draw(&mut self, out: &mut [u8], view: &View, lines: &[String]) {
+        for pixel in out.chunks_exact_mut(4) {
+            pixel.copy_from_slice(&[0, 0, 0, 255]);
+        }
+        self.0.page(out, view, lines);
+    }
+}
+
 /// A piece of art and the way it's drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Key {
