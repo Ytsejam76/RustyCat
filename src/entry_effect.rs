@@ -1,7 +1,8 @@
 use crate::blitting::bitblt_blocks;
-use crate::cga::cga_emu::CGAEmulator;
+use crate::cga::cga_emu::{BYTES_PER_LINE, CGAEmulator, PLANE_OFFSET};
 use crate::clock_tick::ClockTick;
 use crate::game_data::{WordTable, ds};
+use crate::scene::Dancer;
 use crate::sound_effects::Divisor;
 use crate::sound_service::SoundService;
 use crate::types::{BlockDesc, MemoryReference};
@@ -13,6 +14,25 @@ const DANCER_FRAMES: WordTable = WordTable(0x5012);
 const DANCER_DESC: BlockDesc = BlockDesc::new(0x23, 4);
 /// DS:52CA — the tune; a repeated note ends it.
 const TUNE: WordTable = WordTable(0x52CA);
+
+/// The level's dancers, as its blit list has them.
+fn dancers(difficulty_level: u16) -> Vec<Dancer> {
+    let mut entry = usize::from(DANCERS.get(usize::from(difficulty_level)));
+    let mut found = Vec::new();
+    loop {
+        let dest = usize::from(ds().peek_16(entry));
+        if dest == 0 {
+            return found;
+        }
+        let in_plane = dest % PLANE_OFFSET;
+        found.push(Dancer {
+            x: (in_plane % BYTES_PER_LINE * 4) as u32,
+            y: (in_plane / BYTES_PER_LINE * 2 + usize::from(dest >= PLANE_OFFSET)) as u32,
+            off_beat: ds().peek_16(entry + 2) & 2 != 0,
+        });
+        entry += 4;
+    }
+}
 
 #[derive(Default, Clone)]
 pub(crate) struct EntryEffect {
@@ -49,6 +69,10 @@ impl EntryEffect {
         self.sound_seq_byte_index = 0; // DS:52C6
         self.sound_cur_divisor = 0; // DS:52C8
 
+        // The modern look draws its own cats, where the game puts these.
+        gc.framebuffer_ref()
+            .set_dancers(Some(dancers(difficulty_level)));
+
         loop {
             // Draw one pass of the scripted blit list (difficulty-indexed), using bit1 toggle.
             self.blit_entry_script_pass(gc, difficulty_level, sound_service); // CS:5368
@@ -74,6 +98,7 @@ impl EntryEffect {
             }
         }
 
+        gc.framebuffer_ref().set_dancers(None);
         sound_service.stop_player();
     }
 

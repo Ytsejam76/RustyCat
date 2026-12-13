@@ -244,6 +244,7 @@ fn main() {
                     room: frame.room.clone(),
                     library: frame.library,
                     aviary: frame.aviary,
+                    dancers: frame.dancers.clone(),
                     broom: frame.broom,
                     footprints: frame.footprints.clone(),
                     dive: frame.dive,

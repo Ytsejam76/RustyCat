@@ -27,6 +27,7 @@ mod cheese_room;
 mod couple;
 mod creatures;
 mod cupid;
+mod dancers;
 mod fence;
 mod floor;
 mod laundry;
@@ -221,6 +222,7 @@ pub struct ModernRenderer {
     library: library::Library,
     aviary_room: cheese_room::CheeseRoom,
     aviary: aviary::Aviary,
+    dancers: dancers::Dancers,
     pawprints: pawprints::Pawprints,
     sleeping_dogs: sleeping_dogs::SleepingDogs,
     walking_dogs: walking_dog::WalkingDogs,
@@ -343,6 +345,7 @@ impl ModernRenderer {
             library: library::Library::new(),
             aviary_room: cheese_room::CheeseRoom::new(&cheese_room::AVIARY),
             aviary: aviary::Aviary::new(),
+            dancers: dancers::Dancers::new(),
             pawprints: pawprints::Pawprints::new(),
             sleeping_dogs: sleeping_dogs::SleepingDogs::new(),
             walking_dogs: walking_dog::WalkingDogs::new(),
@@ -394,6 +397,7 @@ impl ModernRenderer {
         self.standing_since.is_some()
             || self.mice.animating()
             || self.alley.fading()
+            || self.dancers.dancing()
             || self.pool.animating()
             || self.cheese_room.animating()
             || self.dive_seen.is_some()
@@ -513,6 +517,13 @@ impl ModernRenderer {
     pub fn render(&mut self, frame: &ModernFrame, out: &mut [u8], view: &View) {
         cache::use_resolution(view.key());
         self.follow_scale(view, Instant::now());
+        // The cats dance on a screen of their own.
+        if let Some(dancers) = &frame.dancers {
+            self.dancers.draw(out, view, dancers, Instant::now());
+            self.cat_drawn = None;
+            return;
+        }
+        self.dancers.stop();
         // The game flashes the background behind the bonus climb (green,
         // by colour 0); the modern look holds it black.
         let background = if frame.heads.is_empty() {
