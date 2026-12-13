@@ -171,6 +171,8 @@ pub struct Framebuffer {
     room: Mutex<Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>>,
     /// The library's moving things (see `LibraryThings`).
     library: Mutex<LibraryThings>,
+    /// The bird cage room's cage and bird (see `AviaryThings`).
+    aviary: Mutex<AviaryThings>,
 }
 
 /// The library's spider and flower pots, as the modern look draws them.
@@ -181,6 +183,18 @@ pub struct LibraryThings {
     /// The flower pots still there, and the corner of each one's patch.
     pub pots: [bool; 3],
     pub pot_at: [(u32, u32); 3],
+}
+
+/// The bird cage room's cage and bird, as the modern look draws them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AviaryThings {
+    /// The cage's sprite's corner, and whether it lies broken.
+    pub cage: Option<(u32, u32, bool)>,
+    /// The way it was last pushed: -1 left, 1 right.
+    pub pushed: i8,
+    /// The bird, once out: its corner, and the way it is going across and
+    /// down.
+    pub bird: Option<(u32, u32, i8, i8)>,
 }
 
 /// An object thrown from a window, as the modern look draws it.
@@ -260,6 +274,8 @@ pub struct ModernFrame {
     pub room: Option<(u8, Arc<[u8; FRAMEBUFFER_SIZE]>)>,
     /// The library's spider and pots, while its room is the one drawn.
     pub library: LibraryThings,
+    /// The cage and bird, while the bird cage room is the one drawn.
+    pub aviary: AviaryThings,
     /// The room's broom: the byte its sprite starts at, and its step.
     pub broom: Option<(usize, usize)>,
     /// The room floor's strips with footprints on them.
@@ -300,6 +316,7 @@ impl Framebuffer {
             couple: Mutex::new(None),
             room: Mutex::new(None),
             library: Mutex::default(),
+            aviary: Mutex::default(),
         }
     }
 
@@ -386,7 +403,21 @@ impl Framebuffer {
         let image = self.snapshot();
         *self.room.lock().expect("room mutex poisoned") = Some((room, image));
         *self.library.lock().expect("library mutex poisoned") = LibraryThings::default();
+        *self.aviary.lock().expect("aviary mutex poisoned") = AviaryThings::default();
         self.scene().broom = None;
+    }
+
+    /// The game drew the cage at `cage` (see `AviaryThings`), last pushed
+    /// the way `pushed`.
+    pub fn cage_drawn(&self, cage: (u32, u32, bool), pushed: i8) {
+        let mut aviary = self.aviary.lock().expect("aviary mutex poisoned");
+        aviary.cage = Some(cage);
+        aviary.pushed = pushed;
+    }
+
+    /// The game drew the bird (see `AviaryThings`).
+    pub fn bird_drawn(&self, bird: (u32, u32, i8, i8)) {
+        self.aviary.lock().expect("aviary mutex poisoned").bird = Some(bird);
     }
 
     /// The library's flower pots still there (`pots`), and the screen byte
@@ -718,6 +749,7 @@ impl Framebuffer {
             couple: *self.couple.lock().expect("couple mutex poisoned"),
             room: self.room.lock().expect("room mutex poisoned").clone(),
             library: *self.library.lock().expect("library mutex poisoned"),
+            aviary: *self.aviary.lock().expect("aviary mutex poisoned"),
             broom,
             footprints,
             dive,

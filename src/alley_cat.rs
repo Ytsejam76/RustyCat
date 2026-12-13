@@ -1007,6 +1007,11 @@ impl AlleyCat {
         self.scene_entry_transition(gc); // CS:1BF0
         self.active_room.init(gc);
         self.active_room.draw(gc); // CS:2790
+        if self.room == RoomId::BirdCageRoom {
+            // Noted before the cage is put on the table: the modern look
+            // draws its own.
+            gc.framebuffer_ref().room_drawn(self.room.into());
+        }
         if self.room == RoomId::SpiderLibraryRoom {
             // The modern look draws the room, its pots and spider itself.
             gc.framebuffer_ref().room_drawn(self.room.into());
@@ -2161,12 +2166,14 @@ impl AlleyCat {
     fn publish_room(&self, gc: &CGAEmulator) {
         gc.framebuffer_ref().set_game_room(self.room.into());
         // It has art for the cat in the alley, the library, the Swiss cheese
-        // room, the sleeping dogs room and Cupid's room, so far.
+        // room, the bird cage room, the sleeping dogs room and Cupid's room,
+        // so far.
         gc.framebuffer_ref().set_cat_replaceable(matches!(
             self.room,
             RoomId::MainOutside
                 | RoomId::SpiderLibraryRoom
                 | RoomId::SwissCheeseRoom
+                | RoomId::BirdCageRoom
                 | RoomId::SleepingDogsRoom
                 | RoomId::CupidLoveRoom
         ));

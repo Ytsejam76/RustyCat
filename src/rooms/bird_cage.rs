@@ -142,6 +142,8 @@ impl Aviary {
             self.cage_back.with_desc(CAGE_DESC),
             MemoryReference::from_addr(CAGE, CAGE_DESC),
         );
+        let cage = (self.cage_x, u32::from(self.cage_y), false);
+        gc.framebuffer_ref().cage_drawn(cage, self.push_dir);
         gc.set_needs_redraw();
     }
 
@@ -159,6 +161,8 @@ impl Aviary {
             self.broken_back.with_desc(BROKEN_DESC),
             MemoryReference::from_addr(BROKEN_CAGE, BROKEN_DESC),
         );
+        let cage = (self.cage_x, u32::from(self.cage_y), true);
+        gc.framebuffer_ref().cage_drawn(cage, self.push_dir);
         gc.set_needs_redraw();
     }
 
@@ -185,6 +189,8 @@ impl Aviary {
             self.bird_back.with_desc(BIRD_DESC),
             MemoryReference::from_addr(sprite, BIRD_DESC),
         );
+        let bird = (self.bird_x, u32::from(self.bird_y), self.dx, self.dy);
+        gc.framebuffer_ref().bird_drawn(bird);
         gc.set_needs_redraw();
     }
 
