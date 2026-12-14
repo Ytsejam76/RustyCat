@@ -50,12 +50,11 @@ const DAMAGED: f32 = 0.3;
 const JOINT: f32 = 0.012;
 const JOINT_COLOUR: (u8, u8, u8) = (38, 32, 42);
 /// How thick a slab is at the near edge (world units), how much more or less
-/// one may stand, its side's colour under the top and at the ground, and the
-/// colour of the lit lip between top and side.
-const THICKNESS: f32 = 1.3;
+/// one may stand, and its side's colour under the top and at the ground: a
+/// thin shadow, as a pale or deep side reads as a hole's wall.
+const THICKNESS: f32 = 0.6;
 const UNEVEN: f32 = 0.12;
-const SIDE: ((u8, u8, u8), (u8, u8, u8)) = ((99, 89, 106), (72, 63, 80));
-const LIP: (u8, u8, u8) = (146, 134, 148);
+const SIDE: ((u8, u8, u8), (u8, u8, u8)) = ((62, 54, 68), (48, 41, 54));
 
 /// This many clumps grow along the fence's foot, each of up to `CLUMP`
 /// plants, none further below it than `PLANT_DEPTH` world units.
@@ -247,8 +246,7 @@ fn fill_moved(group: &usvg::Group, to: &impl Fn(Point) -> Point, canvas: &mut Pi
 }
 
 /// Give what is drawn on `layer` a side `thick` pixels deep under it, darker
-/// towards the ground: a lit lip first, and a line of the joints' colour
-/// last.
+/// towards the ground, with a line of the joints' colour last.
 fn extrude(layer: &mut Pixmap, thick: usize) {
     let (w, h) = (layer.width() as usize, layer.height() as usize);
     let data = layer.data_mut();
@@ -272,8 +270,6 @@ fn extrude(layer: &mut Pixmap, thick: usize) {
             let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t) as u8;
             let side = if since == thick {
                 line
-            } else if since == 1 {
-                LIP
             } else {
                 (
                     mix(top.0, ground.0),
@@ -526,7 +522,8 @@ mod tests {
         extrude(&mut layer, 3);
         let px: Vec<&[u8]> = layer.data().chunks_exact(4).collect();
         assert_eq!(px[0], [200, 200, 200, 255]);
-        assert_eq!(px[1][..3], [146, 134, 148]);
+        // darker than the top from the start, and darker still below
+        assert!(px[1][3] == 255 && px[1][0] <= SIDE.0.0);
         assert!(px[2][3] == 255 && px[2][0] < px[1][0]);
         assert_eq!(px[3][..3], [38, 32, 42]);
         assert_eq!(px[4][3], 0);
