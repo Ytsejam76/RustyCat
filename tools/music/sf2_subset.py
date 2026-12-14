@@ -1,6 +1,9 @@
 """Cut a few presets out of a SoundFont 2 file into a small one.
 
-    python3 tools/music/sf2_subset.py IN.sf2 OUT.sf2 BANK:PRESET [BANK:PRESET ...]
+    python3 tools/music/sf2_subset.py IN.sf2 OUT.sf2 BANK:PRESET[=BANK:PRESET] ...
+
+A preset may be given another number in the small font: `8:80=0:80` takes
+bank 8's preset 80 and calls it bank 0's.
 
 Keeps the named presets, the instruments they use and the samples those use
 (with any stereo partner), and only those samples' audio; every index and
@@ -49,7 +52,9 @@ def chunk(cid, body):
 
 def main():
     src, dst, *wanted = sys.argv[1:]
-    wanted = [tuple(int(v) for v in w.split(':')) for w in wanted]
+    number = lambda w: tuple(int(v) for v in w.split(':'))
+    renamed = {number(w.split('=')[0]): number(w.split('=')[-1]) for w in wanted}
+    wanted = list(renamed)
     riff = open(src, 'rb').read()
     L = lists(riff)
     info, sdta, pdta = L['INFO'], L['sdta'], L['pdta']
@@ -140,6 +145,9 @@ def main():
 
     p_hdr, p_bag, p_gen, p_mod = rebuild(phdr, keep_presets, 24, R['pbag'], R['pgen'], R['pmod'],
                                          lambda op, a: inst_map[a] if op == GEN_INSTRUMENT else a)
+    for n, rec in enumerate(p_hdr):
+        bank, preset = renamed[u16(rec, 22), u16(rec, 20)]
+        p_hdr[n] = rec[:20] + struct.pack('<HH', preset, bank) + rec[24:]
     i_hdr, i_bag, i_gen, i_mod = rebuild(inst, used_inst, 20, R['ibag'], R['igen'], R['imod'],
                                          lambda op, a: samp_map[a] if op == GEN_SAMPLE else a)
     # terminal records

@@ -203,6 +203,10 @@ pub struct AlleyCat {
     /// The modern look's title music.
     music: crate::sound::theme::Music,
     canary: crate::sound::canary::Canary,
+    /// The modern look's sound effects, and where the cat was going when
+    /// they were last thought of.
+    effects: crate::sound::effects::Effects,
+    cat_was: (RoomId, VertDirection),
 
     frame_update_timer: ClockTick, // u16, DS:057D — BIOS tick snapshot
     some_animation_frame: u32,     // u16, DS:057F — per-frame cadence value
@@ -354,6 +358,8 @@ impl AlleyCat {
 
             sound_service: SoundService::new(config),
             music: crate::sound::theme::Music::new(),
+            effects: crate::sound::effects::Effects::new(),
+            cat_was: (RoomId::MainOutside, VertDirection::Still),
             canary: crate::sound::canary::Canary::new(),
 
             frame_update_timer: now, // u16, DS:057D    — BIOS tick snapshot
@@ -529,7 +535,7 @@ impl AlleyCat {
                     // 0081..0099
                     self.update_high_score();
                     self.music.stop();
-                    self.sound_service.mute_alley_beat(false);
+                    self.sound_service.mute_beat(false);
                     self.cur_difficulty_level = 0;
                     self.set_room(RoomId::MainOutside);
                     self.set_palette_and_bg_color(gc);
@@ -548,7 +554,7 @@ impl AlleyCat {
                 Phase::Config => {
                     // 00a3..00a9
                     self.music.stop();
-                    self.sound_service.mute_alley_beat(false);
+                    self.sound_service.mute_beat(false);
                     self.sound_service.stop_player();
                     // The modern look goes from the title straight to the
                     // alley, at the difficulty last chosen (house cat if
@@ -657,6 +663,7 @@ impl AlleyCat {
                     }
 
                     self.scene_music(gc);
+                    self.cat_sounds(gc);
 
                     if self.handle_keys(gc, kb) {
                         info!("Exit requested, quitting main loop");
@@ -1055,6 +1062,7 @@ impl AlleyCat {
             return true;
         }
         self.scene_music(gc);
+        self.cat_sounds(gc);
         self.sync_and_poll_inputs(kb);
         self.sound_service.tick(
             self.room,
@@ -1716,19 +1724,55 @@ impl AlleyCat {
     /// goes on silently, so that the game does not change); elsewhere, and in
     /// the original look, the sound is the beeper's. While the dog is about,
     /// wherever it is, its music plays instead.
+    /// The modern look's own effects are heard.
+    fn effects_heard(&self, gc: &CGAEmulator) -> bool {
+        gc.framebuffer_ref().modern_look() && self.sound_service.sound_on()
+    }
+
+    /// The cat's jumps, falls and landings, for the ear.
+    fn cat_sounds(&mut self, gc: &CGAEmulator) {
+        use crate::sound::effects::{Effect, heard};
+        let (room, before) = self.cat_was;
+        let now = self.cat.vert_dir;
+        self.cat_was = (self.room, now);
+        // none for swimming, nor for what a change of rooms did
+        if room != self.room || room == RoomId::FishbowlPool || before == now {
+            return;
+        }
+        if now.is_still() {
+            self.effects.landed();
+        }
+        // the floor, where a fall stops of itself (CS:0CF0)
+        let floor = GAMEPLAY.cat_jump_primary_peak_phase - Y_PHASE_BIAS;
+        let effect = heard(before, now, self.cat.leapt_down, self.cat.y >= floor);
+        if let Some(effect) = effect.filter(|&e| e != Effect::Catch && self.effects_heard(gc)) {
+            self.effects.play(effect);
+        }
+    }
+
+    /// The two notes of a catch, or the modern look's sound for it.
+    fn catch_sound(&mut self, gc: &CGAEmulator, first: Divisor, second: Divisor) {
+        if self.effects_heard(gc) {
+            self.effects.play(crate::sound::effects::Effect::Catch);
+        } else {
+            self.sound_service.play_two_notes(first, second);
+        }
+    }
+
     fn scene_music(&mut self, gc: &CGAEmulator) {
         use crate::sound::theme::Piece;
         let wanted = match self.room {
             _ if self.dog.present() || self.dog.heralded.is_some() => Some(Piece::Dog),
             RoomId::MainOutside => Some(Piece::Alley),
             RoomId::BirdCageRoom => Some(Piece::Aviary),
+            RoomId::FishbowlPool => Some(Piece::Pool),
             _ => None,
         }
         .filter(|_| gc.framebuffer_ref().modern_look() && self.sound_service.sound_on());
         match wanted {
             Some(piece) => self.music.start(piece),
             None => {
-                if [Piece::Alley, Piece::Aviary, Piece::Dog]
+                if [Piece::Alley, Piece::Aviary, Piece::Dog, Piece::Pool]
                     .into_iter()
                     .any(|p| self.music.is_playing(p))
                 {
@@ -1736,9 +1780,10 @@ impl AlleyCat {
                 }
             }
         }
-        // the beeper's beat and the dog's alarm give way to the music
+        // the beeper's beat gives way to the modern look's sounds, and the
+        // dog's alarm to its music
         let playing = wanted.is_some_and(|p| self.music.is_playing(p));
-        self.sound_service.mute_alley_beat(playing);
+        self.sound_service.mute_beat(self.effects_heard(gc));
         self.sound_service
             .mute_dog_alarm(playing && wanted == Some(Piece::Dog));
     }
@@ -2109,8 +2154,7 @@ impl AlleyCat {
             }
 
             // CS:356F
-            self.sound_service
-                .play_two_notes(Divisor(0x05DC), Divisor(0x0425));
+            self.catch_sound(gc, Divisor(0x05DC), Divisor(0x0425));
             if self.pool.eaten_this_pass() == 0 {
                 self.cat.restore_background(gc);
             }
@@ -2360,7 +2404,7 @@ impl AlleyCat {
                     self.cat.set_control_state(0);
                     self.collision = false;
                     if self.cat.dangling != DanglingState::Normal {
-                        self.play_impact_chirp();
+                        self.play_impact_chirp(gc);
                     }
                 } else {
                     phase = (phase + control_step) & 0xFF;
@@ -2376,7 +2420,7 @@ impl AlleyCat {
                             self.cat.set_control_state(0);
                             self.collision = false;
                             if self.cat.dangling != DanglingState::Normal {
-                                self.play_impact_chirp();
+                                self.play_impact_chirp(gc);
                             }
                         } else if phase > GAMEPLAY.cat_jump_secondary_peak_phase {
                             self.cupid_event_trigger = true;
@@ -2467,7 +2511,7 @@ impl AlleyCat {
                         self.cupid_event_trigger = true; // DS:0551
                     } else {
                         self.initialize_cat_state_2(gc);
-                        self.enter_room_transition();
+                        self.enter_room_transition(gc);
                     }
                     return;
                 }
@@ -2644,13 +2688,16 @@ impl AlleyCat {
         self.swiss_event_index = 0;
         // u8, DS:127c
         if self.sound_service.enabled() {
-            self.service_armed_sound();
+            self.service_armed_sound(gc);
         }
     }
 
     /// CS:58F8 — the jump's tone, unless the dog is around.
-    fn service_armed_sound(&mut self) {
-        if !self.dog.on_screen {
+    fn service_armed_sound(&mut self, gc: &CGAEmulator) {
+        if self.effects_heard(gc) && !self.dog.on_screen {
+            // Not heard, but as long as it would be.
+            thread::sleep(Duration::from_millis(22));
+        } else if !self.dog.on_screen {
             self.sound_service.play_sound(Divisor(0x0390), 0x1800); // CS:59A3
         }
         self.sound_service.set_enabled(false); // DS:127C
@@ -2663,8 +2710,12 @@ impl AlleyCat {
 
     /// CS:59CB — the thump of the cat dropping back into the alley from a
     /// window. The original busy-waits its 7 ticks.
-    fn enter_room_transition(&mut self) {
-        self.sound_service.play_thud();
+    fn enter_room_transition(&mut self, gc: &CGAEmulator) {
+        if self.effects_heard(gc) {
+            self.effects.play(crate::sound::effects::Effect::Ground);
+        } else {
+            self.sound_service.play_thud();
+        }
         let start = ClockTick::now();
         while u32::from(ClockTick::now().since(start)) < 7 {
             thread::sleep(Duration::from_millis(5));
@@ -2674,8 +2725,13 @@ impl AlleyCat {
 
     /// CS:5AC2 — the scratch of the cat landing where it hangs on; the game
     /// waits its 2 ticks.
-    fn play_impact_chirp(&mut self) {
-        self.sound_service.play_scratch();
+    fn play_impact_chirp(&mut self, gc: &CGAEmulator) {
+        if self.effects_heard(gc) {
+            self.effects.landed();
+            self.effects.play(crate::sound::effects::Effect::Cling);
+        } else {
+            self.sound_service.play_scratch();
+        }
         let start = ClockTick::now();
         while u32::from(ClockTick::now().since(start)) < 2 {
             thread::sleep(Duration::from_millis(2));
@@ -2976,7 +3032,7 @@ impl AlleyCat {
     /// - May clear sound service enable flag and return `false` early.
     /// - On hit: snaps cat.y and cat.y_phase to a derived row,
     ///   and ensures sound service is enabled (and arms it once).
-    fn land_on_bins(&mut self, difficulty_lvl: usize) -> bool {
+    fn land_on_bins(&mut self, gc: &CGAEmulator, difficulty_lvl: usize) -> bool {
         // CL = (cat.y + 2) & 0xF8
         let cat_y_band = (self.cat.y + 2) & 0xF8;
 
@@ -3040,7 +3096,11 @@ impl AlleyCat {
             if !self.sound_service.enabled() {
                 self.sound_service.set_enabled(true);
                 // CS:590E — BX=0x400, CX=0x1800
-                self.sound_service.play_sound(Divisor(0x0400), 0x1800);
+                if self.effects_heard(gc) {
+                    self.effects.play(crate::sound::effects::Effect::Ground);
+                } else {
+                    self.sound_service.play_sound(Divisor(0x0400), 0x1800);
+                }
             }
 
             // STC
@@ -3064,7 +3124,7 @@ impl AlleyCat {
                 // the 0x60 row is the fence, since in the intro that's where the cat is placed.
                 if row != FENCE_Y {
                     // CS:1627
-                    if self.land_on_bins(self.cur_difficulty_level) {
+                    if self.land_on_bins(gc, self.cur_difficulty_level) {
                         return true;
                     }
 
@@ -3489,8 +3549,7 @@ impl AlleyCat {
         if let Some(delta) = self.clotheslines.take_pending_score() {
             self.add_score(gc, delta);
             // Mirror CS:2659: play two short notes when a clothesline mouse is caught.
-            self.sound_service
-                .play_two_notes(SCORE_DIVISORS[0], SCORE_DIVISORS[1]);
+            self.catch_sound(gc, SCORE_DIVISORS[0], SCORE_DIVISORS[1]);
         }
     }
 

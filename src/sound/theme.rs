@@ -1,8 +1,9 @@
 //! The modern look's music, played with a small SoundFont cut from
 //! FluidR3_GM (a piano, a double bass, an electric piano, a marimba, a
 //! vibraphone, a xylophone, a celesta, a harpsichord, pizzicato and tremolo
-//! strings, a contrabass, timpani, a flute, a clarinet and a bassoon:
-//! `tools/music/sf2_subset.py`; MIT licensed, see `licenses/`). It is synthesised as it plays
+//! strings, a contrabass, timpani, a flute, a clarinet, a bassoon and a
+//! sine wave for a theremin: `tools/music/sf2_subset.py`; MIT licensed,
+//! see `licenses/`). It is synthesised as it plays
 //! (`rustysynth`), into an output of its own, and loops:
 //!
 //!  * the title's `assets/modern/music/title_sonata.mid`, a ragtime in sonata
@@ -13,6 +14,8 @@
 //!    electric piano, vibraphone, xylophone and celesta;
 //!  * the bird cage room's `assets/modern/music/bird_room_fugue.mid`, for
 //!    harpsichord, pizzicato strings and winds;
+//!  * underwater in the fishbowl, `assets/modern/music/fishbowl_pool.mid`,
+//!    for celesta, mallets and a theremin;
 //!  * `assets/modern/music/dog_arrival.mid` while the dog is about, the
 //!    scene's own music waiting meanwhile.
 
@@ -27,6 +30,7 @@ const SOUND_FONT: &[u8] = include_bytes!("../../assets/modern/music/theme.sf2");
 const TITLE: &[u8] = include_bytes!("../../assets/modern/music/title_sonata.mid");
 const ALLEY: &[u8] = include_bytes!("../../assets/modern/music/alley_double_bass_celesta.mid");
 const AVIARY: &[u8] = include_bytes!("../../assets/modern/music/bird_room_fugue.mid");
+const POOL: &[u8] = include_bytes!("../../assets/modern/music/fishbowl_pool.mid");
 const DOG: &[u8] = include_bytes!("../../assets/modern/music/dog_arrival.mid");
 
 const SAMPLE_RATE: u32 = 44_100;
@@ -42,6 +46,8 @@ pub(crate) enum Piece {
     Aviary,
     /// The dog's, wherever it turns up.
     Dog,
+    /// Underwater in the fishbowl.
+    Pool,
 }
 
 impl Piece {
@@ -51,6 +57,7 @@ impl Piece {
             Piece::Alley => ALLEY,
             Piece::Aviary => AVIARY,
             Piece::Dog => DOG,
+            Piece::Pool => POOL,
         }
     }
 
@@ -61,6 +68,7 @@ impl Piece {
             Piece::Alley => 0.5,
             Piece::Aviary => 0.5,
             Piece::Dog => 0.6,
+            Piece::Pool => 0.5,
         }
     }
 }
@@ -68,7 +76,7 @@ impl Piece {
 /// The music, while it plays: its output and what it plays into.
 pub(crate) struct Music {
     font: Option<Arc<SoundFont>>,
-    files: [Option<Arc<MidiFile>>; 4],
+    files: [Option<Arc<MidiFile>>; 5],
     playing: Option<(Piece, OutputStream, Sink)>,
     /// The scene's piece, paused while the dog's plays.
     waiting: Option<(Piece, OutputStream, Sink)>,
@@ -78,7 +86,7 @@ impl Music {
     pub(crate) fn new() -> Self {
         Self {
             font: None,
-            files: [None, None, None, None],
+            files: [None, None, None, None, None],
             playing: None,
             waiting: None,
         }
@@ -262,6 +270,13 @@ mod tests {
     #[test]
     fn the_bird_rooms_music_plays_from_its_sound_font() {
         let (length, loud) = plays(Piece::Aviary);
+        assert!(length > 30.0, "{length}");
+        assert!(loud);
+    }
+
+    #[test]
+    fn the_pools_music_plays_from_its_sound_font() {
+        let (length, loud) = plays(Piece::Pool);
         assert!(length > 30.0, "{length}");
         assert!(loud);
     }
