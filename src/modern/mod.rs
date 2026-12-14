@@ -598,11 +598,13 @@ impl ModernRenderer {
                     view,
                     frame,
                     (&image[..], &self.small),
-                    true,
+                    false,
                     aviary::hidden(&frame.aviary),
                 )
             {
                 self.aviary.draw(out, view, &frame.aviary, Instant::now());
+                // the broom sweeps in front of the cage
+                self.aviary_room.draw_broom(out, view, frame.broom);
             } else if !(*room == u8::from(crate::room::RoomId::SleepingDogsRoom)
                 && self.dogs_room.draw(
                     out,
