@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export the rigged cat's walk cycle as one pure-vector SVG per frame.
 
-    blender -b assets/modern/cat/rig/cat_walk.blend --python tools/export_walk_svgs.py
+    blender -b art/cat/cat_walk.blend --python tools/export_walk_svgs.py
     (or: python3 tools/export_walk_svgs.py, with the `bpy` module installed)
 
 The rig's 24-frame loop is sampled FRAMES times (sub-frames in between), so
@@ -22,7 +22,7 @@ from pathlib import Path
 import bpy
 
 ROOT = Path(__file__).resolve().parent.parent
-BLEND = ROOT / "assets/modern/cat/rig/cat_walk.blend"
+BLEND = ROOT / "art/cat/cat_walk.blend"
 OUT = ROOT / "assets/modern/cat/cycles/walk"
 FRAMES = 32
 LOOP = 24                     # the rig's cycle length in frames (1..24, 25 = 1)
