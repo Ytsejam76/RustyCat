@@ -27,9 +27,9 @@ pub(crate) struct SoundService {
     enabled: bool, // u8, DS:127c sound_service_enabled
     sfx: SoundSFX,
     player: SoundPlayer,
-    /// The alley's beeper beat is silent (its place taken by other music);
+    /// The beeper's background beat is silent (the modern look has its own);
     /// it still runs, so that the game does not change.
-    alley_beat_muted: bool,
+    beat_muted: bool,
     /// Likewise the alarm that sounds while the dog is on the screen.
     dog_alarm_muted: bool,
 }
@@ -41,7 +41,7 @@ impl SoundService {
             enabled: true,
             sfx: SoundSFX::default(),
             player: SoundPlayer::new(config),
-            alley_beat_muted: false,
+            beat_muted: false,
             dog_alarm_muted: false,
         };
 
@@ -70,9 +70,10 @@ impl SoundService {
         self.player.enabled()
     }
 
-    /// Silence (or sound again) the alley's beeper beat.
-    pub(crate) fn mute_alley_beat(&mut self, muted: bool) {
-        self.alley_beat_muted = muted;
+    /// Silence (or sound again) the background beat, the alley's and the
+    /// rooms'.
+    pub(crate) fn mute_beat(&mut self, muted: bool) {
+        self.beat_muted = muted;
     }
 
     /// Silence (or sound again) the dog's alarm.
@@ -485,7 +486,9 @@ impl SoundService {
         }
         if let Some(freq) = play_freq {
             let duration = self.sfx.beeper().duration_ticks;
-            if self.alley_beat_muted && mode_idx == 0 {
+            // modes 0 and 1: the alley's and the rooms' beat (the others are
+            // of something happening)
+            if self.beat_muted && mode_idx <= 1 {
                 // Not heard, but as long as it would be.
                 let secs = (duration as f32) / PIT_FREQUENCY;
                 std::thread::sleep(std::time::Duration::from_secs_f32(secs.max(0.0)));

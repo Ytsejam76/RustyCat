@@ -139,8 +139,7 @@ impl AlleyCat {
         gc.framebuffer_ref()
             .mouse_caught(crate::scene::rect_at(0x51 + shown * 4, 16, 12));
         gc.set_needs_redraw();
-        self.sound_service
-            .play_two_notes(Divisor(0x03E8), Divisor(0x02EE));
+        self.catch_sound(gc, Divisor(0x03E8), Divisor(0x02EE));
     }
 
     /// CS:4181 — the mouse peeks out, looks around and hides again, sooner
