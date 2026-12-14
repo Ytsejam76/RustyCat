@@ -1,4 +1,5 @@
 pub mod buzz;
+pub mod canary;
 pub mod filters;
 pub mod midi_player;
 pub mod theme;

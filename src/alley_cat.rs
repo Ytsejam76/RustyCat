@@ -162,6 +162,9 @@ struct ControlFlags {
     exit_requested: bool, // This was not present. Added to handle CRTL-Y
 }
 
+/// How long the dog's music plays before it shows (clock ticks: a second).
+const DOG_LEAD_TICKS: u32 = 18;
+
 pub struct AlleyCat {
     current_timer_value: u16, // DS:2AE5   scratch
     loop_counter: u16,        // DS:?   main loop counter
@@ -199,6 +202,7 @@ pub struct AlleyCat {
     sound_service: SoundService,
     /// The modern look's title music.
     music: crate::sound::theme::Music,
+    canary: crate::sound::canary::Canary,
 
     frame_update_timer: ClockTick, // u16, DS:057D — BIOS tick snapshot
     some_animation_frame: u32,     // u16, DS:057F — per-frame cadence value
@@ -350,6 +354,7 @@ impl AlleyCat {
 
             sound_service: SoundService::new(config),
             music: crate::sound::theme::Music::new(),
+            canary: crate::sound::canary::Canary::new(),
 
             frame_update_timer: now, // u16, DS:057D    — BIOS tick snapshot
             some_animation_frame: 0, // u16, DS:057F    — per-frame cadence value
@@ -651,7 +656,7 @@ impl AlleyCat {
                         continue;
                     }
 
-                    self.alley_music(gc);
+                    self.scene_music(gc);
 
                     if self.handle_keys(gc, kb) {
                         info!("Exit requested, quitting main loop");
@@ -763,7 +768,7 @@ impl AlleyCat {
                 }
 
                 Phase::RoomInit => {
-                    self.alley_music(gc);
+                    self.scene_music(gc);
                     self.room_init(gc);
                     self.phase = Phase::RoomTick;
                     continue;
@@ -1049,6 +1054,7 @@ impl AlleyCat {
         if self.handle_keys(gc, kb) {
             return true;
         }
+        self.scene_music(gc);
         self.sync_and_poll_inputs(kb);
         self.sound_service.tick(
             self.room,
@@ -1705,21 +1711,36 @@ impl AlleyCat {
         !self.music.is_playing(theme)
     }
 
-    /// In the modern look the alley has its own music, in place of the
-    /// original's beeper beat (which goes on silently, so that the game does
-    /// not change); in the rooms, or in the original look, it is the beeper's.
-    fn alley_music(&mut self, gc: &CGAEmulator) {
-        let piece = crate::sound::theme::Piece::Alley;
-        let wanted = gc.framebuffer_ref().modern_look()
-            && self.room == RoomId::MainOutside
-            && self.sound_service.sound_on();
-        if wanted {
-            self.music.start(piece);
-        } else if self.music.is_playing(piece) {
-            self.music.stop();
+    /// In the modern look the alley and the bird cage room have their own
+    /// music. In the alley it stands in for the original's beeper beat (which
+    /// goes on silently, so that the game does not change); elsewhere, and in
+    /// the original look, the sound is the beeper's. While the dog is about,
+    /// wherever it is, its music plays instead.
+    fn scene_music(&mut self, gc: &CGAEmulator) {
+        use crate::sound::theme::Piece;
+        let wanted = match self.room {
+            _ if self.dog.present() || self.dog.heralded.is_some() => Some(Piece::Dog),
+            RoomId::MainOutside => Some(Piece::Alley),
+            RoomId::BirdCageRoom => Some(Piece::Aviary),
+            _ => None,
         }
+        .filter(|_| gc.framebuffer_ref().modern_look() && self.sound_service.sound_on());
+        match wanted {
+            Some(piece) => self.music.start(piece),
+            None => {
+                if [Piece::Alley, Piece::Aviary, Piece::Dog]
+                    .into_iter()
+                    .any(|p| self.music.is_playing(p))
+                {
+                    self.music.stop();
+                }
+            }
+        }
+        // the beeper's beat and the dog's alarm give way to the music
+        let playing = wanted.is_some_and(|p| self.music.is_playing(p));
+        self.sound_service.mute_alley_beat(playing);
         self.sound_service
-            .mute_alley_beat(wanted && self.music.is_playing(piece));
+            .mute_dog_alarm(playing && wanted == Some(Piece::Dog));
     }
 
     fn title_screen_loop(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) {
@@ -2742,7 +2763,7 @@ impl AlleyCat {
             self.dog.facing = dir;
             self.dog.x
         } else if !self.dog.on_screen {
-            if self.dog.enter_countdown == 0 {
+            if self.dog.enter_countdown == 0 && self.dog.heralded.is_none() {
                 // CS:1F1A: show up when the white cat is hit, or at random
                 // while the cat is on the ground.
                 if !self.white_cat.take_hit_latch() {
@@ -2754,6 +2775,17 @@ impl AlleyCat {
                         return;
                     }
                 }
+            }
+            if self.dog.enter_countdown == 0 {
+                // In the modern look its music is heard a little before it
+                // shows.
+                if gc.framebuffer_ref().modern_look() && self.sound_service.sound_on() {
+                    let since = *self.dog.heralded.get_or_insert(now);
+                    if u32::from(now.since(since)) < DOG_LEAD_TICKS {
+                        return;
+                    }
+                }
+                self.dog.heralded = None;
                 // CS:1F3D
                 self.sound_service.sfx_mut().seq_index_3step = 0; // DS:59BA
                 self.dog.facing = if self.cat.x >= 0xA0 {
