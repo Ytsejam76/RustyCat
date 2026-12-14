@@ -49,6 +49,9 @@ pub struct DogState {
     pub active_rect_offset: usize,
     /// DS:1CBF — the dog is fully on screen.
     pub on_screen: bool,
+    /// The modern look's: set while its music announces a dog that has yet
+    /// to slide in, to when it began.
+    pub heralded: Option<ClockTick>,
     /// DS:1CC0 — frames left of the slide in.
     pub enter_countdown: u8,
     /// DS:1CC1 — frames left of the slide out.
@@ -87,6 +90,7 @@ impl Default for DogState {
             sprite: MemoryReference::from_addr(DOG_FRAMES.get(0), DOG_DESC),
             active_rect_offset: 0,
             on_screen: false,
+            heralded: None,
             enter_countdown: 0,
             exit_countdown: 0,
             back_buffer_desc: BlockDesc::new(0, 0),
@@ -110,6 +114,7 @@ impl DogState {
     pub fn reset(&mut self) {
         self.on_screen = false;
         self.step_counter = 0;
+        self.heralded = None;
         self.enter_countdown = 0;
         self.exit_countdown = 0;
         self.flag_dir = HorizDirection::Still;

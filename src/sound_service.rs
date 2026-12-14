@@ -30,6 +30,8 @@ pub(crate) struct SoundService {
     /// The alley's beeper beat is silent (its place taken by other music);
     /// it still runs, so that the game does not change.
     alley_beat_muted: bool,
+    /// Likewise the alarm that sounds while the dog is on the screen.
+    dog_alarm_muted: bool,
 }
 
 impl SoundService {
@@ -40,6 +42,7 @@ impl SoundService {
             sfx: SoundSFX::default(),
             player: SoundPlayer::new(config),
             alley_beat_muted: false,
+            dog_alarm_muted: false,
         };
 
         svc.player.set_enabled(config.music.enabled);
@@ -70,6 +73,11 @@ impl SoundService {
     /// Silence (or sound again) the alley's beeper beat.
     pub(crate) fn mute_alley_beat(&mut self, muted: bool) {
         self.alley_beat_muted = muted;
+    }
+
+    /// Silence (or sound again) the dog's alarm.
+    pub(crate) fn mute_dog_alarm(&mut self, muted: bool) {
+        self.dog_alarm_muted = muted;
     }
 
     pub(crate) fn stop_player(&mut self) {
@@ -373,7 +381,13 @@ impl SoundService {
         if let Some(freq) = seq_play {
             self.sfx.seq_index_3step = seq_idx_next;
             let duration = self.sfx.beeper().duration_ticks;
-            self.play_beep_from_divisor(freq, duration);
+            if self.dog_alarm_muted && startup_hold_flag {
+                // Not heard, but as long as it would be.
+                let secs = (duration as f32) / PIT_FREQUENCY;
+                std::thread::sleep(std::time::Duration::from_secs_f32(secs.max(0.0)));
+            } else {
+                self.play_beep_from_divisor(freq, duration);
+            }
             return;
         }
 

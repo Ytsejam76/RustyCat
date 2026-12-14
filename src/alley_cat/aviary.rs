@@ -6,8 +6,15 @@ use super::*;
 use crate::rooms::bird_cage::{
     BIRD_SHYNESS, FLOOR_Y, PERCH_X, PERCH_Y, PERCHES, TABLE_LEFT, TABLE_RIGHT,
 };
+use crate::sound::canary::Call;
 
 impl AlleyCat {
+    /// Whether the canary's recorded calls are heard: the modern look, with
+    /// sound on.
+    fn canary_heard(&self, gc: &CGAEmulator) -> bool {
+        gc.framebuffer_ref().modern_look() && self.sound_service.sound_on()
+    }
+
     /// CS:44E7 — the cat stands on the table.
     fn cat_on_table(&self) -> bool {
         self.cat.vert_dir.is_still() && (self.cat.y as u8) & 0xF8 == 0x88
@@ -47,6 +54,9 @@ impl AlleyCat {
         if self.aviary.cage_y >= FLOOR_Y {
             return;
         }
+        if !self.aviary.falling && self.canary_heard(gc) {
+            self.canary.caged(std::time::Instant::now());
+        }
 
         // CS:4786: the broom near the cage knocks the cat off the table.
         let broom_x = self.broom.x();
@@ -75,6 +85,9 @@ impl AlleyCat {
                     };
                 }
                 self.aviary.push_dir = dir;
+                if self.canary_heard(gc) {
+                    self.canary.play(Call::Curious);
+                }
             }
             self.aviary.pushing = true;
             for _ in 0..0x20 {
@@ -131,6 +144,9 @@ impl AlleyCat {
             self.knock_cat_off_table();
             return;
         }
+        if self.canary_heard(gc) {
+            self.canary.play(Call::Alarm);
+        }
         // CS:46BE: the cage falls a step per tick, whistling down; the game
         // waits meanwhile.
         let mut tick = ClockTick::now();
@@ -153,6 +169,9 @@ impl AlleyCat {
         self.stop_pc_speaker();
         self.aviary.erase_cage(gc);
         self.aviary.draw_broken_cage(gc);
+        if self.canary_heard(gc) {
+            self.canary.play(Call::Escape);
+        }
 
         // CS:4728: the bird is out, flying away from the cat.
         self.aviary.bird_x = self.aviary.cage_x;
@@ -178,12 +197,17 @@ impl AlleyCat {
         (dx, dy, far_x + 2 * u32::from(far_y))
     }
 
-    /// CS:595D — the bird chirps, unless music is playing.
-    fn bird_chirp(&mut self) {
+    /// CS:595D — the bird chirps, unless music is playing: on the speaker,
+    /// or (`heard`) with the canary's `call`.
+    fn bird_chirp(&mut self, heard: bool, call: Call) {
         if self.sound_service.music_mut().some_music_counter != 0 {
             return;
         }
+        // drawn either way: the game's random numbers go on as they would
         let low = u32::from(random() & 0x7F) + 0xAA;
+        if heard {
+            return self.canary.play(call);
+        }
         self.sound_service
             .play_two_notes(Divisor(low + 0x1E), Divisor(low));
     }
@@ -249,7 +273,7 @@ impl AlleyCat {
                 let (dx, dy, dist) = self.bird_away_from_cat();
                 let shy = u32::from(BIRD_SHYNESS.get(self.cur_difficulty_level));
                 if dist <= shy {
-                    self.bird_chirp();
+                    self.bird_chirp(self.canary_heard(gc), Call::Curious);
                     self.aviary.perch = 0xFF;
                     self.aviary.dx = dx;
                     self.aviary.dy = dy;
@@ -282,7 +306,7 @@ impl AlleyCat {
                     break 'steer;
                 }
                 self.aviary.perch = 0xFF;
-                self.bird_chirp();
+                self.bird_chirp(self.canary_heard(gc), Call::Trill);
             }
             // CS:4402: flit about, and pick a perch (if the number is one).
             if (random() as u8) <= 0x30 {

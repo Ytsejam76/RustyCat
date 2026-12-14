@@ -1,7 +1,8 @@
 //! The modern look's music, played with a small SoundFont cut from
 //! FluidR3_GM (a piano, a double bass, an electric piano, a marimba, a
-//! vibraphone, a xylophone and a celesta: `tools/music/sf2_subset.py`;
-//! MIT licensed, see `licenses/`). It is synthesised as it plays
+//! vibraphone, a xylophone, a celesta, a harpsichord, pizzicato and tremolo
+//! strings, a contrabass, timpani, a flute, a clarinet and a bassoon:
+//! `tools/music/sf2_subset.py`; MIT licensed, see `licenses/`). It is synthesised as it plays
 //! (`rustysynth`), into an output of its own, and loops:
 //!
 //!  * the title's `assets/modern/music/title_sonata.mid`, a ragtime in sonata
@@ -9,7 +10,11 @@
 //!    `tools/music/sonata.py`);
 //!  * the alley's `assets/modern/music/alley_double_bass_celesta.mid`, a
 //!    groove of about four and a half minutes for double bass, marimba,
-//!    electric piano, vibraphone, xylophone and celesta.
+//!    electric piano, vibraphone, xylophone and celesta;
+//!  * the bird cage room's `assets/modern/music/bird_room_fugue.mid`, for
+//!    harpsichord, pizzicato strings and winds;
+//!  * `assets/modern/music/dog_arrival.mid` while the dog is about, the
+//!    scene's own music waiting meanwhile.
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -21,6 +26,8 @@ use rustysynth::{MidiFile, MidiFileSequencer, SoundFont, Synthesizer, Synthesize
 const SOUND_FONT: &[u8] = include_bytes!("../../assets/modern/music/theme.sf2");
 const TITLE: &[u8] = include_bytes!("../../assets/modern/music/title_sonata.mid");
 const ALLEY: &[u8] = include_bytes!("../../assets/modern/music/alley_double_bass_celesta.mid");
+const AVIARY: &[u8] = include_bytes!("../../assets/modern/music/bird_room_fugue.mid");
+const DOG: &[u8] = include_bytes!("../../assets/modern/music/dog_arrival.mid");
 
 const SAMPLE_RATE: u32 = 44_100;
 /// Samples rendered at a time, each side.
@@ -31,6 +38,10 @@ const BLOCK: usize = 512;
 pub(crate) enum Piece {
     Title,
     Alley,
+    /// The bird cage room's.
+    Aviary,
+    /// The dog's, wherever it turns up.
+    Dog,
 }
 
 impl Piece {
@@ -38,6 +49,8 @@ impl Piece {
         match self {
             Piece::Title => TITLE,
             Piece::Alley => ALLEY,
+            Piece::Aviary => AVIARY,
+            Piece::Dog => DOG,
         }
     }
 
@@ -46,6 +59,8 @@ impl Piece {
         match self {
             Piece::Title => 1.0,
             Piece::Alley => 0.5,
+            Piece::Aviary => 0.5,
+            Piece::Dog => 0.6,
         }
     }
 }
@@ -53,16 +68,19 @@ impl Piece {
 /// The music, while it plays: its output and what it plays into.
 pub(crate) struct Music {
     font: Option<Arc<SoundFont>>,
-    files: [Option<Arc<MidiFile>>; 2],
+    files: [Option<Arc<MidiFile>>; 4],
     playing: Option<(Piece, OutputStream, Sink)>,
+    /// The scene's piece, paused while the dog's plays.
+    waiting: Option<(Piece, OutputStream, Sink)>,
 }
 
 impl Music {
     pub(crate) fn new() -> Self {
         Self {
             font: None,
-            files: [None, None],
+            files: [None, None, None, None],
             playing: None,
+            waiting: None,
         }
     }
 
@@ -78,7 +96,23 @@ impl Music {
         if self.is_playing(piece) {
             return;
         }
-        self.stop();
+        if piece == Piece::Dog {
+            // the scene's music waits for the dog to go
+            if let Some(scene) = self.playing.take() {
+                scene.2.pause();
+                self.waiting = Some(scene);
+            }
+        } else {
+            if let Some((_, _, dog)) = self.playing.take() {
+                dog.stop();
+            }
+            if let Some(scene) = self.waiting.take_if(|w| w.0 == piece) {
+                scene.2.play();
+                self.playing = Some(scene);
+                return;
+            }
+            self.waiting = None;
+        }
         let n = piece as usize;
         if self.font.is_none() {
             match SoundFont::new(&mut Cursor::new(SOUND_FONT)) {
@@ -128,9 +162,9 @@ impl Music {
         }
     }
 
-    /// Stop the music.
+    /// Stop the music, what waits too.
     pub(crate) fn stop(&mut self) {
-        if let Some((_, _, sink)) = self.playing.take() {
+        for (_, _, sink) in self.playing.take().into_iter().chain(self.waiting.take()) {
             sink.stop();
         }
     }
@@ -222,6 +256,20 @@ mod tests {
         let (length, loud) = plays(Piece::Alley);
         // The piece is about four and a half minutes long.
         assert!((260.0..300.0).contains(&length), "{length}");
+        assert!(loud);
+    }
+
+    #[test]
+    fn the_bird_rooms_music_plays_from_its_sound_font() {
+        let (length, loud) = plays(Piece::Aviary);
+        assert!(length > 30.0, "{length}");
+        assert!(loud);
+    }
+
+    #[test]
+    fn the_dogs_music_plays_from_its_sound_font() {
+        let (length, loud) = plays(Piece::Dog);
+        assert!(length > 30.0, "{length}");
         assert!(loud);
     }
 }
