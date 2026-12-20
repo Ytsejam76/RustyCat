@@ -43,7 +43,6 @@ const FISH: [&[&str]; 3] = [
 const EEL: &[&str] = set!("eel_1", "eel_2", "eel_3");
 const EEL_ZAP: &[&str] = set!("eel_zap_1", "eel_zap_2");
 /// The water and the light shafts through it, each a sheet of four frames.
-const WATER: &str = include_str!("../../assets/modern/pool/water.svg");
 const GODRAYS: &str = include_str!("../../assets/modern/pool/godrays.svg");
 
 /// World units per unit of each drawing's page.
@@ -51,16 +50,13 @@ const CAT_SIZE: f32 = 0.32;
 const FISH_SIZE: f32 = 0.22;
 const EEL_SIZE: f32 = 0.26;
 /// The row of the water's surface.
-const SURFACE: f32 = 7.0;
+const SURFACE: f32 = 10.5;
 /// How far the swimming cat turns (degrees) to go up or down, and how long
 /// (s) it takes to.
 const TILT: f32 = 35.0;
 const TURN: f32 = 0.12;
 /// The seconds each frame of the water and of the light lasts; they melt
 /// into one another.
-/// How far (world units) the water's bands are smoothed into one another;
-/// its surface, at the top, stays sharp.
-const WATER_SMOOTH: f32 = 1.6;
 /// The light is drawn at this many pixels to a world unit, whatever the view.
 const RAYS_SCALE: f32 = 1.0;
 /// Light below this row (world units) is drawn over what swims; above it, under
@@ -92,6 +88,20 @@ const JUMPED: f32 = 24.0;
 const BUBBLE_EVERY: f32 = 0.7;
 const GASP_EVERY: f32 = 0.12;
 const BUBBLE_RISE: f32 = 22.0;
+/// Where the bubbles rise from in the reef: across, the row they leave from,
+/// and the row they rise to (world units).
+const VENTS: [(f32, f32, f32); 7] = [
+    (77.0, 174.0, 124.0),
+    (183.0, 147.0, 123.0),
+    (252.0, 181.0, 88.0),
+    (123.0, 163.0, 110.0),
+    (215.0, 180.0, 110.0),
+    (105.0, 157.0, 71.0),
+    (96.0, 147.0, 84.0),
+];
+/// A vent lets a bubble go this often (s); it rises this fast (rows a second).
+const VENT_EVERY: f32 = 0.85;
+const VENT_RISE: f32 = 7.0;
 /// Not drawn for this long, the pool starts afresh.
 const FORGOTTEN: Duration = Duration::from_millis(500);
 
@@ -114,7 +124,8 @@ pub(super) struct Pool {
     fish: Vec<Vec<Art>>,
     eel: Vec<Art>,
     eel_zap: Vec<Art>,
-    water: Art,
+    /// The reef's pieces, back to front.
+    reef: Vec<Art>,
     godrays: Art,
     /// The frames of each, drawn for one view (its key and canvas size).
     frames: Option<Frames>,
@@ -143,6 +154,22 @@ fn parse(svgs: &[&str]) -> Vec<Art> {
         .collect()
 }
 
+/// The reef's pieces, each with the drawings it shares with others (the
+/// same coral in several places) put in where it asks for them.
+fn reef_pieces() -> Vec<Art> {
+    let pieces: Vec<String> = super::reef_pieces::PIECES
+        .iter()
+        .map(|piece| {
+            super::reef_pieces::GEOMETRY
+                .iter()
+                .fold((*piece).to_string(), |piece, (name, drawing)| {
+                    piece.replace(&format!("<!--geometry:{name}-->"), drawing)
+                })
+        })
+        .collect();
+    parse(&pieces.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
 /// `at` moved towards `to` over `dt` seconds.
 fn ease(at: Option<(f32, f32)>, to: (f32, f32), dt: f32) -> (f32, f32) {
     match at {
@@ -165,7 +192,7 @@ impl Pool {
             fish: FISH.iter().map(|f| parse(f)).collect(),
             eel: parse(EEL),
             eel_zap: parse(EEL_ZAP),
-            water: parse(&[WATER]).remove(0),
+            reef: reef_pieces(),
             godrays: parse(&[GODRAYS]).remove(0),
             frames: None,
             shown: [None; 24],
@@ -213,6 +240,7 @@ impl Pool {
         self.draw_cat(out, view, pool, (t, dt), now);
         self.draw_light(out, view, t, true);
         self.draw_bubbles(out, view, now);
+        draw_vents(out, view, t);
     }
 
     /// The light shafts: the part above `LIGHT_OVER` under what swims, the
@@ -235,16 +263,40 @@ impl Pool {
         );
     }
 
+    /// The reef: its pieces drawn side by side (each only as big as what it
+    /// holds), then laid, back to front, into one picture as big as the world.
+    fn draw_reef(&self, scale: f32) -> Option<Pixmap> {
+        let parts: Vec<Option<(Pixmap, (i32, i32))>> = std::thread::scope(|s| {
+            let jobs: Vec<_> = self
+                .reef
+                .iter()
+                .map(|art| {
+                    // The drawings are as many units across as they have, not as the world.
+                    let unit = 640.0 * scale / art.size().width();
+                    s.spawn(move || super::rasterise_part(art, unit))
+                })
+                .collect();
+            jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
+        });
+        let mut whole = Pixmap::new((640.0 * scale).ceil() as u32, (400.0 * scale).ceil() as u32)?;
+        for (part, at) in parts.into_iter().flatten() {
+            whole.draw_pixmap(
+                at.0,
+                at.1,
+                part.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+        }
+        Some(whole)
+    }
+
     fn draw_water(&mut self, out: &mut [u8], view: &View, (background, shock): (u8, bool), t: f32) {
         let key = (view.key(), view.width, view.height);
         if !matches!(&self.frames, Some((k, ..)) if *k == key) {
             // A frame is a quarter of the sheet, a whole world.
             let scale = view.scale / 2.0;
-            let frames = |art: &Art, finish: (&str, fn(&mut Pixmap, f32))| -> Vec<Pixmap> {
-                (0..4)
-                    .filter_map(|n| super::rasterise_frame(art, scale, n, finish))
-                    .collect()
-            };
             // The light is soft and costly to draw (its filters): drawn small,
             // its thin gaps closed, and then spread over the canvas.
             let rays: Vec<Pixmap> = (0..4)
@@ -271,7 +323,9 @@ impl Pool {
                     Some(big)
                 })
                 .collect();
-            self.frames = Some((key, frames(&self.water, ("smooth", smooth_water)), rays));
+            // The reef is one picture, as big as the world.
+            let water = self.draw_reef(scale).into_iter().collect();
+            self.frames = Some((key, water, rays));
         }
         let Some((_, water, _)) = &self.frames else {
             return;
@@ -593,84 +647,6 @@ fn lay(
     }
 }
 
-/// `p` with its flat bands of colour smoothed into one another, by a blur of
-/// about `WATER_SMOOTH` world units (`scale` pixels each). The top of the
-/// picture, the water's surface, is left sharp; it melts into the smoothed
-/// water below it.
-fn smooth_water(p: &mut Pixmap, scale: f32) {
-    let sigma = WATER_SMOOTH * scale;
-    let (w, h) = (p.width() as usize, p.height() as usize);
-    if w < 4 || h < 4 || sigma < 0.5 {
-        return;
-    }
-    let sharp = p.data().to_vec();
-    // Three boxes make a bell: each of this width.
-    let radius = ((sigma * 1.2).round() as usize).max(1);
-    let data = p.data_mut();
-    for _ in 0..3 {
-        blur_rows(data, w, h, radius);
-        blur_columns(data, w, h, radius);
-    }
-    let (from, to) = (h as f32 * 0.22, h as f32 * 0.32);
-    for (y, row) in data.chunks_exact_mut(w * 4).enumerate() {
-        let keep = (1.0 - (y as f32 - from) / (to - from)).clamp(0.0, 1.0);
-        if keep == 0.0 {
-            break;
-        }
-        let was = &sharp[y * w * 4..][..w * 4];
-        for (d, s) in row.iter_mut().zip(was) {
-            *d = (f32::from(*d) + (f32::from(*s) - f32::from(*d)) * keep) as u8;
-        }
-    }
-}
-
-/// One box blur of `radius` along the rows, the picture's edges repeated.
-fn blur_rows(data: &mut [u8], w: usize, h: usize, radius: usize) {
-    let span = (2 * radius + 1) as u32;
-    for y in 0..h {
-        let row = &mut data[y * w * 4..(y + 1) * w * 4];
-        let line = row.to_vec();
-        let at = |x: isize| -> usize { x.clamp(0, w as isize - 1) as usize * 4 };
-        for c in 0..4 {
-            let mut sum: u32 = (-(radius as isize)..=radius as isize)
-                .map(|dx| u32::from(line[at(dx) + c]))
-                .sum();
-            for x in 0..w as isize {
-                row[x as usize * 4 + c] = (sum / span) as u8;
-                sum += u32::from(line[at(x + radius as isize + 1) + c]);
-                sum -= u32::from(line[at(x - radius as isize) + c]);
-            }
-        }
-    }
-}
-
-/// The same down the columns, a row at a time.
-fn blur_columns(data: &mut [u8], w: usize, h: usize, radius: usize) {
-    let span = (2 * radius + 1) as u32;
-    let stride = w * 4;
-    let row_at = |y: isize| -> usize { y.clamp(0, h as isize - 1) as usize * stride };
-    let source = data.to_vec();
-    let mut sum = vec![0u32; stride];
-    for dy in -(radius as isize)..=radius as isize {
-        for (s, v) in sum.iter_mut().zip(&source[row_at(dy)..][..stride]) {
-            *s += u32::from(*v);
-        }
-    }
-    for y in 0..h as isize {
-        let out = &mut data[y as usize * stride..][..stride];
-        for (o, s) in out.iter_mut().zip(&sum) {
-            *o = (s / span) as u8;
-        }
-        let (add, drop) = (
-            &source[row_at(y + radius as isize + 1)..][..stride],
-            &source[row_at(y - radius as isize)..][..stride],
-        );
-        for ((s, a), d) in sum.iter_mut().zip(add).zip(drop) {
-            *s = *s + u32::from(*a) - u32::from(*d);
-        }
-    }
-}
-
 /// The drawing a cycle of `len` is at, `pos` frames from its start.
 fn frame(pos: f32, len: usize) -> usize {
     pos.max(0.0).floor() as usize % len
@@ -718,6 +694,82 @@ fn extreme(plane: &mut [u8], w: usize, h: usize, radius: usize, grow: bool) {
         for r in a + 1..=b {
             for (o, v) in out.iter_mut().zip(&source[r * w..(r + 1) * w]) {
                 *o = pick(*o, *v);
+            }
+        }
+    }
+}
+
+/// The bubbles the reef's vents (and the castle's window) let go, each a
+/// ring rising and swaying; where each is follows from the time alone.
+fn draw_vents(out: &mut [u8], view: &View, t: f32) {
+    for (v, &(x, from, to)) in VENTS.iter().enumerate() {
+        let life = (from - to) / VENT_RISE;
+        let first = ((t - life) / VENT_EVERY).floor().max(0.0) as u32;
+        let last = (t / VENT_EVERY).floor() as u32;
+        for n in first..=last {
+            // Each vent has its own rhythm, each bubble its own size.
+            let born = n as f32 * VENT_EVERY + v as f32 * 0.37;
+            let age = t - born;
+            if !(0.0..life).contains(&age) {
+                continue;
+            }
+            let h = (n.wrapping_mul(2654435761) ^ (v as u32).wrapping_mul(40503)) >> 8 & 255;
+            let radius = 0.35 + h as f32 / 255.0 * 0.6;
+            let sway = (age * 1.7 + h as f32).sin() * 0.9;
+            ring(
+                out,
+                view,
+                (view.x(x + sway), view.y(from - age * VENT_RISE)),
+                radius * view.scale,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{PoolScene, SwimCat};
+
+    /// The pool drawn at a few moments; with `RUSTYCAT_SHOTS` set, as pictures.
+    #[test]
+    fn the_reef_is_drawn() {
+        let view = View::fit(1920, 1200);
+        let mut out = vec![0u8; (view.width * view.height * 4) as usize];
+        let scene = PoolScene {
+            swimmers: Vec::new(),
+            cat: SwimCat {
+                x: 150,
+                y: 90,
+                width: 24,
+                height: 16,
+                sideways: true,
+                left: false,
+                still: false,
+                vertical: 0,
+                drowning: false,
+            },
+            shock: false,
+        };
+        let mut pool = Pool::new();
+        let start = Instant::now();
+        for (i, secs) in [0.0f32, 4.0].into_iter().enumerate() {
+            let t = std::time::Instant::now();
+            pool.draw(
+                &mut out,
+                &view,
+                &scene,
+                0,
+                start + Duration::from_secs_f32(secs),
+            );
+            eprintln!("pool drawn in {:?}", t.elapsed());
+            assert!(out.chunks_exact(4).any(|p| p[2] > 60));
+            if let Ok(dir) = std::env::var("RUSTYCAT_SHOTS") {
+                let mut pixmap = Pixmap::new(view.width, view.height).expect("size");
+                pixmap.data_mut().copy_from_slice(&out);
+                pixmap
+                    .save_png(format!("{dir}/pool_{i}.png"))
+                    .expect("written");
             }
         }
     }

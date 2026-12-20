@@ -36,6 +36,7 @@ mod motion;
 mod mouse;
 mod pawprints;
 mod pool;
+mod reef_pieces;
 mod score;
 mod sleeping_dogs;
 mod text;
@@ -1366,6 +1367,13 @@ impl Art {
         Ok(Self {
             tree: usvg::Tree::from_str(svg, options)?,
             key: cache::Key::for_source(by).text(svg),
+    /// Where the drawing's content is, in its own units: its left, top, width
+    /// and height.
+    pub(super) fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
+        let b = self.tree.root().abs_stroke_bounding_box()?;
+        Some((b.x(), b.y(), b.width(), b.height()))
+    }
+
         })
     }
 
@@ -1453,6 +1461,29 @@ fn rasterise_frame(
 fn rasterise_stretched(art: &Art, sx: f32, sy: f32) -> Option<Pixmap> {
     let key = art.key().text("stretched").number(sx).number(sy);
     cache::picture(key, || {
+/// Only the part of `art` that has anything drawn in it, `scale` times its
+/// size, kept in the picture cache, with the pixel (across, down) of the whole
+/// drawing where it goes.
+fn rasterise_part(art: &Art, scale: f32) -> Option<(Pixmap, (i32, i32))> {
+    let (x, y, w, h) = art.bounds()?;
+    let at = (
+        (x * scale).floor() as i32 - 1,
+        (y * scale).floor() as i32 - 1,
+    );
+    let size = (
+        (((x + w) * scale).ceil() as i32 + 1 - at.0).max(1) as u32,
+        (((y + h) * scale).ceil() as i32 + 1 - at.1).max(1) as u32,
+    );
+    let key = art.key().text("part").number(scale);
+    let pixmap = cache::picture(key, || {
+        let mut pixmap = Pixmap::new(size.0, size.1)?;
+        let transform = Transform::from_row(scale, 0.0, 0.0, scale, -at.0 as f32, -at.1 as f32);
+        resvg::render(art, transform, &mut pixmap.as_mut());
+        Some(pixmap)
+    })?;
+    Some((pixmap, at))
+}
+
         let size = art.size();
         let w = (size.width() * sx).ceil() as u32;
         let h = (size.height() * sy).ceil() as u32;
