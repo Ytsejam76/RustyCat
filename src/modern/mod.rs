@@ -534,6 +534,11 @@ impl ModernRenderer {
     }
 
     /// Draw `frame` into `out`, the canvas of `view`.
+    /// What the pictures sounded since last asked (the bin lids).
+    pub fn take_sounds(&mut self) -> Vec<crate::sound::effects::Effect> {
+        self.alley.take_heard()
+    }
+
     pub fn render(&mut self, frame: &ModernFrame, out: &mut [u8], view: &View) {
         cache::use_resolution(view.key());
         self.follow_scale(view, Instant::now());
@@ -1362,11 +1367,6 @@ pub(super) struct Art {
 
 impl Art {
     #[track_caller]
-    pub(super) fn parse(svg: &str, options: &usvg::Options) -> Result<Self, usvg::Error> {
-        let by = std::panic::Location::caller().file();
-        Ok(Self {
-            tree: usvg::Tree::from_str(svg, options)?,
-            key: cache::Key::for_source(by).text(svg),
     /// Where the drawing's content is, in its own units: its left, top, width
     /// and height.
     pub(super) fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
@@ -1374,6 +1374,11 @@ impl Art {
         Some((b.x(), b.y(), b.width(), b.height()))
     }
 
+    pub(super) fn parse(svg: &str, options: &usvg::Options) -> Result<Self, usvg::Error> {
+        let by = std::panic::Location::caller().file();
+        Ok(Self {
+            tree: usvg::Tree::from_str(svg, options)?,
+            key: cache::Key::for_source(by).text(svg),
         })
     }
 
@@ -1456,11 +1461,6 @@ fn rasterise_frame(
     })
 }
 
-/// `art` drawn `sx` of its size across and `sy` down, kept in the picture
-/// cache.
-fn rasterise_stretched(art: &Art, sx: f32, sy: f32) -> Option<Pixmap> {
-    let key = art.key().text("stretched").number(sx).number(sy);
-    cache::picture(key, || {
 /// Only the part of `art` that has anything drawn in it, `scale` times its
 /// size, kept in the picture cache, with the pixel (across, down) of the whole
 /// drawing where it goes.
@@ -1484,6 +1484,11 @@ fn rasterise_part(art: &Art, scale: f32) -> Option<(Pixmap, (i32, i32))> {
     Some((pixmap, at))
 }
 
+/// `art` drawn `sx` of its size across and `sy` down, kept in the picture
+/// cache.
+fn rasterise_stretched(art: &Art, sx: f32, sy: f32) -> Option<Pixmap> {
+    let key = art.key().text("stretched").number(sx).number(sy);
+    cache::picture(key, || {
         let size = art.size();
         let w = (size.width() * sx).ceil() as u32;
         let h = (size.height() * sy).ceil() as u32;

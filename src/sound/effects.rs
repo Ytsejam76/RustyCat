@@ -10,7 +10,7 @@ use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
 use crate::types::VertDirection;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Effect {
+pub enum Effect {
     Jump,
     /// Dropping without having chosen to.
     Fall,
@@ -20,6 +20,10 @@ pub(crate) enum Effect {
     Catch,
     /// The cat catches hold and hangs on: a garment, a hole in the cheese.
     Cling,
+    /// A stray cat sinks back into its bin, the lid rattling.
+    LidRattle,
+    /// The lid settles shut over it.
+    LidClang,
 }
 
 /// How much of the falling recording is the fall: it ends in a hit of its
@@ -34,6 +38,8 @@ impl Effect {
             Effect::Ground => include_bytes!("../../assets/modern/sounds/cat_ground.wav"),
             Effect::Catch => include_bytes!("../../assets/modern/sounds/capture_prey.wav"),
             Effect::Cling => include_bytes!("../../assets/modern/sounds/cat_cling.wav"),
+            Effect::LidRattle => include_bytes!("../../assets/modern/sounds/bin_lid_rattle.wav"),
+            Effect::LidClang => include_bytes!("../../assets/modern/sounds/bin_lid_clang.wav"),
         }
     }
 }
@@ -118,6 +124,8 @@ mod tests {
             Effect::Ground,
             Effect::Catch,
             Effect::Cling,
+            Effect::LidRattle,
+            Effect::LidClang,
         ] {
             assert!(
                 Decoder::new(Cursor::new(effect.wav())).is_ok(),

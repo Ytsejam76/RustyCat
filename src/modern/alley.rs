@@ -32,6 +32,7 @@ use super::thrown;
 use crate::cga::cga_emu::ThrownObject;
 use crate::cga::cga_emu::{BYTES_PER_LINE, Bins, HEIGHT, PLANE_OFFSET, WIDTH};
 use crate::scene::{Garment, Rect as SceneRect};
+use crate::sound::effects::Effect;
 
 const BRICK_WALL: &str = include_str!("../../assets/modern/alley/brick_wall.svg");
 
@@ -258,6 +259,8 @@ struct Stray {
     shown: f32,
     /// Whether the cat is still under the lid.
     there: bool,
+    /// Whether the lid has been heard rattling as the cat went down.
+    rattled: bool,
     /// How far the lid was last lifted (world units), and how much of that
     /// is left as it settles after the cat.
     lift: std::cell::Cell<f32>,
@@ -327,6 +330,8 @@ pub(super) struct Alley {
     /// The thrown objects' drawings.
     thrown: Vec<super::Art>,
     stray: Option<Stray>,
+    /// The lid's sounds, as the picture makes them, for the game to play.
+    heard: Vec<Effect>,
     last_stray: Option<usize>,
     /// What picks the next stray (xorshift).
     luck: u64,
@@ -426,6 +431,7 @@ impl Alley {
             strays: STRAYS.iter().map(|c| parse_as(c, "cats/strays")).collect(),
             thrown: parse_as(&thrown::SVGS, "alley/thrown"),
             stray: None,
+            heard: Vec::new(),
             last_stray: None,
             luck,
             fence,
@@ -535,6 +541,7 @@ impl Alley {
                     gone: false,
                     shown: 0.0,
                     there: true,
+                    rattled: false,
                     lift: Default::default(),
                     settle: 1.0,
                     at: now,
@@ -572,9 +579,14 @@ impl Alley {
             s.shown = 0.0;
         }
         s.there = !gone;
+        if sinking.is_some() && !std::mem::replace(&mut s.rattled, true) {
+            self.heard.push(Effect::LidRattle);
+        }
         if gone {
             s.settle *= 1.0 - ease;
             if s.settle < 0.05 {
+                // The lid is shut.
+                self.heard.push(Effect::LidClang);
                 self.stray = None;
             }
         } else {
@@ -631,6 +643,11 @@ impl Alley {
     /// How far out of the bin the cat is with `rows` of it showing.
     fn out_of(rows: usize) -> f32 {
         (rows.saturating_sub(1) as f32 / (WHITE_CAT_ROWS - 1.0)).min(1.0)
+    }
+
+    /// The lid sounds made since this was last asked.
+    pub(super) fn take_heard(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.heard)
     }
 
     /// The bins' lids, and the stray cat in the one it came out of. The cat is

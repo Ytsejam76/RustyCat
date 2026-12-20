@@ -567,6 +567,9 @@ impl ApplicationHandler for App {
                 } else if modern {
                     let renderer = self.modern.as_mut().expect("ready");
                     renderer.render(&self.fb.modern_frame(), pixels.frame_mut(), &view);
+                    for effect in renderer.take_sounds() {
+                        self.fb.heard(effect);
+                    }
                     let _ = pixels.render();
                 } else {
                     self.fb.redraw(pixels, !asked || resized);

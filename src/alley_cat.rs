@@ -731,6 +731,11 @@ impl AlleyCat {
                     self.update_thrown_item_tick(gc); // 019a
                     self.white_cat
                         .tick(gc, &self.cat, self.cur_difficulty_level); // 019d
+                    for effect in gc.framebuffer_ref().take_heard() {
+                        if self.effects_heard(gc) {
+                            self.effects.play(effect);
+                        }
+                    }
                     self.clotheslines_tick(gc); // 01a0
 
                     self.plot_num_lives(gc); // 01a3

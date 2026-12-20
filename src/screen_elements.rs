@@ -224,8 +224,7 @@ pub(crate) const THROWN_ITEM_SPRITES: [MemoryReference; 4] = [
 
 /// Score/level font, DS:2720..2890, 8x1 words each, in this order:
 /// 0-9, I, !, H, _, C, A, T, L, V, E, M, U, S.
-pub(crate) const LETTER_SPRITES: [MemoryReference; 23] =
-    sprite_run(0x2720, BlockDesc::new(8, 1));
+pub(crate) const LETTER_SPRITES: [MemoryReference; 23] = sprite_run(0x2720, BlockDesc::new(8, 1));
 
 /// Closed window tile, DS:2680, 16 rows of 5 words.
 pub(crate) const CLOSED_WINDOW: MemoryReference =
@@ -255,7 +254,12 @@ pub(crate) fn copyright_owners() -> [ScreenElement; 2] {
     let ds = ds();
     [
         screen_element!(IBM_SYNSOFT_POSITION, ds.peek_16(IBM_SYNSOFT_PTRS), 12, 10),
-        screen_element!(IBM_SYNSOFT_POSITION, ds.peek_16(IBM_SYNSOFT_PTRS + 2), 12, 10),
+        screen_element!(
+            IBM_SYNSOFT_POSITION,
+            ds.peek_16(IBM_SYNSOFT_PTRS + 2),
+            12,
+            10
+        ),
     ]
 }
 
@@ -265,7 +269,9 @@ mod tests {
     use crate::game_data::load_for_tests;
 
     fn ptr_table(addr: u16, n: usize) -> Vec<usize> {
-        (0..n).map(|i| ds().peek_16(addr as usize + 2 * i) as usize).collect()
+        (0..n)
+            .map(|i| ds().peek_16(addr as usize + 2 * i) as usize)
+            .collect()
     }
 
     fn addrs(refs: &[MemoryReference]) -> Vec<usize> {

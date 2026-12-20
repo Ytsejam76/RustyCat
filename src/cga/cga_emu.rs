@@ -7,11 +7,11 @@ use font8x8::legacy::BASIC_LEGACY as FONT8x8;
 use pixels::Pixels;
 
 use crate::scene::{
-    Dancer,
-    Bowl, CatInfo, CatPatch, Dive, Eating, FOOTPRINT_ROWS, Footprints, Garment, HoleMouse,
+    Bowl, CatInfo, CatPatch, Dancer, Dive, Eating, FOOTPRINT_ROWS, Footprints, Garment, HoleMouse,
     MouseInfo, PoolScene, Rect, SceneState, SleepingDog,
 };
 use crate::screen_metrics::SCREEN;
+use crate::sound::effects::Effect;
 
 // --- Geometry & CGA layout ---
 pub const WIDTH: usize = SCREEN.width;
@@ -162,6 +162,8 @@ pub struct Framebuffer {
     bins: Mutex<Option<Arc<Bins>>>,
     /// The white cat popping out of a bin (see `Framebuffer::bin_pop`).
     bin_pop: Mutex<Option<(usize, usize)>>,
+    /// Sounds the modern look's pictures made, not yet played.
+    heard: Mutex<Vec<Effect>>,
     /// The object thrown from a window (see `Framebuffer::thrown`).
     thrown: Mutex<Option<ThrownObject>>,
     /// What is in the pool, while the game is in it.
@@ -316,6 +318,7 @@ impl Framebuffer {
             fence_image: Mutex::new(None),
             bins: Mutex::new(None),
             bin_pop: Mutex::new(None),
+            heard: Mutex::default(),
             thrown: Mutex::new(None),
             pool: Mutex::new(None),
             couple: Mutex::new(None),
@@ -387,6 +390,19 @@ impl Framebuffer {
     /// The modern look moves that bin's lid with it.
     pub fn bin_pop(&self, pop: Option<(usize, usize)>) {
         *self.bin_pop.lock().expect("bin pop mutex poisoned") = pop;
+    }
+
+    /// Called by the modern look when a picture makes a sound.
+    pub fn heard(&self, effect: Effect) {
+        self.heard
+            .lock()
+            .expect("heard mutex poisoned")
+            .push(effect);
+    }
+
+    /// The sounds made since last asked, for the game to play.
+    pub(crate) fn take_heard(&self) -> Vec<Effect> {
+        std::mem::take(&mut *self.heard.lock().expect("heard mutex poisoned"))
     }
 
     /// Called by the game as the pool changes, and with None as it leaves:
