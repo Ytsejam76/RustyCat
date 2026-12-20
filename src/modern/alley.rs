@@ -170,6 +170,9 @@ const STRAY_HOLD: f32 = 0.5;
 const STRAY_SINK: f32 = 0.7;
 /// The alley was not drawn for this long: the cat is forgotten.
 const STRAY_STALE: f32 = 0.5;
+/// The lid has come down to rest (it has settled this far) and clangs: when
+/// it is to be seen touching the bin, not before.
+const LID_SHUT: f32 = 0.01;
 /// A lid lifted by a cat levels to this tilt (degrees). It rests on the
 /// paws, and comes down over the head and ears by this much (world units);
 /// the head is this far either side of the cat's middle, the paws further.
@@ -259,8 +262,6 @@ struct Stray {
     shown: f32,
     /// Whether the cat is still under the lid.
     there: bool,
-    /// Whether the lid has been heard rattling as the cat went down.
-    rattled: bool,
     /// How far the lid was last lifted (world units), and how much of that
     /// is left as it settles after the cat.
     lift: std::cell::Cell<f32>,
@@ -366,10 +367,16 @@ pub(super) struct Alley {
 impl Alley {
     /// Whether a badge is still fading.
     pub(super) fn fading(&self) -> bool {
-        self.badge_shown
-            .iter()
-            .flatten()
-            .any(|(_, since)| since.elapsed() < BADGE_FADE)
+        // A stray cat still in its bin, or the lid still settling after it:
+        // the window must go on drawing, or the lid's clang is never reached.
+        self.stray
+            .as_ref()
+            .is_some_and(|s| s.at.elapsed().as_secs_f32() < STRAY_STALE)
+            || self
+                .badge_shown
+                .iter()
+                .flatten()
+                .any(|(_, since)| since.elapsed() < BADGE_FADE)
     }
 
     pub(super) fn new(fence: Arc<Fence>) -> Self {
@@ -541,7 +548,6 @@ impl Alley {
                     gone: false,
                     shown: 0.0,
                     there: true,
-                    rattled: false,
                     lift: Default::default(),
                     settle: 1.0,
                     at: now,
@@ -579,14 +585,22 @@ impl Alley {
             s.shown = 0.0;
         }
         s.there = !gone;
-        if sinking.is_some() && !std::mem::replace(&mut s.rattled, true) {
-            self.heard.push(Effect::LidRattle);
-        }
         if gone {
             s.settle *= 1.0 - ease;
-            if s.settle < 0.05 {
+            if s.settle < LID_SHUT {
                 // The lid is shut.
-                self.heard.push(Effect::LidClang);
+                // Not the same clang each time.
+                self.luck ^= self.luck << 13;
+                self.luck ^= self.luck >> 7;
+                self.luck ^= self.luck << 17;
+                // Heard from the side the bin is on: the white cat's middle,
+                // across the screen, from -1 (the left) to 1 (the right).
+                let across = (s.x as f32 + WHITE_CAT_WIDTH as f32 / 2.0) / WIDTH as f32;
+                let pan = (across * 2.0 - 1.0).clamp(-1.0, 1.0);
+                self.heard.push(Effect::LidClang(
+                    ((self.luck >> 20) % 5) as u8,
+                    (pan * 100.0).round() as i8,
+                ));
                 self.stray = None;
             }
         } else {
