@@ -40,7 +40,34 @@ const FISH: [&[&str]; 3] = [
     set!("clownfish_1", "clownfish_2", "clownfish_3", "clownfish_4"),
     set!("angelfish_1", "angelfish_2", "angelfish_3", "angelfish_4"),
 ];
-const EEL: &[&str] = set!("eel_1", "eel_2", "eel_3");
+/// A swim of the eel, drawn: a sine run down its body (see
+/// `art/pool/eel_swim.py`), once round, so the last leads into the first.
+const EEL: &[&str] = set!(
+    "eel_swim_1",
+    "eel_swim_2",
+    "eel_swim_3",
+    "eel_swim_4",
+    "eel_swim_5",
+    "eel_swim_6",
+    "eel_swim_7",
+    "eel_swim_8",
+    "eel_swim_9",
+    "eel_swim_10",
+    "eel_swim_11",
+    "eel_swim_12",
+    "eel_swim_13",
+    "eel_swim_14",
+    "eel_swim_15",
+    "eel_swim_16",
+    "eel_swim_17",
+    "eel_swim_18",
+    "eel_swim_19",
+    "eel_swim_20",
+    "eel_swim_21",
+    "eel_swim_22",
+    "eel_swim_23",
+    "eel_swim_24"
+);
 const EEL_ZAP: &[&str] = set!("eel_zap_1", "eel_zap_2");
 /// The water and the light shafts through it, each a sheet of four frames.
 const GODRAYS: &str = include_str!("../../assets/modern/pool/godrays.svg");
@@ -49,6 +76,8 @@ const GODRAYS: &str = include_str!("../../assets/modern/pool/godrays.svg");
 const CAT_SIZE: f32 = 0.32;
 const FISH_SIZE: f32 = 0.22;
 const EEL_SIZE: f32 = 0.26;
+/// How many of its drawings an eel swims through in a second.
+const EEL_FPS: f32 = 20.0;
 /// The row of the water's surface.
 const SURFACE: f32 = 10.5;
 /// How far the swimming cat turns (degrees) to go up or down, and how long
@@ -70,13 +99,18 @@ const RAYS_REACH: f32 = 3.0;
 /// and at the bottom.
 const WET: f32 = 0.12;
 const WET_DEEP: f32 = 0.4;
+/// How much of the water's colour is over what is just under the surface.
+const NEAR_SURFACE: f32 = 0.35;
 const RAYS_SWAY: f32 = 9.0;
 /// Frames a second.
 const SWIM_SIDE_FPS: f32 = 14.0;
 const SWIM_UP_FPS: f32 = 9.0;
 const TREAD_FPS: f32 = 4.0;
 const FISH_FPS: f32 = 5.0;
-const EEL_FPS: f32 = 6.0;
+/// How much brighter an eel is drawn, and how much blue-green light is laid
+/// on it: its drawings are dark, and the water darkens them more.
+const EEL_GAIN: f32 = 1.45;
+const EEL_GLOW: [f32; 3] = [4.0, 20.0, 30.0];
 /// A fish's tail sways it this far either way (degrees).
 const SWAY: f32 = 4.0;
 /// Things ease to where the game has them over about this long (s); further
@@ -102,6 +136,10 @@ const VENTS: [(f32, f32, f32); 7] = [
 /// A vent lets a bubble go this often (s); it rises this fast (rows a second).
 const VENT_EVERY: f32 = 0.85;
 const VENT_RISE: f32 = 7.0;
+/// The share of the cat, from the top, that is the head.
+const HEAD: f32 = 0.26;
+/// The upright cat's strokes that keep its paws down, for floating at the top.
+const CALM_STROKES: [usize; 3] = [0, 1, 6];
 /// Not drawn for this long, the pool starts afresh.
 const FORGOTTEN: Duration = Duration::from_millis(500);
 
@@ -378,9 +416,10 @@ impl Pool {
             let (art, size) = if shocking {
                 (&self.eel_zap[frame(t * 12.0, self.eel_zap.len())], EEL_SIZE)
             } else if s.eel {
-                // There and back: its third drawing leads into its second.
-                let order = [0, 1, 2, 1];
-                (&self.eel[order[frame((t + own) * EEL_FPS, 4)]], EEL_SIZE)
+                (
+                    &self.eel[frame((t + own) * EEL_FPS, self.eel.len())],
+                    EEL_SIZE,
+                )
             } else {
                 let frames = &self.fish[i % self.fish.len()];
                 (
@@ -395,9 +434,14 @@ impl Pool {
                 (beat.sin().round() * SWAY, (beat * 0.5).sin() * 0.5)
             };
             let degrees = if s.left { -sway } else { sway };
-            if let Some(p) = super::rasterise_turned(art, size * view.scale, s.left, degrees) {
-                put(out, view, &wet(&p, y + bob), (x, y + bob));
+            let draw = |art: &Art| super::rasterise_turned(art, size * view.scale, s.left, degrees);
+            let Some(mut p) = draw(art) else {
+                continue;
+            };
+            if s.eel {
+                p = lit(&p);
             }
+            put(out, view, &wet(&p, y + bob, view.scale), (x, y + bob));
         }
         for (shown, present) in self.shown.iter_mut().zip(present) {
             if !present {
@@ -430,6 +474,9 @@ impl Pool {
         self.stroke.0 += dt * SWIM_SIDE_FPS;
         self.stroke.1 += dt * up_pace;
         let sideways = cat.sideways && !cat.drowning;
+        // Floating at the top, its head out and the rest in the water.
+        let tall = self.cat_up[0].size().height() * CAT_SIZE;
+        let at_top = !pool.shock && !sideways && y < SURFACE + tall;
         let art = if pool.shock {
             if sideways {
                 &self.zap_side[0]
@@ -438,6 +485,10 @@ impl Pool {
             }
         } else if sideways {
             &self.cat_side[frame(self.stroke.0, self.cat_side.len())]
+        } else if at_top {
+            // At the surface only the head is out of the water: not the
+            // frames with the paws raised.
+            &self.cat_up[CALM_STROKES[frame(self.stroke.1, CALM_STROKES.len())]]
         } else {
             &self.cat_up[frame(self.stroke.1, self.cat_up.len())]
         };
@@ -471,21 +522,15 @@ impl Pool {
         };
         // All of it on the screen, though it swims at the very top of it.
         let half = art.size().height() * CAT_SIZE / 2.0;
-        let y = y.clamp(half, HEIGHT as f32 - half);
+        // Not higher than where only its head (the top `HEAD` of it) is out
+        // of the water.
+        let y = y.clamp(SURFACE + half * (1.0 - 2.0 * HEAD), HEIGHT as f32 - half);
         let shake = if pool.shock {
             ((t * 30.0) as u32 % 2) as f32 - 0.5
         } else {
             0.0
         };
-        // A faint light round the black cat, or the deep water swallows it.
-        if !pool.shock {
-            let rim = rim(&p);
-            let by = 0.5;
-            for (dx, dy) in [(-by, 0.0), (by, 0.0), (0.0, -by), (0.0, by)] {
-                put(out, view, &rim, (x + dx, y + dy));
-            }
-        }
-        put(out, view, &wet(&p, y), (x + shake, y));
+        put(out, view, &wet(&p, y, view.scale), (x + shake, y));
         // Its breath: now and then a bubble, many as it drowns.
         let every = if cat.drowning {
             GASP_EVERY
@@ -524,22 +569,45 @@ impl Pool {
     }
 }
 
-/// `p` seen through the water at row `y` (world units): tinted towards the
-/// water's colour, a little near the surface and more the deeper it is.
-fn wet(p: &Pixmap, y: f32) -> Pixmap {
-    let depth = ((y - SURFACE) / (HEIGHT as f32 - SURFACE)).clamp(0.0, 1.0);
-    let water = [
-        40.0 - 30.0 * depth,
-        170.0 - 60.0 * depth,
-        175.0 - 45.0 * depth,
-    ];
-    let k = WET + (WET_DEEP - WET) * depth;
+/// `p` seen through the water, its middle at row `y` (world units, `scale`
+/// pixels each): what is above the surface is clear, what is under it is
+/// tinted towards the water's colour, a good deal just under the surface and
+/// more the deeper it is.
+fn wet(p: &Pixmap, y: f32, scale: f32) -> Pixmap {
+    let mut out = p.clone();
+    let width = p.width() as usize;
+    for (row, line) in out.data_mut().chunks_exact_mut(width * 4).enumerate() {
+        let at = y + (row as f32 - p.height() as f32 / 2.0) / scale;
+        // Over the surface, then through it in a unit or so.
+        let under = ((at - SURFACE) / 1.0).clamp(0.0, 1.0);
+        let depth = ((at - SURFACE) / (HEIGHT as f32 - SURFACE)).clamp(0.0, 1.0);
+        let water = [
+            40.0 - 30.0 * depth,
+            170.0 - 60.0 * depth,
+            175.0 - 45.0 * depth,
+        ];
+        let k = (WET + (WET_DEEP - WET) * depth).max(NEAR_SURFACE * (1.0 - depth * 4.0).max(0.0))
+            * under;
+        for px in line.chunks_exact_mut(4) {
+            // Premultiplied: the water's share is only as strong as the alpha.
+            let a = f32::from(px[3]) / 255.0;
+            for (c, w) in px[..3].iter_mut().zip(water) {
+                *c = (f32::from(*c) * (1.0 - k) + w * a * k) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// `p` brighter, with a little light laid on what is drawn (premultiplied:
+/// as strong as the alpha).
+fn lit(p: &Pixmap) -> Pixmap {
     let mut out = p.clone();
     for px in out.data_mut().chunks_exact_mut(4) {
-        // Premultiplied: the water's share is only as strong as the alpha.
-        let a = f32::from(px[3]) / 255.0;
-        for (c, w) in px[..3].iter_mut().zip(water) {
-            *c = (f32::from(*c) * (1.0 - k) + w * a * k) as u8;
+        let alpha = f32::from(px[3]);
+        let a = alpha / 255.0;
+        for (c, glow) in px[..3].iter_mut().zip(EEL_GLOW) {
+            *c = (f32::from(*c) * EEL_GAIN + glow * a).min(alpha) as u8;
         }
     }
     out
@@ -554,18 +622,6 @@ fn put(out: &mut [u8], view: &View, p: &Pixmap, at: (f32, f32)) {
         (view.x(at.0) - p.width() as f32 / 2.0).round() as i32,
         (view.y(at.1) - p.height() as f32 / 2.0).round() as i32,
     );
-}
-
-/// `p`'s shape in a pale light, faint: laid a little off each side of it, it
-/// rims it.
-fn rim(p: &Pixmap) -> Pixmap {
-    let mut out = p.clone();
-    for px in out.data_mut().chunks_exact_mut(4) {
-        // Premultiplied: each colour a share of the alpha.
-        let a = f32::from(px[3]) * 0.3;
-        px.copy_from_slice(&[(a * 0.5) as u8, (a * 0.85) as u8, (a * 0.9) as u8, a as u8]);
-    }
-    out
 }
 
 /// A bubble's rim of `radius` pixels about `centre`.
@@ -737,7 +793,22 @@ mod tests {
         let view = View::fit(1920, 1200);
         let mut out = vec![0u8; (view.width * view.height * 4) as usize];
         let scene = PoolScene {
-            swimmers: Vec::new(),
+            swimmers: vec![
+                crate::scene::Swimmer {
+                    index: 0,
+                    x: 60,
+                    y: 100,
+                    eel: true,
+                    left: false,
+                },
+                crate::scene::Swimmer {
+                    index: 1,
+                    x: 200,
+                    y: 130,
+                    eel: true,
+                    left: true,
+                },
+            ],
             cat: SwimCat {
                 x: 150,
                 y: 90,
@@ -753,12 +824,25 @@ mod tests {
         };
         let mut pool = Pool::new();
         let start = Instant::now();
-        for (i, secs) in [0.0f32, 4.0].into_iter().enumerate() {
+        let mut top = scene.clone();
+        top.cat.sideways = false;
+        top.cat.y = 0;
+        for (i, (secs, scene)) in [
+            (0.0f32, &scene),
+            (0.2, &scene),
+            (0.4, &scene),
+            (0.6, &scene),
+            (0.8, &scene),
+            (1.0, &top),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let t = std::time::Instant::now();
             pool.draw(
                 &mut out,
                 &view,
-                &scene,
+                scene,
                 0,
                 start + Duration::from_secs_f32(secs),
             );
