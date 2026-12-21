@@ -617,7 +617,8 @@ impl AlleyCat {
             gc.set_needs_redraw();
 
             if wait == 0x0A {
-                self.love_swoosh(); // CS:572E
+                let heard = self.effects_heard(gc);
+                self.love_swoosh(heard); // CS:572E
                 self.start_love_tune(); // CS:5B54
             }
             self.wait_with_love_tune(start, wait);
@@ -629,13 +630,20 @@ impl AlleyCat {
         }
     }
 
-    /// CS:572E — a swoosh down, down again, then up.
-    fn love_swoosh(&mut self) {
+    /// CS:572E — a swoosh down, down again, then up (`heard`: the modern
+    /// look's recording of it, taking as long).
+    fn love_swoosh(&mut self, heard: bool) {
+        if heard {
+            let n = (u32::from(ClockTick::now()) % 2) as u8;
+            self.effects.play(crate::sound::effects::Effect::Swoosh(n));
+        }
         // CS:576E: a 0x1000-turn LOOP before each note.
         let delay = Duration::from_secs_f32(0x1000 as f32 * 17.0 / CPU_4_77);
         let mut play = |svc: &mut SoundService, d: u32| {
             thread::sleep(delay);
-            svc.play_divisor(Divisor(d));
+            if !heard {
+                svc.play_divisor(Divisor(d));
+            }
         };
         let mut d = 0x1F4;
         loop {

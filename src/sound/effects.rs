@@ -35,6 +35,8 @@ pub enum Effect {
     HitGround(i8),
     /// The cat grabs a pot in the library: one of `POT_GRABS`.
     PotGrab(u8),
+    /// The cat reaches the one it loves in Cupid's room: one of `SWOOSHES`.
+    Swoosh(u8),
 }
 
 /// The ways the lid clangs shut, so it is not the same every time.
@@ -66,6 +68,12 @@ pub const POT_GRABS: [&[u8]; 3] = [
     include_bytes!("../../assets/modern/sounds/library_pot_grab_3.wav"),
 ];
 
+/// The ways the cat swooshes up to its love.
+pub const SWOOSHES: [&[u8]; 2] = [
+    include_bytes!("../../assets/modern/sounds/love_swoosh_1.wav"),
+    include_bytes!("../../assets/modern/sounds/love_swoosh_2.wav"),
+];
+
 /// How much of the falling recording is the fall: it ends in a hit of its
 /// own, and the hit is `Ground`'s, when the cat really lands.
 const FALL_ALONE: Duration = Duration::from_millis(400);
@@ -80,6 +88,7 @@ impl Effect {
             Effect::LidRattle => include_bytes!("../../assets/modern/sounds/bin_lid_rattle.wav"),
             Effect::LidClang(n, _) => LID_CLANGS[usize::from(n) % LID_CLANGS.len()],
             Effect::Whoosh(n, _) => WHOOSHES[usize::from(n) % WHOOSHES.len()],
+            Effect::Swoosh(n) => SWOOSHES[usize::from(n) % SWOOSHES.len()],
             Effect::PotGrab(n) => POT_GRABS[usize::from(n) % POT_GRABS.len()],
             Effect::Tumble(n, _) => TUMBLES[usize::from(n) % TUMBLES.len()],
             Effect::HitCat(_) => {
@@ -242,6 +251,7 @@ mod tests {
         .chain((0..TUMBLES.len() as u8).map(|n| Effect::Tumble(n, 0)))
         .chain([Effect::HitCat(0), Effect::HitGround(0)])
         .chain((0..POT_GRABS.len() as u8).map(Effect::PotGrab))
+        .chain((0..SWOOSHES.len() as u8).map(Effect::Swoosh))
         {
             assert!(
                 Decoder::new(Cursor::new(effect.wav())).is_ok(),
