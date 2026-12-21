@@ -130,6 +130,9 @@ impl AlleyCat {
             }
             self.sound_service
                 .play_two_notes(Divisor(0x0C00), Divisor(0x0B54));
+            if self.canary_heard(gc) {
+                self.canary.push();
+            }
             self.aviary.pushing = false;
             self.aviary.erase_cage(gc);
             self.aviary.draw_cage(gc);

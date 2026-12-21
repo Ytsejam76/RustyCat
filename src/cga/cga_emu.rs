@@ -213,6 +213,8 @@ pub struct ThrownObject {
     /// Which drawing stands for it, and how far it has turned, degrees.
     pub shape: usize,
     pub angle: f32,
+    /// How many times the cat has sent it back.
+    pub bounces: u8,
 }
 
 /// What the modern look draws from: the screen without the cat, and the cat.

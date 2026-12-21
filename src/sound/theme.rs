@@ -2,7 +2,7 @@
 //! FluidR3_GM (a piano, a double bass, an electric piano, a marimba, a
 //! vibraphone, a xylophone, a celesta, a harpsichord, pizzicato and tremolo
 //! strings, a contrabass, timpani, a flute, a clarinet, a bassoon and a
-//! sine wave for a theremin: `tools/music/sf2_subset.py`; MIT licensed,
+//! sine wave for a theremin, a trumpet, a muted trumpet, a trombone, a tuba, a honky-tonk piano and a drum kit: `tools/music/sf2_subset.py`; MIT licensed,
 //! see `licenses/`). It is synthesised as it plays
 //! (`rustysynth`), into an output of its own, and loops:
 //!
@@ -17,7 +17,15 @@
 //!  * underwater in the fishbowl, `assets/modern/music/fishbowl_pool.mid`,
 //!    for celesta, mallets and a theremin;
 //!  * `assets/modern/music/dog_arrival.mid` while the dog is about, the
-//!    scene's own music waiting meanwhile.
+//!    scene's own music waiting meanwhile;
+//!  * `assets/modern/music/alley_brawl_theme.mid` once the dog has caught the
+//!    cat and the two brawl: a four-bar loop of brass, clarinet,
+//!    honky-tonk, xylophone, pizzicato and drums;
+//!  * the sleeping dogs room's `assets/modern/music/dogs_room.mid`, a tuba,
+//!    trombone, clarinet, xylophone and honky-tonk romp with drums;
+//!  * `assets/modern/music/stinger_fall_out_of_room.mid`, a few seconds of
+//!    tumbling xylophone and clarinet and a wah-wah trombone, once, when the
+//!    cat falls out of a room.
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -32,6 +40,9 @@ const ALLEY: &[u8] = include_bytes!("../../assets/modern/music/alley_double_bass
 const AVIARY: &[u8] = include_bytes!("../../assets/modern/music/bird_room_fugue.mid");
 const POOL: &[u8] = include_bytes!("../../assets/modern/music/fishbowl_pool.mid");
 const DOG: &[u8] = include_bytes!("../../assets/modern/music/dog_arrival.mid");
+const DOGS: &[u8] = include_bytes!("../../assets/modern/music/dogs_room.mid");
+const STINGER: &[u8] = include_bytes!("../../assets/modern/music/stinger_fall_out_of_room.mid");
+const BRAWL: &[u8] = include_bytes!("../../assets/modern/music/alley_brawl_theme.mid");
 
 const SAMPLE_RATE: u32 = 44_100;
 /// Samples rendered at a time, each side.
@@ -48,6 +59,12 @@ pub(crate) enum Piece {
     Dog,
     /// Underwater in the fishbowl.
     Pool,
+    /// The dog has caught the cat, and the two brawl.
+    Brawl,
+    /// The sleeping dogs room's.
+    Dogs,
+    /// The cat falls out of a room: played once.
+    Stinger,
 }
 
 impl Piece {
@@ -58,6 +75,9 @@ impl Piece {
             Piece::Aviary => AVIARY,
             Piece::Dog => DOG,
             Piece::Pool => POOL,
+            Piece::Brawl => BRAWL,
+            Piece::Dogs => DOGS,
+            Piece::Stinger => STINGER,
         }
     }
 
@@ -69,6 +89,9 @@ impl Piece {
             Piece::Aviary => 0.5,
             Piece::Dog => 0.6,
             Piece::Pool => 0.5,
+            Piece::Brawl => 0.6,
+            Piece::Dogs => 0.5,
+            Piece::Stinger => 0.7,
         }
     }
 }
@@ -76,8 +99,10 @@ impl Piece {
 /// The music, while it plays: its output and what it plays into.
 pub(crate) struct Music {
     font: Option<Arc<SoundFont>>,
-    files: [Option<Arc<MidiFile>>; 5],
+    files: [Option<Arc<MidiFile>>; 8],
     playing: Option<(Piece, OutputStream, Sink)>,
+    /// The stinger's end, while it sounds.
+    stinging: Option<std::time::Instant>,
     /// The scene's piece, paused while the dog's plays.
     waiting: Option<(Piece, OutputStream, Sink)>,
 }
@@ -86,10 +111,17 @@ impl Music {
     pub(crate) fn new() -> Self {
         Self {
             font: None,
-            files: [None, None, None, None, None],
+            files: [None, None, None, None, None, None, None, None],
             playing: None,
             waiting: None,
+            stinging: None,
         }
+    }
+
+    /// Is a stinger still sounding? (The scene's music waits for it.)
+    pub(crate) fn stinging(&self) -> bool {
+        self.stinging
+            .is_some_and(|end| std::time::Instant::now() < end)
     }
 
     /// Is `piece` playing?
@@ -104,11 +136,16 @@ impl Music {
         if self.is_playing(piece) {
             return;
         }
-        if piece == Piece::Dog {
-            // the scene's music waits for the dog to go
+        if piece == Piece::Dog || piece == Piece::Brawl {
+            // the scene's music waits for the dog to go; the brawl takes the
+            // dog's own place
             if let Some(scene) = self.playing.take() {
-                scene.2.pause();
-                self.waiting = Some(scene);
+                if scene.0 == Piece::Dog {
+                    scene.2.stop();
+                } else {
+                    scene.2.pause();
+                    self.waiting = Some(scene);
+                }
             }
         } else {
             if let Some((_, _, dog)) = self.playing.take() {
@@ -152,7 +189,13 @@ impl Music {
             }
         };
         let mut sequencer = MidiFileSequencer::new(synth);
-        sequencer.play(midi, true);
+        sequencer.play(midi, piece != Piece::Stinger);
+        if piece == Piece::Stinger {
+            self.stinging = Some(
+                std::time::Instant::now()
+                    + std::time::Duration::from_secs_f64(midi.get_length() + 0.5),
+            );
+        }
         let output = OutputStream::try_default()
             .map_err(|e| e.to_string())
             .and_then(|(stream, handle)| {
@@ -278,6 +321,28 @@ mod tests {
     fn the_pools_music_plays_from_its_sound_font() {
         let (length, loud) = plays(Piece::Pool);
         assert!(length > 30.0, "{length}");
+        assert!(loud);
+    }
+
+    #[test]
+    fn the_brawl_music_plays_from_its_sound_font() {
+        let (length, loud) = plays(Piece::Brawl);
+        // four bars, to go round and round
+        assert!((4.0..10.0).contains(&length), "{length}");
+        assert!(loud);
+    }
+
+    #[test]
+    fn the_dogs_rooms_music_plays_from_its_sound_font() {
+        let (length, loud) = plays(Piece::Dogs);
+        assert!(length > 30.0, "{length}");
+        assert!(loud);
+    }
+
+    #[test]
+    fn the_stinger_plays_from_its_sound_font() {
+        let (length, loud) = plays(Piece::Stinger);
+        assert!((1.0..8.0).contains(&length), "{length}");
         assert!(loud);
     }
 

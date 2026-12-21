@@ -100,6 +100,8 @@ pub(crate) struct ThrownItem {
     shape: usize,
     way: f32,
     angle: f32,
+    /// How many times the cat has sent it back (the modern look sounds each).
+    bounces: u8,
     /// Is the original's sprite on the screen (it isn't in the modern look)?
     painted: std::cell::Cell<bool>,
 }
@@ -571,6 +573,7 @@ impl ThrownItem {
             kind: self.kind,
             shape: self.shape,
             angle: self.angle,
+            bounces: self.bounces,
         }));
 
         // CS:18F8 — skip plot when age == 2
@@ -622,6 +625,7 @@ impl ThrownItem {
             HorizDirection::Leftward
         };
         self.way = -self.way; // the modern look turns it the other way
+        self.bounces = self.bounces.wrapping_add(1);
         self.countdown = 0x60; // DS:17EA
         self.age = 1; // DS:17E9
     }

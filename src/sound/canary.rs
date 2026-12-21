@@ -37,6 +37,14 @@ impl Call {
     }
 }
 
+/// The ways the cage is shoved along the table, so it is not the same every
+/// time.
+const PUSHES: [&[u8]; 3] = [
+    include_bytes!("../../assets/modern/sounds/birdcage_push_1.wav"),
+    include_bytes!("../../assets/modern/sounds/birdcage_push_2.wav"),
+    include_bytes!("../../assets/modern/sounds/birdcage_push_3.wav"),
+];
+
 /// How long the caged bird is quiet between chirps, in turn (seconds).
 const QUIET: [f32; 4] = [3.0, 5.5, 4.0, 7.0];
 /// Not listened to for this long, the room was left: it starts afresh.
@@ -49,6 +57,8 @@ pub(crate) struct Canary {
     /// When the caged bird chirps next, and when it was last asked.
     due: Option<(Instant, Instant)>,
     turn: usize,
+    /// Picks the recording of a push (not the game's own random numbers).
+    luck: u64,
 }
 
 impl Canary {
@@ -58,6 +68,7 @@ impl Canary {
             playing: None,
             due: None,
             turn: 0,
+            luck: 0x9E37_79B9_7F4A_7C15,
         }
     }
 
@@ -94,6 +105,31 @@ impl Canary {
         }
     }
 
+    /// The cage is shoved along, over whatever the bird is singing.
+    pub(crate) fn push(&mut self) {
+        self.luck ^= self.luck << 13;
+        self.luck ^= self.luck >> 7;
+        self.luck ^= self.luck << 17;
+        let wav = PUSHES[(self.luck >> 20) as usize % PUSHES.len()];
+        if self.output.is_none() {
+            match OutputStream::try_default() {
+                Ok(output) => self.output = Some(output),
+                Err(e) => return warn!("canary: no sound output: {e}"),
+            }
+        }
+        let Some((_, handle)) = &self.output else {
+            return;
+        };
+        match (Decoder::new(Cursor::new(wav)), Sink::try_new(handle)) {
+            (Ok(sound), Ok(sink)) => {
+                sink.append(sound);
+                sink.detach();
+            }
+            (Err(e), _) => warn!("canary: the push won't load: {e}"),
+            (_, Err(e)) => warn!("canary: no sound output: {e}"),
+        }
+    }
+
     /// The bird is in its cage at `now`: chirp when due.
     pub(crate) fn caged(&mut self, now: Instant) {
         let due = match self.due {
@@ -125,6 +161,9 @@ mod tests {
             Call::Trill,
         ] {
             assert!(Decoder::new(Cursor::new(call.wav())).is_ok(), "{call:?}");
+        }
+        for wav in PUSHES {
+            assert!(Decoder::new(Cursor::new(wav)).is_ok());
         }
     }
 }

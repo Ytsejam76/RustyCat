@@ -763,8 +763,10 @@ impl AlleyCat {
                 }
                 thread::sleep(Duration::from_millis(2));
             }
-            self.sound_service
-                .play_divisor(Divisor(u32::from((offset >> 1) as u16)));
+            if !self.return_tune_silent {
+                self.sound_service
+                    .play_divisor(Divisor(u32::from((offset >> 1) as u16)));
+            }
             if offset >= 0x1A40 {
                 break;
             }
@@ -787,7 +789,9 @@ impl AlleyCat {
                 } else {
                     0x0C00
                 };
-                self.sound_service.play_divisor(Divisor(divisor));
+                if !self.return_tune_silent {
+                    self.sound_service.play_divisor(Divisor(divisor));
+                }
                 if u32::from(now.since(start)) >= 0x12 {
                     break;
                 }

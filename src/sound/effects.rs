@@ -11,7 +11,6 @@ use crate::types::VertDirection;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
-    Jump,
     /// Dropping without having chosen to.
     Fall,
     /// The floor is met.
@@ -25,6 +24,17 @@ pub enum Effect {
     /// The lid settles shut over it: one of `LID_CLANGS` recordings, heard
     /// from the side the bin is on: -100 all the way left, 100 right.
     LidClang(u8, i8),
+    /// An object leaves a window: one of `WHOOSHES`, heard from the side of
+    /// the screen the window is on (as for `LidClang`).
+    Whoosh(u8, i8),
+    /// The object turns over in the air: one of `TUMBLES`, placed as above.
+    Tumble(u8, i8),
+    /// The object strikes the cat.
+    HitCat(i8),
+    /// The object lands on the ground.
+    HitGround(i8),
+    /// The cat grabs a pot in the library: one of `POT_GRABS`.
+    PotGrab(u8),
 }
 
 /// The ways the lid clangs shut, so it is not the same every time.
@@ -36,6 +46,26 @@ pub const LID_CLANGS: [&[u8]; 5] = [
     include_bytes!("../../assets/modern/sounds/bin_lid_close_4.wav"),
 ];
 
+/// The ways a thrown object whooshes out of its window.
+pub const WHOOSHES: [&[u8]; 3] = [
+    include_bytes!("../../assets/modern/sounds/object_throw_whoosh_1.wav"),
+    include_bytes!("../../assets/modern/sounds/object_throw_whoosh_2.wav"),
+    include_bytes!("../../assets/modern/sounds/object_throw_whoosh_3.wav"),
+];
+
+/// The ways a thrown object tumbles through the air.
+pub const TUMBLES: [&[u8]; 2] = [
+    include_bytes!("../../assets/modern/sounds/object_throw_tumbling_1.wav"),
+    include_bytes!("../../assets/modern/sounds/object_throw_tumbling_2.wav"),
+];
+
+/// The ways the cat's grab at a pot in the library sounds.
+pub const POT_GRABS: [&[u8]; 3] = [
+    include_bytes!("../../assets/modern/sounds/library_pot_grab_1.wav"),
+    include_bytes!("../../assets/modern/sounds/library_pot_grab_2.wav"),
+    include_bytes!("../../assets/modern/sounds/library_pot_grab_3.wav"),
+];
+
 /// How much of the falling recording is the fall: it ends in a hit of its
 /// own, and the hit is `Ground`'s, when the cat really lands.
 const FALL_ALONE: Duration = Duration::from_millis(400);
@@ -43,13 +73,21 @@ const FALL_ALONE: Duration = Duration::from_millis(400);
 impl Effect {
     fn wav(self) -> &'static [u8] {
         match self {
-            Effect::Jump => include_bytes!("../../assets/modern/sounds/cat_jump.wav"),
             Effect::Fall => include_bytes!("../../assets/modern/sounds/cat_fall.wav"),
             Effect::Ground => include_bytes!("../../assets/modern/sounds/cat_ground.wav"),
             Effect::Catch => include_bytes!("../../assets/modern/sounds/capture_prey.wav"),
             Effect::Cling => include_bytes!("../../assets/modern/sounds/cat_cling.wav"),
             Effect::LidRattle => include_bytes!("../../assets/modern/sounds/bin_lid_rattle.wav"),
             Effect::LidClang(n, _) => LID_CLANGS[usize::from(n) % LID_CLANGS.len()],
+            Effect::Whoosh(n, _) => WHOOSHES[usize::from(n) % WHOOSHES.len()],
+            Effect::PotGrab(n) => POT_GRABS[usize::from(n) % POT_GRABS.len()],
+            Effect::Tumble(n, _) => TUMBLES[usize::from(n) % TUMBLES.len()],
+            Effect::HitCat(_) => {
+                include_bytes!("../../assets/modern/sounds/thrown_object_hit_cat.wav")
+            }
+            Effect::HitGround(_) => {
+                include_bytes!("../../assets/modern/sounds/thrown_object_hit_ground.wav")
+            }
         }
     }
 }
@@ -111,8 +149,9 @@ pub(crate) fn heard(
 ) -> Option<Effect> {
     use VertDirection::{Downward, Still, Upward};
     match (before, now) {
-        (Still, Upward) => Some(Effect::Jump),
-        (Still, Downward) if leapt => Some(Effect::Jump),
+        // a jump, or a leap down, is silent
+        (Still, Upward) => None,
+        (Still, Downward) if leapt => None,
         (Still, Downward) => Some(Effect::Fall),
         (Downward, Still) if grounded => Some(Effect::Ground),
         _ => None,
@@ -163,10 +202,18 @@ impl Effects {
             Ok(sink) => {
                 match effect {
                     // a stereo recording, placed
-                    Effect::LidClang(_, pan) if sound.channels() == 2 => sink.append(Panned::new(
-                        sound.convert_samples::<f32>(),
-                        f32::from(pan) / 100.0,
-                    )),
+                    Effect::LidClang(_, pan)
+                    | Effect::Whoosh(_, pan)
+                    | Effect::Tumble(_, pan)
+                    | Effect::HitCat(pan)
+                    | Effect::HitGround(pan)
+                        if sound.channels() == 2 =>
+                    {
+                        sink.append(Panned::new(
+                            sound.convert_samples::<f32>(),
+                            f32::from(pan) / 100.0,
+                        ))
+                    }
                     _ => sink.append(sound),
                 }
                 sink.detach();
@@ -183,7 +230,6 @@ mod tests {
     #[test]
     fn every_effect_loads() {
         for effect in [
-            Effect::Jump,
             Effect::Fall,
             Effect::Ground,
             Effect::Catch,
@@ -192,6 +238,10 @@ mod tests {
         ]
         .into_iter()
         .chain((0..LID_CLANGS.len() as u8).map(|n| Effect::LidClang(n, 0)))
+        .chain((0..WHOOSHES.len() as u8).map(|n| Effect::Whoosh(n, 0)))
+        .chain((0..TUMBLES.len() as u8).map(|n| Effect::Tumble(n, 0)))
+        .chain([Effect::HitCat(0), Effect::HitGround(0)])
+        .chain((0..POT_GRABS.len() as u8).map(Effect::PotGrab))
         {
             assert!(
                 Decoder::new(Cursor::new(effect.wav())).is_ok(),
@@ -214,8 +264,8 @@ mod tests {
     #[test]
     fn a_leap_a_fall_and_a_landing_are_told_apart() {
         use VertDirection::{Downward, Still, Upward};
-        assert_eq!(heard(Still, Upward, false, false), Some(Effect::Jump));
-        assert_eq!(heard(Still, Downward, true, false), Some(Effect::Jump));
+        assert_eq!(heard(Still, Upward, false, false), None);
+        assert_eq!(heard(Still, Downward, true, false), None);
         assert_eq!(heard(Still, Downward, false, false), Some(Effect::Fall));
         assert_eq!(heard(Downward, Still, false, true), Some(Effect::Ground));
         // onto a ledge or the fence, and over the top of a jump: nothing

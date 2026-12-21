@@ -265,9 +265,11 @@ pub struct AlleyCat {
     dog_threw_cat_out: bool,    // DS:0552 == 0xDD — the dog carried the cat out of the room
     return_text_idx: u16,       // u16, DS:1C30 — next text shown after being thrown out
     return_tune_idx: usize,     // u16, DS:5A85
+    /// The modern look's stinger plays in place of the return tune.
+    pub(crate) return_tune_silent: bool,
     return_tune_tick: ClockTick, // u16, DS:5A83
-    pool_cupid_gate_flag: bool, // u8,  DS:0553 — the room is won
-    fishbowl_dive_flag: bool,   // u8,  DS:0554 — cat jumped into the fishbowl (scene 1 → 2)
+    pool_cupid_gate_flag: bool,  // u8,  DS:0553 — the room is won
+    fishbowl_dive_flag: bool,    // u8,  DS:0554 — cat jumped into the fishbowl (scene 1 → 2)
 
     room_entry_tick: ClockTick, // u16, DS:0410 — BIOS tick when the cat left the alley
     broom: Broom,               // DS:327A..32F1 — room broom and footprints
@@ -415,6 +417,7 @@ impl AlleyCat {
             dog_threw_cat_out: false,
             return_text_idx: 0,
             return_tune_idx: 0,
+            return_tune_silent: false,
             return_tune_tick: ClockTick::default(),
             pool_cupid_gate_flag: false, // u8,  DS:0553
             fishbowl_dive_flag: false,   // u8,  DS:0554
@@ -1029,6 +1032,10 @@ impl AlleyCat {
             // draws its own.
             gc.framebuffer_ref().room_drawn(self.room.into());
         }
+        if self.room == RoomId::FishbowlRoom {
+            // The modern look draws the room and its bowl itself.
+            gc.framebuffer_ref().room_drawn(self.room.into());
+        }
         if self.room == RoomId::SpiderLibraryRoom {
             // The modern look draws the room, its pots and spider itself.
             gc.framebuffer_ref().room_drawn(self.room.into());
@@ -1174,8 +1181,14 @@ impl AlleyCat {
 
     /// CS:3B7E — the cat grabs one of the flower pots in the library.
     fn grab_library_item(&mut self, gc: &mut CGAEmulator, item: usize) {
-        self.sound_service
-            .play_two_notes(Divisor(0x0C00), Divisor(0x08FD));
+        if self.effects_heard(gc) {
+            // not the same grab each time
+            let n = (u32::from(ClockTick::now()) % 3) as u8;
+            self.effects.play(crate::sound::effects::Effect::PotGrab(n));
+        } else {
+            self.sound_service
+                .play_two_notes(Divisor(0x0C00), Divisor(0x08FD));
+        }
         self.cat.restore_background(gc); // CS:11E3
         self.library.restore(gc); // CS:3E38
         if self.library.remove_item(gc, item) && !self.fishbowl_active_flag {
@@ -1766,20 +1779,33 @@ impl AlleyCat {
 
     fn scene_music(&mut self, gc: &CGAEmulator) {
         use crate::sound::theme::Piece;
+        // The stinger plays out first.
+        if self.music.stinging() {
+            return;
+        }
         let wanted = match self.room {
+            _ if self.dog.carrying() => Some(Piece::Brawl),
             _ if self.dog.present() || self.dog.heralded.is_some() => Some(Piece::Dog),
             RoomId::MainOutside => Some(Piece::Alley),
             RoomId::BirdCageRoom => Some(Piece::Aviary),
             RoomId::FishbowlPool => Some(Piece::Pool),
+            RoomId::SleepingDogsRoom => Some(Piece::Dogs),
             _ => None,
         }
         .filter(|_| gc.framebuffer_ref().modern_look() && self.sound_service.sound_on());
         match wanted {
             Some(piece) => self.music.start(piece),
             None => {
-                if [Piece::Alley, Piece::Aviary, Piece::Dog, Piece::Pool]
-                    .into_iter()
-                    .any(|p| self.music.is_playing(p))
+                if [
+                    Piece::Alley,
+                    Piece::Aviary,
+                    Piece::Dog,
+                    Piece::Pool,
+                    Piece::Brawl,
+                    Piece::Dogs,
+                ]
+                .into_iter()
+                .any(|p| self.music.is_playing(p))
                 {
                     self.music.stop();
                 }
@@ -2236,13 +2262,14 @@ impl AlleyCat {
     fn publish_room(&self, gc: &CGAEmulator) {
         gc.framebuffer_ref().set_game_room(self.room.into());
         // It has art for the cat in the alley, the library, the Swiss cheese
-        // room, the bird cage room, the sleeping dogs room and Cupid's room,
-        // so far.
+        // room, the fishbowl room, the bird cage room, the sleeping dogs room
+        // and Cupid's room, so far.
         gc.framebuffer_ref().set_cat_replaceable(matches!(
             self.room,
             RoomId::MainOutside
                 | RoomId::SpiderLibraryRoom
                 | RoomId::SwissCheeseRoom
+                | RoomId::FishbowlRoom
                 | RoomId::BirdCageRoom
                 | RoomId::SleepingDogsRoom
                 | RoomId::CupidLoveRoom
@@ -3351,6 +3378,12 @@ impl AlleyCat {
     /// "OUCH!"-like texts and a sadder tune instead, or, when the dog carried
     /// it out, the dog's own scene.
     fn cupid_room_wipe_intro(&mut self, gc: &mut CGAEmulator) {
+        // The modern look: a stinger for the fall, in place of the beeper's
+        // tunes.
+        self.return_tune_silent = self.effects_heard(gc);
+        if self.return_tune_silent {
+            self.music.start(crate::sound::theme::Piece::Stinger);
+        }
         if self.cached_room == RoomId::CupidLoveRoom {
             self.cupid_fall_back(gc); // CS:6040
             return;
@@ -3410,7 +3443,7 @@ impl AlleyCat {
 
     /// CS:57E4 — play the next note of the return tune every 2 ticks.
     fn step_return_tune(&mut self) {
-        if !self.sound_service.player_enabled() {
+        if self.return_tune_silent || !self.sound_service.player_enabled() {
             return;
         }
         let now = ClockTick::now();

@@ -314,6 +314,19 @@ fn rest_on(
         .fold(0, i32::max)
 }
 
+/// An object in the air, for the sounds it makes.
+struct Throw {
+    /// Where it was heard last, -100 (left) to 100 (right).
+    pan: i8,
+    bounces: u8,
+    /// When it starts to tumble audibly, if it has not yet.
+    tumble_at: Option<Instant>,
+    tumble: u8,
+}
+
+/// How long after it leaves the window the tumbling is heard: after the whoosh.
+const TUMBLE_AFTER: Duration = Duration::from_millis(250);
+
 pub(super) struct Alley {
     wall: super::Art,
     /// The wall rasterised for one view (its scale key).
@@ -333,6 +346,8 @@ pub(super) struct Alley {
     stray: Option<Stray>,
     /// The lid's sounds, as the picture makes them, for the game to play.
     heard: Vec<Effect>,
+    /// Whether an object is in the air, so its whoosh sounds once, as it leaves.
+    throwing: Option<Throw>,
     last_stray: Option<usize>,
     /// What picks the next stray (xorshift).
     luck: u64,
@@ -439,6 +454,7 @@ impl Alley {
             thrown: parse_as(&thrown::SVGS, "alley/thrown"),
             stray: None,
             heard: Vec::new(),
+            throwing: None,
             last_stray: None,
             luck,
             fence,
@@ -530,14 +546,25 @@ impl Alley {
     /// white cat (up, then down) on fence `fence`: a new cat each time.
     fn follow_stray(&mut self, fence: u32, pop: Option<(usize, usize)>, now: Instant) {
         let since = |t: Instant| now.duration_since(t).as_secs_f32();
-        self.stray
-            .take_if(|s| s.fence != fence || since(s.at) > STRAY_STALE);
+        // One dropped before its lid was shut (the screen moved on, or the
+        // picture wasn't drawn for a while) still clangs.
+        if let Some(s) = self
+            .stray
+            .take_if(|s| s.fence != fence || since(s.at) > STRAY_STALE)
+        {
+            self.clang(s.x);
+        }
         if let Some((x, rows)) = pop {
             let new = self
                 .stray
                 .as_ref()
                 .is_none_or(|s| s.x != x || s.gone || (s.back.is_some() && rows > s.rows));
             if new {
+                // The last cat is still going down when another comes up:
+                // its lid shuts all the same.
+                if let Some(old) = self.stray.take() {
+                    self.clang(old.x);
+                }
                 self.stray = Some(Stray {
                     cat: self.next_stray(),
                     fence,
@@ -589,23 +616,29 @@ impl Alley {
             s.settle *= 1.0 - ease;
             if s.settle < LID_SHUT {
                 // The lid is shut.
-                // Not the same clang each time.
-                self.luck ^= self.luck << 13;
-                self.luck ^= self.luck >> 7;
-                self.luck ^= self.luck << 17;
-                // Heard from the side the bin is on: the white cat's middle,
-                // across the screen, from -1 (the left) to 1 (the right).
-                let across = (s.x as f32 + WHITE_CAT_WIDTH as f32 / 2.0) / WIDTH as f32;
-                let pan = (across * 2.0 - 1.0).clamp(-1.0, 1.0);
-                self.heard.push(Effect::LidClang(
-                    ((self.luck >> 20) % 5) as u8,
-                    (pan * 100.0).round() as i8,
-                ));
+                let x = s.x;
+                self.clang(x);
                 self.stray = None;
             }
         } else {
             s.settle = 1.0;
         }
+    }
+
+    /// The lid of the bin the white cat's left pixel `x` is at clangs shut:
+    /// not the same clang each time, heard from the side the bin is on.
+    fn clang(&mut self, x: usize) {
+        self.luck ^= self.luck << 13;
+        self.luck ^= self.luck >> 7;
+        self.luck ^= self.luck << 17;
+        // The white cat's middle, across the screen, from -1 (the left) to 1
+        // (the right).
+        let across = (x as f32 + WHITE_CAT_WIDTH as f32 / 2.0) / WIDTH as f32;
+        let pan = (across * 2.0 - 1.0).clamp(-1.0, 1.0);
+        self.heard.push(Effect::LidClang(
+            ((self.luck >> 20) % 5) as u8,
+            (pan * 100.0).round() as i8,
+        ));
     }
 
     /// Which of `frames` shows a cat `out` of its bin.
@@ -629,10 +662,49 @@ impl Alley {
 
     /// The object now thrown from a window (see `Framebuffer::thrown`),
     /// as the game has turned it.
-    pub(super) fn draw_thrown(&self, out: &mut [u8], view: &View, thrown: Option<ThrownObject>) {
+    pub(super) fn draw_thrown(
+        &mut self,
+        out: &mut [u8],
+        view: &View,
+        thrown: Option<ThrownObject>,
+    ) {
         let Some(t) = thrown else {
+            // It was in the air and is gone: it has landed.
+            if let Some(last) = self.throwing.take() {
+                self.heard.push(Effect::HitGround(last.pan));
+            }
             return;
         };
+        let across = (t.x as f32 + thrown::SIZE / 2.0) / WIDTH as f32;
+        let pan = ((across * 2.0 - 1.0).clamp(-1.0, 1.0) * 100.0).round() as i8;
+        let now = Instant::now();
+        match &mut self.throwing {
+            None => {
+                // Not the same sounds each time, heard from the window's side.
+                self.luck ^= self.luck << 13;
+                self.luck ^= self.luck >> 7;
+                self.luck ^= self.luck << 17;
+                self.heard
+                    .push(Effect::Whoosh(((self.luck >> 20) % 3) as u8, pan));
+                self.throwing = Some(Throw {
+                    pan,
+                    bounces: t.bounces,
+                    tumble_at: Some(now + TUMBLE_AFTER),
+                    tumble: ((self.luck >> 30) % 2) as u8,
+                });
+            }
+            Some(throw) => {
+                throw.pan = pan;
+                if t.bounces != throw.bounces {
+                    throw.bounces = t.bounces;
+                    self.heard.push(Effect::HitCat(pan));
+                }
+                if throw.tumble_at.is_some_and(|at| now >= at) {
+                    throw.tumble_at = None;
+                    self.heard.push(Effect::Tumble(throw.tumble, pan));
+                }
+            }
+        }
         let Some(art) = self.thrown.get(t.shape) else {
             return;
         };
