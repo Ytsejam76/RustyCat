@@ -19,16 +19,17 @@ use crate::cga::cga_emu::{HEIGHT, ModernFrame, WIDTH, convert_cga_to_rgba};
 use crate::scene::{self, CatInfo, CatPose, Dive, Rect};
 
 mod alley;
+mod art_room;
 mod aviary;
 mod bonus;
 mod cache;
 mod cat;
-mod cheese_room;
 mod couple;
 mod creatures;
 mod cupid;
 mod dancers;
 mod fence;
+mod fishbowl;
 mod floor;
 mod laundry;
 mod library;
@@ -236,11 +237,13 @@ pub struct ModernRenderer {
     title: title::Title,
     mice: mouse::Mice,
     alley: alley::Alley,
-    cheese_room: cheese_room::CheeseRoom,
-    dogs_room: cheese_room::CheeseRoom,
-    library_room: cheese_room::CheeseRoom,
+    cheese_room: art_room::ArtRoom,
+    dogs_room: art_room::ArtRoom,
+    library_room: art_room::ArtRoom,
+    fishbowl_room: art_room::ArtRoom,
+    fishbowl: fishbowl::Bowl,
     library: library::Library,
-    aviary_room: cheese_room::CheeseRoom,
+    aviary_room: art_room::ArtRoom,
     aviary: aviary::Aviary,
     dancers: dancers::Dancers,
     pawprints: pawprints::Pawprints,
@@ -359,11 +362,13 @@ impl ModernRenderer {
             alley: alley::Alley::new(fence.clone()),
             planks: fence,
             dip: (0.0, Instant::now()),
-            cheese_room: cheese_room::CheeseRoom::new(&cheese_room::CHEESE),
-            dogs_room: cheese_room::CheeseRoom::new(&cheese_room::DOGS),
-            library_room: cheese_room::CheeseRoom::new(&cheese_room::LIBRARY),
+            cheese_room: art_room::ArtRoom::new(&art_room::CHEESE),
+            dogs_room: art_room::ArtRoom::new(&art_room::DOGS),
+            library_room: art_room::ArtRoom::new(&art_room::LIBRARY),
+            fishbowl_room: art_room::ArtRoom::new(&art_room::FISHBOWL),
+            fishbowl: fishbowl::Bowl::new(),
             library: library::Library::new(),
-            aviary_room: cheese_room::CheeseRoom::new(&cheese_room::AVIARY),
+            aviary_room: art_room::ArtRoom::new(&art_room::AVIARY),
             aviary: aviary::Aviary::new(),
             dancers: dancers::Dancers::new(),
             pawprints: pawprints::Pawprints::new(),
@@ -598,6 +603,17 @@ impl ModernRenderer {
                 )
             {
                 self.library.draw(out, view, &frame.library, Instant::now());
+            } else if *room == u8::from(crate::room::RoomId::FishbowlRoom)
+                && self.fishbowl_room.draw(
+                    out,
+                    view,
+                    frame,
+                    (&image[..], &self.small),
+                    true,
+                    fishbowl::hidden(),
+                )
+            {
+                self.fishbowl.draw(out, view, Instant::now());
             } else if *room == u8::from(crate::room::RoomId::BirdCageRoom)
                 && self.aviary_room.draw(
                     out,
@@ -687,8 +703,7 @@ impl ModernRenderer {
             .map(|(_, r)| r.y.saturating_sub(EATING_BELOW_CAT)));
         let room = &mut self.dogs_room;
         let mut broom = |out: &mut [u8]| room.draw_broom(out, view, frame.broom);
-        let broom_rests =
-            cheese_room::CheeseRoom::broom_feet(frame.broom).filter(|_| dogs_room_drawn);
+        let broom_rests = art_room::ArtRoom::broom_feet(frame.broom).filter(|_| dogs_room_drawn);
         self.sleeping_dogs.draw(
             out,
             view,
@@ -731,8 +746,7 @@ impl ModernRenderer {
         // What's in front of the cat in the sleeping dogs room.
         let room = &mut self.dogs_room;
         let mut broom = |out: &mut [u8]| room.draw_broom(out, view, frame.broom);
-        let broom_rests =
-            cheese_room::CheeseRoom::broom_feet(frame.broom).filter(|_| dogs_room_drawn);
+        let broom_rests = art_room::ArtRoom::broom_feet(frame.broom).filter(|_| dogs_room_drawn);
         self.sleeping_dogs.draw(
             out,
             view,

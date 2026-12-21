@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1344" height="756" viewBox="0 0 1344 756"><defs>
+<radialGradient id="bs" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#0f1c33" stop-opacity=".7"/><stop offset=".45" stop-color="#0f1c33" stop-opacity=".5"/><stop offset=".8" stop-color="#0f1c33" stop-opacity=".08"/><stop offset="1" stop-color="#0f1c33" stop-opacity="0"/></radialGradient>
+<radialGradient id="bc" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#eafcff" stop-opacity=".85"/><stop offset=".35" stop-color="#9fe6ee" stop-opacity=".5"/><stop offset=".75" stop-color="#6fcbe0" stop-opacity=".16"/><stop offset="1" stop-color="#6fcbe0" stop-opacity="0"/></radialGradient>
+<radialGradient id="bcs" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f4feff" stop-opacity=".9"/><stop offset="1" stop-color="#9fe6ee" stop-opacity="0"/></radialGradient>
+<clipPath id="top"><ellipse cx="959" cy="556" rx="74" ry="14"/></clipPath></defs>
+<g clip-path="url(#top)">
+<ellipse cx="922" cy="558" rx="52" ry="10" fill="url(#bs)"/>
+<ellipse cx="992" cy="557" rx="34" ry="8" fill="url(#bc)"/>
+<ellipse cx="983" cy="556" rx="8" ry="2.2" fill="url(#bcs)"/><ellipse cx="998" cy="559" rx="5" ry="1.7" fill="url(#bcs)"/><ellipse cx="972" cy="560" rx="4" ry="1.5" fill="url(#bcs)"/>
+</g></svg>

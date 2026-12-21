@@ -1,5 +1,5 @@
 //! The library's flower pots and its spider, over the room's backdrop (which
-//! `cheese_room` draws, as it does the other rooms').
+//! `art_room` draws, as it does the other rooms').
 
 use std::time::{Duration, Instant};
 

@@ -167,6 +167,16 @@ fn main() {
     sleep(Duration::from_millis(3000));
 
     shoot(&fb, &mut renderer, &dir, "0_start", scale);
+    if let Some(n) = std::env::var("SHOT_ROOM")
+        .ok()
+        .and_then(|n| n.parse::<u8>().ok())
+    {
+        // Jump straight to scene `n` (as F1 to F7 do) and shoot it.
+        kb.request_room(n);
+        sleep(Duration::from_millis(2500));
+        shoot(&fb, &mut renderer, &dir, &format!("room_{n}"), scale);
+        return;
+    }
 
     kb.handle_key_event(KeyCode::ArrowRight, true);
     for i in 0..4 {

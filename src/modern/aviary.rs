@@ -1,5 +1,5 @@
 //! The bird cage room's cage and bird, over the room's backdrop (which
-//! `cheese_room` draws, as it does the other rooms').
+//! `art_room` draws, as it does the other rooms').
 //!
 //! The bird's poses are drawn to one scale, each on a page with its anchor
 //! in the middle: flying, its body's middle; sitting, its feet. So it keeps

@@ -1,5 +1,8 @@
-//! The Swiss cheese room's backdrop: the room, the cheese and the furniture
-//! drawn behind the original screen, and the broom drawn where the game's is.
+//! The painted rooms' backdrops (the Swiss cheese room, the dogs', the
+//! library, the fishbowl and the aviary): each room's art drawn behind the
+//! original screen, and the broom drawn where the game's is. The code began
+//! with the Swiss cheese room, which is why its examples below are the
+//! cheese's.
 //!
 //! The game notes the screen as it drew the room and the cheese. What still
 //! matches that screen is the room as drawn, so the modern room shows there;
@@ -126,6 +129,92 @@ pub(super) const LIBRARY: RoomArt = RoomArt {
     broom: BROOM,
 };
 
+/// The fishbowl room: the room's page is wider than the world, so its back
+/// wall comes out as the original's (its corners, top and floor line) and
+/// the page's edges are cut off. The round table the bowl stands on comes
+/// out where the original's is. The bowl itself is `fishbowl`'s.
+pub(super) const FISHBOWL: RoomArt = RoomArt {
+    kind: "rooms/fishbowl",
+    pieces: &[
+        // the walls, ceiling and floor, with the moonlight from the window
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/walls.svg"),
+            [-18.000, 0.000, 356.000, 200.000],
+        ),
+        // the shadows: a layer of soft, see-through shapes of their own
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/shadows.svg"),
+            [-18.000, 0.000, 356.000, 200.000],
+        ),
+        // each of these is one element of the room, cut from the user's Elements.svg and placed by its rectangle: the window and its curtains
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/window.svg"),
+            [124.720, 83.018, 70.825, 28.976],
+        ),
+        // the cat portrait
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/picture_cat.svg"),
+            [73.353, 89.862, 20.988, 24.719],
+        ),
+        // the pinned note
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/picture_note.svg"),
+            [99.632, 107.650, 10.810, 13.800],
+        ),
+        // the house sketch
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/picture_house.svg"),
+            [209.243, 104.247, 10.380, 16.677],
+        ),
+        // the goldfish tank
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/picture_fish.svg"),
+            [226.187, 92.450, 23.641, 18.694],
+        ),
+        // the left chair
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/chair_left.svg"),
+            [21.021, 131.909, 34.267, 49.939],
+        ),
+        // the marble table
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/coffee_table.svg"),
+            [56.567, 139.402, 73.366, 42.473],
+        ),
+        // the right chair
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/chair_right.svg"),
+            [133.876, 131.641, 31.586, 50.474],
+        ),
+        // the round table the bowl stands on
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/pedestal_table.svg"),
+            [216.176, 142.514, 39.690, 34.548],
+        ),
+        // the bowl's shadow and the light it gathers on the round table's top
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/bowl_shadow.svg"),
+            [-18.0, 0.0, 356.0, 200.0],
+        ),
+        // the lamp's light on the room: screen-blended glow on wall, ceiling and floor
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/lamp.svg"),
+            [-18.000, 0.000, 356.000, 200.000],
+        ),
+        // the lamp itself, lit
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/lamp_stand.svg"),
+            [271.646, 111.278, 24.637, 64.216],
+        ),
+        // the glow of the lit shade
+        (
+            include_str!("../../assets/modern/rooms/fishbowl/lamp_shade.svg"),
+            [-18.000, 0.000, 356.000, 200.000],
+        ),
+    ],
+    broom: BROOM,
+};
+
 /// The bird cage room by moonlight, its furniture where the original's is.
 pub(super) const AVIARY: RoomArt = RoomArt {
     kind: "rooms/bird cage",
@@ -179,7 +268,7 @@ const ON_DARK: [u8; 4] = [0x8c, 0x8c, 0x9c, 255];
 /// (a cutscene drawn over it): the original shows as it is.
 const MOST_CHANGED: usize = WIDTH * HEIGHT / 4;
 
-pub(super) struct CheeseRoom {
+pub(super) struct ArtRoom {
     pieces: Vec<(super::Art, [f32; 4])>,
     broom: super::Art,
     mouse: super::Art,
@@ -308,7 +397,7 @@ fn at(offset: usize) -> (usize, usize) {
     )
 }
 
-impl CheeseRoom {
+impl ArtRoom {
     pub(super) fn new(art: &RoomArt) -> Self {
         let parse = |svg| parse(svg).of(art.kind);
         let broom = parse(art.broom);
@@ -655,9 +744,9 @@ mod tests {
 
     #[test]
     fn the_art_parses() {
-        let room = CheeseRoom::new(&CHEESE);
+        let room = ArtRoom::new(&CHEESE);
         assert_eq!(room.pieces.len(), PIECES.len());
-        let room = CheeseRoom::new(&DOGS);
+        let room = ArtRoom::new(&DOGS);
         assert_eq!(room.pieces.len(), DOGS.pieces.len());
     }
 }
