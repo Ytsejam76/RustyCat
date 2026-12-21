@@ -27,6 +27,8 @@ const CLIMBER_LINES: usize = 12;
 const CLIMBER_BYTES: usize = 5;
 /// DS:361E — where the climbing cat is drawn on each line it reaches.
 const CLIMBER_SPOTS: [usize; 4] = [0x06, 0x10, 0x3B, 0x45];
+/// A climb of this many rows or more ends on the longer trill.
+const HIGH_CLIMB_ROWS: usize = 8;
 /// DS:5A64 — notes of the climb, one per line.
 const CLIMB_NOTES: WordTable = WordTable(0x5A64);
 
@@ -180,6 +182,12 @@ impl AlleyCat {
             .collect();
         self.climb_note = 0; // CS:5829
         self.climb_trill = 0;
+        // The modern look: a melody for the climb and a trill to end on, in
+        // place of the beeper's notes.
+        self.return_tune_silent = music && self.effects_heard(gc);
+        if self.return_tune_silent {
+            self.music.start(crate::sound::theme::Piece::Climb);
+        }
 
         let mut line = 0x1B80usize;
         loop {
@@ -196,7 +204,7 @@ impl AlleyCat {
             }
             if music {
                 // CS:5869
-                if self.sound_service.player_enabled() {
+                if self.sound_service.player_enabled() && !self.return_tune_silent {
                     let note = CLIMB_NOTES.get(self.climb_note);
                     self.climb_note += 1;
                     self.sound_service.play_divisor(Divisor(note.into()));
@@ -211,13 +219,23 @@ impl AlleyCat {
                 _ => break,
             }
         }
+        if self.return_tune_silent {
+            // the climb is over: a longer trill for a climb that went high
+            // (the top rows, as the laughing heads)
+            let rows = (0x1B80 - line) / 0x280;
+            self.music.start(if rows >= HIGH_CLIMB_ROWS {
+                crate::sound::theme::Piece::ClimbTrillLong
+            } else {
+                crate::sound::theme::Piece::ClimbTrill
+            });
+        }
         self.stop_pc_speaker();
     }
 
     /// CS:5835 — once per tick, trill between the last note of the climb and
     /// the next one.
     fn step_climb_trill(&mut self) {
-        if !self.sound_service.player_enabled() {
+        if self.return_tune_silent || !self.sound_service.player_enabled() {
             return;
         }
         let now = ClockTick::now();

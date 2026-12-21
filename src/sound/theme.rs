@@ -25,7 +25,11 @@
 //!    trombone, clarinet, xylophone and honky-tonk romp with drums;
 //!  * `assets/modern/music/stinger_fall_out_of_room.mid`, a few seconds of
 //!    tumbling xylophone and clarinet and a wah-wah trombone, once, when the
-//!    cat falls out of a room.
+//!    cat falls out of a room;
+//!  * the bonus climb's `assets/modern/music/bonus_climb.mid`, a melody for
+//!    celesta, xylophone, vibraphone, marimba and pizzicato that stops where
+//!    the climb does, and `bonus_climb_trill.mid`, the trill it ends on (a longer one,
+//!    `bonus_climb_trill_long.mid`, for a climb that went high).
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -42,6 +46,10 @@ const POOL: &[u8] = include_bytes!("../../assets/modern/music/fishbowl_pool.mid"
 const DOG: &[u8] = include_bytes!("../../assets/modern/music/dog_arrival.mid");
 const DOGS: &[u8] = include_bytes!("../../assets/modern/music/dogs_room.mid");
 const STINGER: &[u8] = include_bytes!("../../assets/modern/music/stinger_fall_out_of_room.mid");
+const CLIMB: &[u8] = include_bytes!("../../assets/modern/music/bonus_climb.mid");
+const CLIMB_TRILL: &[u8] = include_bytes!("../../assets/modern/music/bonus_climb_trill.mid");
+const CLIMB_TRILL_LONG: &[u8] =
+    include_bytes!("../../assets/modern/music/bonus_climb_trill_long.mid");
 const BRAWL: &[u8] = include_bytes!("../../assets/modern/music/alley_brawl_theme.mid");
 
 const SAMPLE_RATE: u32 = 44_100;
@@ -65,6 +73,12 @@ pub(crate) enum Piece {
     Dogs,
     /// The cat falls out of a room: played once.
     Stinger,
+    /// The bonus climb's melody, cut off where the climb ends.
+    Climb,
+    /// What the bonus climb ends on.
+    ClimbTrill,
+    /// What a high climb ends on.
+    ClimbTrillLong,
 }
 
 impl Piece {
@@ -78,6 +92,9 @@ impl Piece {
             Piece::Brawl => BRAWL,
             Piece::Dogs => DOGS,
             Piece::Stinger => STINGER,
+            Piece::Climb => CLIMB,
+            Piece::ClimbTrill => CLIMB_TRILL,
+            Piece::ClimbTrillLong => CLIMB_TRILL_LONG,
         }
     }
 
@@ -92,6 +109,9 @@ impl Piece {
             Piece::Brawl => 0.6,
             Piece::Dogs => 0.5,
             Piece::Stinger => 0.7,
+            Piece::Climb => 0.6,
+            Piece::ClimbTrill => 0.6,
+            Piece::ClimbTrillLong => 0.6,
         }
     }
 }
@@ -99,7 +119,7 @@ impl Piece {
 /// The music, while it plays: its output and what it plays into.
 pub(crate) struct Music {
     font: Option<Arc<SoundFont>>,
-    files: [Option<Arc<MidiFile>>; 8],
+    files: [Option<Arc<MidiFile>>; 11],
     playing: Option<(Piece, OutputStream, Sink)>,
     /// The stinger's end, while it sounds.
     stinging: Option<std::time::Instant>,
@@ -111,7 +131,9 @@ impl Music {
     pub(crate) fn new() -> Self {
         Self {
             font: None,
-            files: [None, None, None, None, None, None, None, None],
+            files: [
+                None, None, None, None, None, None, None, None, None, None, None,
+            ],
             playing: None,
             waiting: None,
             stinging: None,
@@ -189,8 +211,14 @@ impl Music {
             }
         };
         let mut sequencer = MidiFileSequencer::new(synth);
-        sequencer.play(midi, piece != Piece::Stinger);
-        if piece == Piece::Stinger {
+        let once = matches!(
+            piece,
+            Piece::Stinger | Piece::Climb | Piece::ClimbTrill | Piece::ClimbTrillLong
+        );
+        sequencer.play(midi, !once);
+        // The ones played once go out before the scene's music comes back.
+        // (The climb is stopped by the trill, and its length is then moot.)
+        if once {
             self.stinging = Some(
                 std::time::Instant::now()
                     + std::time::Duration::from_secs_f64(midi.get_length() + 0.5),
@@ -337,6 +365,15 @@ mod tests {
         let (length, loud) = plays(Piece::Dogs);
         assert!(length > 30.0, "{length}");
         assert!(loud);
+    }
+
+    #[test]
+    fn the_bonus_climb_and_its_trill_play_from_the_sound_font() {
+        for piece in [Piece::Climb, Piece::ClimbTrill, Piece::ClimbTrillLong] {
+            let (length, loud) = plays(piece);
+            assert!((1.0..30.0).contains(&length), "{piece:?} {length}");
+            assert!(loud);
+        }
     }
 
     #[test]
