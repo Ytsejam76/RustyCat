@@ -6,7 +6,7 @@
 //! rows, and the em is chosen so the tallest screen fits under the logo. The
 //! frame, the paw, the arrows, the bars and the key caps are vector shapes
 //! (one SVG, drawn at the screen's scale); the words are set over it in
-//! Comic Neue Bold, and the headings in Luckiest Guy.
+//! Sour Gummy Bold, and the headings in Luckiest Guy.
 
 use resvg::tiny_skia::Pixmap;
 use resvg::usvg;
@@ -16,9 +16,10 @@ use super::{Art, View};
 use crate::cga::cga_emu::HEIGHT;
 use crate::menu::{LEVELS, Menu, Row, Screen, Section, VOLUME_STEPS};
 
-/// The paw that marks the picked row (its own page: 24 by 20).
+/// The paw that marks the picked row, with its arrow (its own page: 128 by
+/// 112).
 const PAW: &str = include_str!("../../assets/modern/menu/paw.svg");
-const PAW_PAGE: (f32, f32) = (24.0, 20.0);
+const PAW_PAGE: (f32, f32) = (128.0, 112.0);
 
 /// The arrows, four pictures side by side on a page of 64 by 16: left, right,
 /// up, down.
@@ -51,7 +52,7 @@ const HEADING_EDGE: [u8; 3] = [0x7c, 0x3a, 0x06];
 const HEADING_SHADOW: [u8; 3] = [0x3a, 0x1a, 0x04];
 
 /// How opaque the panel's night is.
-const NIGHT_OPACITY: f32 = 0.85;
+const NIGHT_OPACITY: f32 = 0.90;
 /// How much of an arrow's light is left when its row isn't the picked one.
 const DIM_ARROW: f32 = 0.55;
 
@@ -64,15 +65,17 @@ const INNER_INSET: f32 = 8.0 * U;
 const INNER_WIDTH: f32 = 2.0 * U;
 /// How far the cat's ears on the top corners stand above the border (they
 /// are drawn in the margin).
-const EARS: f32 = 30.0 * U;
-const FOOT: f32 = 12.0 * U;
+const EARS: f32 = 34.0 * U;
+/// How far the whiskers and the ears reach out sideways.
+const SIDE: f32 = 10.0 * U;
 
 // The layout, in ems.
 const PAD_X: f32 = 2.2;
 const PAD_Y: f32 = 1.5;
-/// Room left of the labels for the paw and its chevron.
+/// Room left of the labels for the paw.
 const CURSOR: f32 = 2.8;
-const PAW_WIDTH: f32 = 1.5;
+/// How tall the paw is, in ems; its width follows from its page.
+const PAW_HEIGHT: f32 = 1.4;
 const ROW: f32 = 1.55;
 const SECTION: f32 = 1.35;
 const SECTION_SIZE: f32 = 0.62;
@@ -429,8 +432,7 @@ fn layout(menu: &Menu, screen: Screen, fonts: &Fonts) -> Layout {
                 });
                 out.rows.push((row, [PAD_X, y, width - PAD_X, y + ROW]));
                 if picked {
-                    // the paw and its chevron
-                    let (pw, ph) = (PAW_WIDTH, PAW_WIDTH * PAW_PAGE.1 / PAW_PAGE.0);
+                    let (pw, ph) = (PAW_HEIGHT * PAW_PAGE.0 / PAW_PAGE.1, PAW_HEIGHT);
                     let paw_x = lx - CURSOR;
                     out.shapes.push_str(&format!(
                         r#"<g transform="translate({} {}) scale({})">{}</g>"#,
@@ -438,11 +440,6 @@ fn layout(menu: &Menu, screen: Screen, fonts: &Fonts) -> Layout {
                         y + (ROW - ph) / 2.0,
                         pw / PAW_PAGE.0,
                         paw_inner(),
-                    ));
-                    out.shapes.push_str(&arrow(
-                        Arrow::Right,
-                        (paw_x + pw + 0.3 + ARROW_CELL / 2.0, y + ROW / 2.0),
-                        true,
                     ));
                 }
                 if let Some(n) = note(row).filter(|_| picked) {
@@ -612,88 +609,13 @@ fn paw_inner() -> &'static str {
     &PAW[start..end]
 }
 
-/// A shape of an ear: its colour, and its points as steps from the corner of
-/// the frame, in the design's units.
-type Part = (&'static str, &'static [(f32, f32)]);
-
-/// The outline, the body, the lit edge and the pink inside, back to front.
-const LEFT_EAR: [Part; 5] = [
-    (
-        "#050811",
-        &[
-            (-2.0, 0.0),
-            (-2.0, -20.0),
-            (2.0, -28.0),
-            (8.0, -30.0),
-            (14.0, -26.0),
-            (22.0, -16.0),
-            (30.0, -4.0),
-            (32.0, 0.0),
-        ],
-    ),
-    (
-        "#f59e0b",
-        &[
-            (0.0, 0.0),
-            (0.0, -18.0),
-            (4.0, -26.0),
-            (8.0, -28.0),
-            (12.0, -24.0),
-            (20.0, -14.0),
-            (28.0, -2.0),
-            (28.0, 0.0),
-        ],
-    ),
-    (
-        "#fde047",
-        &[
-            (2.0, 0.0),
-            (2.0, -18.0),
-            (6.0, -26.0),
-            (8.0, -26.0),
-            (4.0, -18.0),
-            (4.0, 0.0),
-        ],
-    ),
-    (
-        "#f472b6",
-        &[
-            (6.0, 0.0),
-            (6.0, -16.0),
-            (9.0, -20.0),
-            (14.0, -16.0),
-            (20.0, -6.0),
-            (22.0, 0.0),
-        ],
-    ),
-    (
-        "#fbcfe8",
-        &[
-            (8.0, 0.0),
-            (8.0, -12.0),
-            (11.0, -14.0),
-            (15.0, -8.0),
-            (16.0, 0.0),
-        ],
-    ),
-];
-
-/// The right ear, drawn from the right corner inwards: the same, with a
-/// playful nick in its outer edge in place of the lit edge.
-const RIGHT_EAR: [Part; 6] = [
-    LEFT_EAR[0],
-    LEFT_EAR[1],
-    (
-        "#050811",
-        &[(-2.0, -20.0), (2.0, -20.0), (2.0, -16.0), (-2.0, -16.0)],
-    ),
-    (
-        "#d97706",
-        &[(2.0, 0.0), (2.0, -14.0), (6.0, -14.0), (6.0, 0.0)],
-    ),
-    LEFT_EAR[3],
-    LEFT_EAR[4],
-];
+/// The ears and whiskers, as the design draws them: a page of 320 wide whose
+/// panel runs from (10, 38) to (310, 266). Each is placed by moving its panel
+/// corner onto the frame's.
+const LEFT_EAR: &str = r##"<path d="M6,38 Q4,18 14,4 Q18,2 22,5 Q38,18 52,38 Z" fill="#050811"/><path d="M8,38 Q7,20 15,7 Q18,5 21,8 Q35,19 48,38 Z" fill="#f59e0b"/><path d="M10,38 Q9,21 16,9 L18,11 Q12,22 12,38 Z" fill="#fde047"/><path d="M16,38 Q16,24 20,15 Q29,23 39,38 Z" fill="#f472b6"/><path d="M19,38 Q19,27 22,20 Q28,27 34,38 Z" fill="#fbcfe8"/><path d="M16,38 L22,31 L20,38 L26,33 L25,38 Z" fill="#fde047"/>"##;
+const RIGHT_EAR: &str = r##"<path d="M314,38 Q316,18 306,4 Q302,2 298,5 Q282,18 268,38 Z" fill="#050811"/><path d="M312,38 Q313,20 305,7 Q302,5 299,8 Q285,19 272,38 Z" fill="#f59e0b"/><polygon points="314,18 308,20 313,23" fill="#050811"/><path d="M310,38 Q310,25 307,13 L305,15 Q308,25 308,38 Z" fill="#d97706"/><path d="M304,38 Q304,24 300,15 Q291,23 281,38 Z" fill="#f472b6"/><path d="M301,38 Q301,27 298,20 Q292,27 286,38 Z" fill="#fbcfe8"/><path d="M304,38 L298,31 L300,38 L294,33 L295,38 Z" fill="#fde047"/>"##;
+const LEFT_WHISKERS: &str = r##"<line x1="2" y1="246" x2="16" y2="249" stroke="#fde047" stroke-width="2"/><line x1="0" y1="254" x2="16" y2="254" stroke="#f59e0b" stroke-width="2"/>"##;
+const RIGHT_WHISKERS: &str = r##"<line x1="318" y1="246" x2="304" y2="249" stroke="#fde047" stroke-width="2"/><line x1="320" y1="254" x2="304" y2="254" stroke="#f59e0b" stroke-width="2"/>"##;
 
 /// The frame round a panel of `w` by `h` ems.
 fn frame(w: f32, h: f32) -> String {
@@ -735,29 +657,19 @@ fn frame(w: f32, h: f32) -> String {
         h - 2.0 * INNER_INSET,
         i = INNER_INSET,
     );
-    // The top corners: a cat's ear on each.
-    for (parts, mirrored) in [(&LEFT_EAR[..], false), (&RIGHT_EAR[..], true)] {
-        for (colour, points) in parts {
-            let at: Vec<String> = points
-                .iter()
-                .map(|&(dx, dy)| {
-                    let (x, dx) = if mirrored { (w, -dx) } else { (0.0, dx) };
-                    format!("{},{}", x + dx * U, dy * U)
-                })
-                .collect();
-            s += &format!(r#"<polygon points="{}" fill="{colour}"/>"#, at.join(" "));
-        }
-    }
-    // The bottom corners.
-    for (x, dir) in [(0.0, 1.0), (w, -1.0)] {
+    // The cat's ears on the top corners and its whiskers on the bottom ones.
+    for (art, corner, top) in [
+        (LEFT_EAR, 10.0, 38.0),
+        (RIGHT_EAR, 310.0, 38.0),
+        (LEFT_WHISKERS, 10.0, 266.0),
+        (RIGHT_WHISKERS, 310.0, 266.0),
+    ] {
+        let x = if corner < 100.0 { 0.0 } else { w };
+        let y = if top < 100.0 { 0.0 } else { h };
         s += &format!(
-            r#"<polygon points="{},{} {},{} {},{}" fill="{YELLOW}"/>"#,
-            x,
-            h - FOOT,
-            x + dir * FOOT,
-            h,
-            x,
-            h,
+            r#"<g transform="translate({} {}) scale({U})">{art}</g>"#,
+            x - corner * U,
+            y - top * U,
         );
     }
     s
@@ -765,7 +677,7 @@ fn frame(w: f32, h: f32) -> String {
 
 /// What the panel stands over its margin: above (the horns) and at the sides
 /// (the rim), in ems.
-const OVER: (f32, f32) = (RIM_WIDTH, EARS);
+const OVER: (f32, f32) = (SIDE, EARS);
 
 fn page(layout: &Layout) -> String {
     let (w, h) = (layout.width, layout.height);

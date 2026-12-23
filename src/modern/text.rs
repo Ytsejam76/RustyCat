@@ -19,7 +19,7 @@ use crate::scene::TextCell;
 
 const PLAIN: &[u8] = include_bytes!("../../assets/modern/fonts/Lacquer-Regular.ttf");
 const FESTIVE: &[u8] = include_bytes!("../../assets/modern/fonts/LuckiestGuy-Regular.ttf");
-const LABEL: &[u8] = include_bytes!("../../assets/modern/fonts/ComicNeue-Bold.ttf");
+const LABEL: &[u8] = include_bytes!("../../assets/modern/fonts/SourGummy-Bold.ttf");
 
 /// The fonts: the game's text grid's, the won bonus's and the headings', and
 /// the menu's labels'.

@@ -1,10 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 20" shape-rendering="crispEdges">
-  <rect x="2" y="4" width="3" height="4" fill="#fbbf24"/>
-  <rect x="6" y="1" width="3" height="4" fill="#fde047"/>
-  <rect x="11" y="1" width="3" height="4" fill="#fde047"/>
-  <rect x="15" y="4" width="3" height="4" fill="#fbbf24"/>
-  <rect x="6" y="7" width="8" height="3" fill="#fde047"/>
-  <rect x="4" y="10" width="12" height="4" fill="#fbbf24"/>
-  <rect x="5" y="14" width="10" height="2" fill="#d97706"/>
-  <polygon points="20,6 24,10 20,14" fill="#fde047"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112" shape-rendering="geometricPrecision">
+  <defs>
+    <linearGradient id="pawGold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="55%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="padPink" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fbcfe8"/>
+      <stop offset="100%" stop-color="#f472b6"/>
+    </linearGradient>
+    <linearGradient id="arrowGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fde047"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer left toe -->
+  <g transform="rotate(-24 18 48)">
+    <ellipse cx="18" cy="48" rx="10" ry="14" fill="url(#pawGold)" stroke="#050811" stroke-width="4"/>
+    <ellipse cx="18" cy="49" rx="5.5" ry="8" fill="url(#padPink)"/>
+    <ellipse cx="16" cy="45" rx="2.5" ry="3.5" fill="#ffffff" fill-opacity="0.7"/>
+  </g>
+
+  <!-- Inner left toe -->
+  <g transform="rotate(-9 39 27)">
+    <ellipse cx="39" cy="27" rx="11" ry="15" fill="url(#pawGold)" stroke="#050811" stroke-width="4"/>
+    <ellipse cx="39" cy="28" rx="6" ry="8.5" fill="url(#padPink)"/>
+    <ellipse cx="37" cy="24" rx="2.8" ry="3.8" fill="#ffffff" fill-opacity="0.7"/>
+  </g>
+
+  <!-- Inner right toe -->
+  <g transform="rotate(9 65 27)">
+    <ellipse cx="65" cy="27" rx="11" ry="15" fill="url(#pawGold)" stroke="#050811" stroke-width="4"/>
+    <ellipse cx="65" cy="28" rx="6" ry="8.5" fill="url(#padPink)"/>
+    <ellipse cx="63" cy="24" rx="2.8" ry="3.8" fill="#ffffff" fill-opacity="0.7"/>
+  </g>
+
+  <!-- Outer right toe -->
+  <g transform="rotate(24 86 48)">
+    <ellipse cx="86" cy="48" rx="10" ry="14" fill="url(#pawGold)" stroke="#050811" stroke-width="4"/>
+    <ellipse cx="86" cy="49" rx="5.5" ry="8" fill="url(#padPink)"/>
+    <ellipse cx="84" cy="45" rx="2.5" ry="3.5" fill="#ffffff" fill-opacity="0.7"/>
+  </g>
+
+  <!-- Main palm / metacarpal pad -->
+  <path d="M52,46 C64,46 80,62 80,78 C80,91 70,98 60,96 C55,95 54,92 52,92 C50,92 49,95 44,96 C34,98 24,91 24,78 C24,62 40,46 52,46 Z"
+        fill="url(#pawGold)" stroke="#050811" stroke-width="4.5" stroke-linejoin="round"/>
+
+  <!-- Pink inner heart-shaped palm pad -->
+  <path d="M52,55 C60,55 71,66 71,77 C71,85 65,89 58,88 C54,87 53,85 52,85 C51,85 50,87 46,88 C39,89 33,85 33,77 C33,66 44,55 52,55 Z"
+        fill="url(#padPink)"/>
+
+  <!-- Glossy top highlight on palm -->
+  <path d="M40,62 Q52,56 64,62" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-opacity="0.75"/>
+
+  <!-- Right-pointing cartoon selection chevron -->
+  <path d="M102,42 L122,60 L102,78 L107,60 Z"
+        fill="url(#arrowGrad)" stroke="#050811" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M106,49 L117,60 L108,60 Z" fill="#ffffff" fill-opacity="0.65"/>
 </svg>
