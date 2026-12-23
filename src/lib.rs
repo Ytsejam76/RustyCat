@@ -14,6 +14,7 @@ pub mod game_data;
 pub mod gameplay_metrics;
 pub mod item;
 pub mod keyboard;
+pub mod menu;
 pub mod modern;
 pub mod music;
 pub mod random;

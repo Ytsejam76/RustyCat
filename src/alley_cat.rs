@@ -58,6 +58,8 @@ pub(crate) const INPUT_POLL_INTERVAL: u32 = 2;
 const INTER_TICK_SLEEP_SEC: f32 = 0.01 / TICK_PER_SECOND; // About 0.549 msecs, roughly speaking 1/30 of the frame period time at 60fps
 const NEXT_SOUND_TIME_DELTA: u32 = 846; // DS:56DA, u16
 const TIMER_3_DELAY: u32 = 48;
+/// In the modern look the start menu comes up this long after the title (about 8 secs), if no key did it.
+const MENU_AFTER: u32 = 146;
 const LONG_POST_CONFIG: u32 = 72; // About 4 secs
 const SHORT_AFTER_BOOT: u32 = 6; // About ~329 msecs
 const COPYRIGHT_FLIP_TICKS: u32 = 36;
@@ -114,6 +116,8 @@ fn bin_middles(offset: usize) -> usize {
 }
 const BIN_OFFSET_2A86: usize = 0x2A86;
 
+/// Half the cat's width, in game pixels.
+const CAT_HALF_WIDTH: f32 = 10.0;
 const SLEEP_DELAY: f32 = (360_f32 * 17_f32) / CPU_4_77;
 
 pub(crate) const SPRITE_BYTE_053D: usize = 0x053d;
@@ -267,6 +271,14 @@ pub struct AlleyCat {
     return_tune_idx: usize,     // u16, DS:5A85
     /// The modern look's stinger plays in place of the return tune.
     pub(crate) return_tune_silent: bool,
+    /// The modern look's start menu, while it is up on the title.
+    menu: Option<crate::menu::Menu>,
+    /// What the menu's Config screen sets, as last chosen.
+    config: Config,
+    /// The modern look's calls for air heard in the pool, and when the last
+    /// one is over.
+    meows_called: u8,
+    meow_ends: Option<std::time::Instant>,
     return_tune_tick: ClockTick, // u16, DS:5A83
     pool_cupid_gate_flag: bool,  // u8,  DS:0553 — the room is won
     fishbowl_dive_flag: bool,    // u8,  DS:0554 — cat jumped into the fishbowl (scene 1 → 2)
@@ -418,6 +430,10 @@ impl AlleyCat {
             return_text_idx: 0,
             return_tune_idx: 0,
             return_tune_silent: false,
+            menu: None,
+            config: config.clone(),
+            meows_called: 0,
+            meow_ends: None,
             return_tune_tick: ClockTick::default(),
             pool_cupid_gate_flag: false, // u8,  DS:0553
             fishbowl_dive_flag: false,   // u8,  DS:0554
@@ -564,6 +580,10 @@ impl AlleyCat {
                     // none was).
                     if !gc.framebuffer_ref().modern_look() {
                         self.startup_config_screen(gc, kb);
+                    } else if std::mem::take(&mut self.flags.return_to_config_screen) {
+                        // Ctrl+M: back to the start menu.
+                        self.phase = Phase::TitleInit;
+                        continue;
                     }
                     self.flags.config_done = true;
 
@@ -1718,6 +1738,9 @@ impl AlleyCat {
     /// in the modern look its theme (switching with the look).
     fn main_screen_loop(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) {
         self.title_screen_loop(gc, kb);
+        // (however the loop was left, the menu goes with it)
+        self.menu = None;
+        gc.framebuffer_ref().set_menu(None);
         self.music.stop();
     }
 
@@ -1819,6 +1842,89 @@ impl AlleyCat {
             .mute_dog_alarm(playing && wanted == Some(Piece::Dog));
     }
 
+    /// The modern look's start menu, over the title: it comes up on a key
+    /// (or the pointer), or after a while, and its choices are carried out.
+    /// True once a game is to start.
+    fn title_menu(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler, ticks: u32) -> bool {
+        use crate::cga::cga_emu::UiRequest;
+        use crate::menu::{Action, Change, Menu, Settings};
+        let fb = gc.framebuffer_ref();
+        let inputs = kb.take_menu();
+        let Some(menu) = self.menu.as_mut() else {
+            if !(kb.new_key_since_snapshot() || !inputs.is_empty() || ticks >= MENU_AFTER) {
+                return false;
+            }
+            // (what woke it is not for it)
+            kb.acknowledge_keys();
+            let sound = self.config.modern_sound;
+            let menu = Menu::new(
+                self.selected_difficulty_level,
+                Settings {
+                    fullscreen: fb.fullscreen(),
+                    modern: fb.modern_look(),
+                    effects_on: sound.effects,
+                    effects_volume: sound.effects_volume,
+                    music_on: sound.music,
+                    music_volume: sound.music_volume,
+                },
+            );
+            fb.set_menu(Some(menu.clone()));
+            self.menu = Some(menu);
+            return false;
+        };
+        kb.acknowledge_keys();
+        let mut start = false;
+        for input in inputs {
+            match menu.input(input) {
+                None => {}
+                Some(Action::Start(level)) => {
+                    self.selected_difficulty_level = level;
+                    start = true;
+                }
+                Some(Action::Level(level)) => self.selected_difficulty_level = level,
+                Some(Action::Changed(Change::Fullscreen(on))) => {
+                    fb.request(UiRequest::Fullscreen(on));
+                    self.config.fullscreen = on;
+                }
+                Some(Action::Changed(Change::Modern(modern))) => {
+                    let look = if modern {
+                        crate::config::Look::Modern
+                    } else {
+                        crate::config::Look::Original
+                    };
+                    fb.request(UiRequest::Look(look));
+                    self.config.graphics.look = look;
+                }
+                Some(Action::Changed(Change::Effects { on, volume })) => {
+                    self.config.modern_sound.effects = on;
+                    self.config.modern_sound.effects_volume = volume;
+                }
+                Some(Action::Changed(Change::Music { on, volume })) => {
+                    self.config.modern_sound.music = on;
+                    self.config.modern_sound.music_volume = volume;
+                }
+                Some(Action::Save) => {
+                    if let Err(e) = crate::config::save(&self.config) {
+                        warn!("the settings could not be saved: {e}");
+                    }
+                }
+                Some(Action::ResetHighScore) => {
+                    if let Err(e) = crate::modern::reset_high_score() {
+                        warn!("the high score could not be reset: {e}");
+                    }
+                    self.high_score = vec![0; self.high_score.len()];
+                }
+                Some(Action::Quit) => fb.request(UiRequest::Quit),
+            }
+        }
+        fb.set_menu(Some(menu.clone()));
+        if start {
+            self.menu = None;
+            fb.set_menu(None);
+        }
+        start
+    }
+
     fn title_screen_loop(&mut self, gc: &mut CGAEmulator, kb: &KeyboardHandler) {
         let now = ClockTick::now();
 
@@ -1839,8 +1945,11 @@ impl AlleyCat {
             }
 
             let delta = now.since(self.timer_0);
+            let modern = gc.framebuffer_ref().modern_look();
 
-            if !self.flags.config_done {
+            if modern {
+                // The start menu takes the place of the original's timeouts.
+            } else if !self.flags.config_done {
                 if delta > (SHORT_AFTER_BOOT + NEXT_SOUND_TIME_DELTA).into() {
                     info!("Timer_0 exit (short) {delta}");
                     return;
@@ -1867,7 +1976,15 @@ impl AlleyCat {
             //     todo!();
             // }
 
-            if kb.new_key_since_snapshot() {
+            if modern {
+                if self.title_menu(gc, kb, u32::from(delta)) {
+                    break;
+                }
+            } else if self.menu.is_some() {
+                self.menu = None;
+                gc.framebuffer_ref().set_menu(None);
+            }
+            if !modern && kb.new_key_since_snapshot() {
                 debug!("Keypress detected, exiting main screen loop");
                 break;
             }
@@ -1918,20 +2035,35 @@ impl AlleyCat {
     fn animation_done(&mut self, gc: &mut CGAEmulator) {}
 
     // CS:597F
-    fn maybe_play_cat_sound(&mut self) {
+    fn maybe_play_cat_sound(&mut self, heard: bool) {
         // DS:0000 enable_sound
         if !self.sound_service.player_enabled() {
             return;
         }
 
-        let music = self.sound_service.music_mut();
         let div1: Divisor = (self.sound_service.sfx().frequency_offset() + SOUND_BASE_1).into();
         let div2: Divisor = (self.sound_service.sfx().frequency_offset() + SOUND_BASE_2).into();
 
         self.sound_service.sfx_mut().frequency_offset_inc();
 
         info!("maybe_play_cat_sound");
-        self.sound_service.play_two_notes(div1, div2);
+        if heard {
+            // The modern look: a call for air, the next lower one once the
+            // last has been heard out.
+            if self
+                .meow_ends
+                .is_none_or(|end| std::time::Instant::now() >= end)
+            {
+                let n = self.meows_called;
+                self.effects
+                    .play(crate::sound::effects::Effect::Meow(n, self.cat_pan()));
+                self.meow_ends =
+                    Some(std::time::Instant::now() + crate::sound::effects::meow_length(n));
+                self.meows_called = n.saturating_add(1);
+            }
+        } else {
+            self.sound_service.play_two_notes(div1, div2);
+        }
 
         self.sound_service.set_beeper_sound_counter(24);
     }
@@ -1952,7 +2084,8 @@ impl AlleyCat {
 
             // periodic sound / stepper (0971..098F)
             if self.some_counter_anim_logic_active_to_6 == 0 {
-                self.maybe_play_cat_sound();
+                let heard = self.effects_heard(gc);
+                self.maybe_play_cat_sound(heard);
                 self.some_counter_anim_logic_active_to_6 = 6;
 
                 if self.cat.y >= GAMEPLAY.fishbowl_sink_trigger_y
@@ -2252,10 +2385,28 @@ impl AlleyCat {
     }
 
     // CS:591F (white cat hit gate: 0e56..0e60)
-    fn play_three_sound(&mut self) {
+    fn play_three_sound(&mut self, heard: bool) {
+        if heard {
+            // The modern look: a yowl in place of the notes, which still take
+            // their time.
+            let n = (u32::from(ClockTick::now()) % 3) as u8;
+            self.effects
+                .play(crate::sound::effects::Effect::Yowl(n, self.cat_pan()));
+            thread::sleep(Duration::from_secs_f32(
+                3.0 * (0x1800 as f32 * 17.0) / CPU_4_77,
+            ));
+            return;
+        }
         self.sound_service.play_sound(Divisor(0x07D0), 0x1800);
         self.sound_service.play_sound(Divisor(0x0A6E), 0x1800);
         self.sound_service.play_sound(Divisor(0x0DEC), 0x1800);
+    }
+
+    /// Where the cat is across the screen, from -100 (the left) to 100 (the
+    /// right): where its sounds are heard from.
+    fn cat_pan(&self) -> i8 {
+        let across = (self.cat.x as f32 + CAT_HALF_WIDTH) / SCREEN.width as f32;
+        ((across * 2.0 - 1.0).clamp(-1.0, 1.0) * 100.0).round() as i8
     }
 
     /// Tell the modern look where the game is now.
@@ -2579,7 +2730,8 @@ impl AlleyCat {
                 // CS:0e43..0e74 — white cat collision gate (FUN_1723_22f7).
                 if self.white_cat.collision_gate(&self.cat) {
                     if !self.white_cat_hit_latch {
-                        self.play_three_sound();
+                        let heard = self.effects_heard(gc);
+                        self.play_three_sound(heard);
                     }
                     self.white_cat_hit_latch = true;
                     self.desired_vert_dir = VertDirection::Downward;
@@ -3765,6 +3917,8 @@ impl AlleyCat {
             self.reaction_pose_active = false; // DS:05F3
             self.pool_sink_target_y = 5; // DS:05F4
             self.spool_loop_counter_mod6 = 1; // DS:05F5
+            self.meows_called = 0;
+            self.meow_ends = None;
         }
     }
 

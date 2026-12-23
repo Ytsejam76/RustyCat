@@ -37,6 +37,11 @@ pub enum Effect {
     PotGrab(u8),
     /// The cat reaches the one it loves in Cupid's room: one of `SWOOSHES`.
     Swoosh(u8),
+    /// The cat is short of air in the pool: one of `MEOWS`, a lower one each
+    /// time, heard from where the cat is (as for `LidClang`).
+    Meow(u8, i8),
+    /// The white cat hits the cat: one of `YOWLS`, placed as above.
+    Yowl(u8, i8),
 }
 
 /// The ways the lid clangs shut, so it is not the same every time.
@@ -74,6 +79,33 @@ pub const SWOOSHES: [&[u8]; 2] = [
     include_bytes!("../../assets/modern/sounds/love_swoosh_2.wav"),
 ];
 
+/// The cat's calls for air, from the first to the last of them, each lower
+/// and longer than the one before.
+pub const MEOWS: [&[u8]; 6] = [
+    include_bytes!("../../assets/modern/sounds/pool_air_meow_1.wav"),
+    include_bytes!("../../assets/modern/sounds/pool_air_meow_2.wav"),
+    include_bytes!("../../assets/modern/sounds/pool_air_meow_3.wav"),
+    include_bytes!("../../assets/modern/sounds/pool_air_meow_4.wav"),
+    include_bytes!("../../assets/modern/sounds/pool_air_meow_5.wav"),
+    include_bytes!("../../assets/modern/sounds/pool_air_meow_6.wav"),
+];
+
+/// The ways the cat yowls at the white cat's hit.
+pub const YOWLS: [&[u8]; 3] = [
+    include_bytes!("../../assets/modern/sounds/white_cat_yowl_1.wav"),
+    include_bytes!("../../assets/modern/sounds/white_cat_yowl_2.wav"),
+    include_bytes!("../../assets/modern/sounds/white_cat_yowl_3.wav"),
+];
+
+/// How long call `n` for air lasts (16-bit stereo at 44.1 kHz, after a
+/// 44-byte header).
+pub(crate) fn meow_length(n: u8) -> Duration {
+    let bytes = MEOWS[usize::from(n).min(MEOWS.len() - 1)]
+        .len()
+        .saturating_sub(44);
+    Duration::from_secs_f32(bytes as f32 / (44_100.0 * 4.0))
+}
+
 /// How much of the falling recording is the fall: it ends in a hit of its
 /// own, and the hit is `Ground`'s, when the cat really lands.
 const FALL_ALONE: Duration = Duration::from_millis(400);
@@ -89,6 +121,8 @@ impl Effect {
             Effect::LidClang(n, _) => LID_CLANGS[usize::from(n) % LID_CLANGS.len()],
             Effect::Whoosh(n, _) => WHOOSHES[usize::from(n) % WHOOSHES.len()],
             Effect::Swoosh(n) => SWOOSHES[usize::from(n) % SWOOSHES.len()],
+            Effect::Meow(n, _) => MEOWS[usize::from(n).min(MEOWS.len() - 1)],
+            Effect::Yowl(n, _) => YOWLS[usize::from(n) % YOWLS.len()],
             Effect::PotGrab(n) => POT_GRABS[usize::from(n) % POT_GRABS.len()],
             Effect::Tumble(n, _) => TUMBLES[usize::from(n) % TUMBLES.len()],
             Effect::HitCat(_) => {
@@ -216,6 +250,8 @@ impl Effects {
                     | Effect::Tumble(_, pan)
                     | Effect::HitCat(pan)
                     | Effect::HitGround(pan)
+                    | Effect::Meow(_, pan)
+                    | Effect::Yowl(_, pan)
                         if sound.channels() == 2 =>
                     {
                         sink.append(Panned::new(
@@ -237,6 +273,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_calls_for_air_last_longer_each_time() {
+        let lengths: Vec<Duration> = (0..MEOWS.len() as u8).map(meow_length).collect();
+        assert!(lengths.windows(2).all(|w| w[0] < w[1]), "{lengths:?}");
+        assert!(lengths[0] > Duration::from_secs(1));
+    }
+
+    #[test]
     fn every_effect_loads() {
         for effect in [
             Effect::Fall,
@@ -252,6 +295,8 @@ mod tests {
         .chain([Effect::HitCat(0), Effect::HitGround(0)])
         .chain((0..POT_GRABS.len() as u8).map(Effect::PotGrab))
         .chain((0..SWOOSHES.len() as u8).map(Effect::Swoosh))
+        .chain((0..MEOWS.len() as u8).map(|n| Effect::Meow(n, 0)))
+        .chain((0..YOWLS.len() as u8).map(|n| Effect::Yowl(n, 0)))
         {
             assert!(
                 Decoder::new(Cursor::new(effect.wav())).is_ok(),

@@ -7,4 +7,4 @@ pub(crate) mod music;
 pub use config::*;
 pub use graphics::{GraphicsConfig, Look};
 pub(crate) use logging::{LoggingConfig, init_logging};
-pub use music::{BuzzStyle, MusicConfig, SoundBackend};
+pub use music::{BuzzStyle, ModernSoundConfig, MusicConfig, SoundBackend};

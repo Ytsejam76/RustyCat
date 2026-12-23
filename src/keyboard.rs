@@ -24,6 +24,8 @@ struct KeyboardHandlerInner {
     keypress_counter_deadline: u32, // DS:6E00 (timeout/debounce in original code)
     saved_keypress_counter: u32,    // DS:6150 (used in original for some reason)
     room_request: Option<u8>,       // debug: jump to this scene (0 = alley)
+    /// What the player did to the start menu, not yet read.
+    menu: std::collections::VecDeque<crate::menu::Input>,
 }
 
 /// Debug: the "scene" asked of `request_room` for the bonus screen.
@@ -208,6 +210,7 @@ impl KeyboardHandler {
                     keypress_counter_deadline: 0, // DS:6E00 (timeout/debounce in original code)
                     saved_keypress_counter: 0,    // DS:6150 (used in original for some reason)
                     room_request: None,
+                    menu: std::collections::VecDeque::new(),
                 }),
                 Condvar::new(),
             )),
@@ -234,6 +237,29 @@ impl KeyboardHandler {
         let (lock, _) = &*self.inner;
         let kb = lock.lock().expect("keypress_counter lock");
         kb.keypress_counter
+    }
+
+    /// The player did this to the start menu (a key, the pointer). The
+    /// oldest are dropped when they are not being read.
+    pub fn push_menu(&self, input: crate::menu::Input) {
+        const KEPT: usize = 32;
+        let (lock, cv) = &*self.inner;
+        let mut kb = lock.lock().expect("push_menu lock");
+        if kb.menu.len() >= KEPT {
+            kb.menu.pop_front();
+        }
+        kb.menu.push_back(input);
+        cv.notify_all();
+    }
+
+    /// What was done to the start menu since last asked, oldest first.
+    pub fn take_menu(&self) -> Vec<crate::menu::Input> {
+        let (lock, _) = &*self.inner;
+        lock.lock()
+            .expect("take_menu lock")
+            .menu
+            .drain(..)
+            .collect()
     }
 
     /// Debug: ask the game to jump to `scene` (0 = alley, 1..=7 = rooms, or
@@ -297,6 +323,13 @@ impl KeyboardHandler {
 
         // consume snapshot, like acknowledging the event
         debug!("wait_for_any_keypress woke up {}", kb.keypress_counter);
+        kb.keypress_snapshot = kb.keypress_counter;
+    }
+
+    /// Count every key pressed so far as seen (as waiting for a key does).
+    pub fn acknowledge_keys(&self) {
+        let (lock, _) = &*self.inner;
+        let mut kb = lock.lock().expect("acknowledge_keys lock");
         kb.keypress_snapshot = kb.keypress_counter;
     }
 

@@ -19,6 +19,26 @@ use crate::scene::TextCell;
 
 const PLAIN: &[u8] = include_bytes!("../../assets/modern/fonts/Lacquer-Regular.ttf");
 const FESTIVE: &[u8] = include_bytes!("../../assets/modern/fonts/LuckiestGuy-Regular.ttf");
+const LABEL: &[u8] = include_bytes!("../../assets/modern/fonts/ComicNeue-Bold.ttf");
+
+/// The fonts: the game's text grid's, the won bonus's and the headings', and
+/// the menu's labels'.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum Typeface {
+    Plain,
+    Festive,
+    Label,
+}
+
+impl From<bool> for Typeface {
+    fn from(festive: bool) -> Self {
+        if festive {
+            Typeface::Festive
+        } else {
+            Typeface::Plain
+        }
+    }
+}
 
 /// A won bonus: its letters, and the edge round them.
 const GOLD: [u8; 3] = [255, 222, 70];
@@ -68,13 +88,13 @@ impl Face {
 }
 
 /// A glyph to draw: its letter, its size in pixels to the em (bits), the
-/// width of its edge alone (pixels, 0 for the letter itself) and whether it
-/// is of the festive font.
-type Wanted = (char, u32, u32, bool);
+/// width of its edge alone (pixels, 0 for the letter itself) and its font.
+type Wanted = (char, u32, u32, Typeface);
 
 pub(super) struct Lettering {
     plain: Face,
     festive: Face,
+    label: Face,
     /// Each glyph drawn: its coverage as white, and where it sits from the
     /// pen.
     glyphs: HashMap<Wanted, Option<(Pixmap, fontdue::Metrics)>>,
@@ -85,19 +105,28 @@ impl Lettering {
         Self {
             plain: Face::new(PLAIN),
             festive: Face::new(FESTIVE),
+            label: Face::new(LABEL),
             glyphs: HashMap::new(),
         }
     }
 
-    fn face(&self, festive: bool) -> &Face {
-        if festive { &self.festive } else { &self.plain }
+    fn face(&self, typeface: Typeface) -> &Face {
+        match typeface {
+            Typeface::Plain => &self.plain,
+            Typeface::Festive => &self.festive,
+            Typeface::Label => &self.label,
+        }
     }
 
     /// `wanted` as a white picture of its coverage (kept), and its metrics.
     /// An edge's picture is that many pixels wider all round.
     fn glyph(&mut self, wanted: Wanted) -> Option<&(Pixmap, fontdue::Metrics)> {
-        let (ch, bits, edge, festive) = wanted;
-        let face = if festive { &self.festive } else { &self.plain };
+        let (ch, bits, edge, typeface) = wanted;
+        let face = match typeface {
+            Typeface::Plain => &self.plain,
+            Typeface::Festive => &self.festive,
+            Typeface::Label => &self.label,
+        };
         let font = face.font.as_ref()?;
         let px = f32::from_bits(bits);
         self.glyphs
@@ -132,12 +161,12 @@ impl Lettering {
         width: u32,
         line: &str,
         (mut pen, baseline): (f32, f32),
-        (px, edge, festive): (f32, u32, bool),
+        (px, edge, typeface): (f32, u32, Typeface),
         colour: [u8; 3],
     ) {
         for ch in line.chars() {
-            let advance = self.face(festive).advance(ch.encode_utf8(&mut [0; 4]), px);
-            if let Some((picture, m)) = self.glyph((ch, px.to_bits(), edge, festive)) {
+            let advance = self.face(typeface).advance(ch.encode_utf8(&mut [0; 4]), px);
+            if let Some((picture, m)) = self.glyph((ch, px.to_bits(), edge, typeface)) {
                 let x = (pen + m.xmin as f32).round() as i32 - edge as i32;
                 let y = (baseline - (m.height as i32 + m.ymin) as f32).round() as i32 - edge as i32;
                 tint(out, width, picture, (x, y), colour);
@@ -157,8 +186,35 @@ impl Lettering {
         (px, cap): (f32, f32),
     ) {
         let edge = (cap * EDGE_PER_CAP).round().max(1.0) as u32;
-        self.line(out, width, line, at, (px, edge, true), EDGE);
-        self.line(out, width, line, at, (px, 0, true), GOLD);
+        self.line(out, width, line, at, (px, edge, Typeface::Festive), EDGE);
+        self.line(out, width, line, at, (px, 0, Typeface::Festive), GOLD);
+    }
+
+    /// `text` in `typeface`, as wide as it is for an em of 1.
+    pub(super) fn em_width(&self, typeface: Typeface, text: &str) -> f32 {
+        self.face(typeface).advance(text, 1000.0) / 1000.0
+    }
+
+    /// The height of `typeface`'s capitals, for an em of 1.
+    pub(super) fn em_cap(&self, typeface: Typeface) -> f32 {
+        self.face(typeface)
+            .font
+            .as_ref()
+            .map_or(0.7, |f| f.metrics('H', 1000.0).height as f32 / 1000.0)
+    }
+
+    /// Set `text` from `pen` on `baseline` (canvas pixels), `px` to the em, in
+    /// `colour`; its edge alone, `edge` pixels wide, when that is not 0.
+    pub(super) fn set(
+        &mut self,
+        out: &mut [u8],
+        width: u32,
+        text: &str,
+        at: (f32, f32),
+        (px, edge, typeface): (f32, u32, Typeface),
+        colour: [u8; 3],
+    ) {
+        self.line(out, width, text, at, (px, edge, typeface), colour);
     }
 
     /// Set `text` (the game's written characters) into `out`, the canvas of
@@ -183,7 +239,7 @@ impl Lettering {
         for run in runs(text) {
             let first = run[0];
             let line: String = run.iter().map(|c| char::from(c.ch)).collect();
-            let face = self.face(first.festive);
+            let face = self.face(first.festive.into());
             let room = run.len() as f32 * CELL * view.scale;
             let mut px = CELL * EM_PER_CELL * view.scale;
             let width: f32 = face.advance(&line, px);
@@ -205,7 +261,7 @@ impl Lettering {
                 self.celebrate(out, view.width, &line, at, (px, cap));
             } else {
                 let colour = cga_rgb(palette, background, first.fg);
-                self.line(out, view.width, &line, at, (px, 0, false), colour);
+                self.line(out, view.width, &line, at, (px, 0, Typeface::Plain), colour);
             }
         }
     }
@@ -217,7 +273,7 @@ impl Lettering {
         let mut top = (HEIGHT as f32 - lines.len() as f32 * NOTICE_LINE) / 2.0;
         for (n, line) in lines.iter().enumerate() {
             let heading = n == 0;
-            let face = self.face(heading);
+            let face = self.face(heading.into());
             let mut px = CELL * EM_PER_CELL * view.scale;
             let width = face.advance(line, px);
             if width > room {
@@ -232,7 +288,7 @@ impl Lettering {
             if heading {
                 self.celebrate(out, view.width, line, at, (px, cap));
             } else {
-                self.line(out, view.width, line, at, (px, 0, false), PALE);
+                self.line(out, view.width, line, at, (px, 0, Typeface::Plain), PALE);
             }
             top += NOTICE_LINE;
         }
@@ -367,7 +423,7 @@ mod tests {
     fn the_fonts_draw_their_glyphs() {
         let mut l = Lettering::new();
         for festive in [false, true] {
-            let wanted = ('A', 32f32.to_bits(), 0, festive);
+            let wanted = ('A', 32f32.to_bits(), 0, festive.into());
             let (p, m) = l.glyph(wanted).expect("a glyph");
             assert!(p.width() > 0 && m.advance_width > 0.0);
             assert!(p.data().chunks_exact(4).any(|px| px[3] > 200));

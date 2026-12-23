@@ -57,3 +57,34 @@ fn default_sound_enabled() -> bool {
 fn default_midi_program() -> u8 {
     11
 }
+
+/// What the modern look's sound is set to (the start menu's Config screen):
+/// the music (the MIDI pieces) and the effects (everything else), each
+/// switched and set in tenths. The classic look has the one switch,
+/// `music.enabled`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ModernSoundConfig {
+    #[serde(default = "default_sound_enabled")]
+    pub effects: bool,
+    #[serde(default = "default_volume")]
+    pub effects_volume: u8,
+    #[serde(default = "default_sound_enabled")]
+    pub music: bool,
+    #[serde(default = "default_volume")]
+    pub music_volume: u8,
+}
+
+impl Default for ModernSoundConfig {
+    fn default() -> Self {
+        Self {
+            effects: default_sound_enabled(),
+            effects_volume: default_volume(),
+            music: default_sound_enabled(),
+            music_volume: default_volume(),
+        }
+    }
+}
+
+fn default_volume() -> u8 {
+    crate::menu::VOLUME_STEPS
+}

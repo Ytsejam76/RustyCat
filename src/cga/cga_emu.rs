@@ -138,7 +138,21 @@ pub struct Bins {
     pub image: Arc<[u8; FRAMEBUFFER_SIZE]>,
 }
 
+/// Something the game asks of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiRequest {
+    Fullscreen(bool),
+    Look(crate::config::Look),
+    Quit,
+}
+
 pub struct Framebuffer {
+    /// The start menu, while it is up (the modern look draws it).
+    menu: Mutex<Option<crate::menu::Menu>>,
+    /// What the game asks of the window, not yet done.
+    requests: Mutex<Vec<UiRequest>>,
+    /// The window is full screen.
+    fullscreen: AtomicBool,
     buf: Mutex<Box<AlignedU8<FRAMEBUFFER_SIZE>>>,
     needs_redraw: AtomicBool,
     current_palette: AtomicU8,
@@ -219,6 +233,8 @@ pub struct ThrownObject {
 
 /// What the modern look draws from: the screen without the cat, and the cat.
 pub struct ModernFrame {
+    /// The start menu, while it is up.
+    pub menu: Option<crate::menu::Menu>,
     pub vram: Box<[u8; FRAMEBUFFER_SIZE]>,
     pub palette: u8,
     pub background: u8,
@@ -308,6 +324,9 @@ impl Default for Framebuffer {
 impl Framebuffer {
     pub fn new() -> Self {
         Self {
+            menu: Mutex::new(None),
+            requests: Mutex::new(Vec::new()),
+            fullscreen: AtomicBool::new(false),
             buf: Mutex::new(Box::new(AlignedU8([0u8; FRAMEBUFFER_SIZE]))),
             needs_redraw: AtomicBool::new(false),
             current_palette: AtomicU8::new(0),
@@ -329,6 +348,38 @@ impl Framebuffer {
             library: Mutex::default(),
             aviary: Mutex::default(),
         }
+    }
+
+    /// Called by the game as the start menu comes up (with it), changes and
+    /// goes (with None).
+    pub fn set_menu(&self, menu: Option<crate::menu::Menu>) {
+        let mut shown = self.menu.lock().expect("menu mutex poisoned");
+        if *shown != menu {
+            *shown = menu;
+            self.needs_redraw.store(true, Ordering::Release);
+        }
+    }
+
+    /// The game asks the window for something.
+    pub fn request(&self, request: UiRequest) {
+        self.requests
+            .lock()
+            .expect("requests mutex poisoned")
+            .push(request);
+    }
+
+    /// What the game has asked of the window since last asked.
+    pub fn take_requests(&self) -> Vec<UiRequest> {
+        std::mem::take(&mut *self.requests.lock().expect("requests mutex poisoned"))
+    }
+
+    /// Set by the window as it goes full screen or back.
+    pub fn set_fullscreen(&self, fullscreen: bool) {
+        self.fullscreen.store(fullscreen, Ordering::Release);
+    }
+
+    pub fn fullscreen(&self) -> bool {
+        self.fullscreen.load(Ordering::Acquire)
     }
 
     /// Set by the window when the look changes.
@@ -744,6 +795,7 @@ impl Framebuffer {
             )
         };
         ModernFrame {
+            menu: self.menu.lock().expect("menu mutex poisoned").clone(),
             vram,
             palette: self.current_palette.load(Ordering::Acquire),
             background: self.background.load(Ordering::Acquire),

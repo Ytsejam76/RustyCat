@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 16" shape-rendering="crispEdges">
+  <!-- Sprite 1 (0..16): Left Arrow < -->
+  <polygon points="11,2 4,8 11,14 11,11 7,8 11,5" fill="#fde047"/>
+  <polygon points="12,3 6,8 12,13 12,11 8,8 12,5" fill="#f59e0b"/>
+
+  <!-- Sprite 2 (16..32): Right Arrow > -->
+  <polygon points="21,2 28,8 21,14 21,11 25,8 21,5" fill="#fde047"/>
+  <polygon points="20,3 26,8 20,13 20,11 24,8 20,5" fill="#f59e0b"/>
+
+  <!-- Sprite 3 (32..48): Up Arrow ^ -->
+  <polygon points="34,11 40,4 46,11 43,11 40,7 37,11" fill="#fde047"/>
+  <polygon points="35,12 40,6 45,12 43,12 40,8 37,12" fill="#f59e0b"/>
+
+  <!-- Sprite 4 (48..64): Down Arrow v -->
+  <polygon points="50,5 56,12 62,5 59,5 56,9 53,5" fill="#fde047"/>
+  <polygon points="51,4 56,10 61,4 59,4 56,8 53,4" fill="#f59e0b"/>
+</svg>

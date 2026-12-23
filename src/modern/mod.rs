@@ -33,6 +33,7 @@ mod fishbowl;
 mod floor;
 mod laundry;
 mod library;
+pub mod menu_panel;
 mod motion;
 mod mouse;
 mod pawprints;
@@ -231,6 +232,9 @@ struct Key {
 }
 
 pub struct ModernRenderer {
+    /// The start menu's panel, and where it was drawn last.
+    menu_panel: menu_panel::MenuPanel,
+    menu_shown: Option<(menu_panel::Placement, menu_panel::Layout)>,
     art: std::sync::Arc<Vec<Art>>,
     /// Where the cat is in each piece of art, as shares of its page.
     anchors: Vec<Anchor>,
@@ -355,6 +359,8 @@ impl ModernRenderer {
         let art = art.into();
         info!("modern look: {} pieces of art loaded", cat::FRAMES.len());
         Self {
+            menu_panel: menu_panel::MenuPanel::new(),
+            menu_shown: None,
             art,
             anchors,
             title: title::Title::new(fence.clone()),
@@ -774,6 +780,20 @@ impl ModernRenderer {
                 self.lettering.banner(out, view, &line, bonus::TOTAL_AT);
             }
         }
+        // The start menu, over the title.
+        self.menu_shown = frame
+            .menu
+            .as_ref()
+            .filter(|_| frame.title)
+            .map(|menu| self.menu_panel.draw(out, view, menu));
+    }
+
+    /// What the pointer is at on the start menu, at (`x`, `y`) on the canvas:
+    /// the row, and how far along its slider. None if no menu is drawn, or
+    /// nothing is there.
+    pub fn menu_at(&self, x: f32, y: f32) -> Option<(crate::menu::Row, Option<f32>)> {
+        let (placement, layout) = self.menu_shown.as_ref()?;
+        placement.at(layout, x, y)
     }
 
     /// How far below the line the game has the fence's top (world units,

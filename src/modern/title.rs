@@ -65,6 +65,8 @@ const LOGO_SHADOW: (f32, f32, f32) = (7.0, 6.0, 0.9);
 /// The logo: its top row, and its height in rows (it is centred across).
 const LOGO_TOP: f32 = 6.0;
 const LOGO_HEIGHT: f32 = 72.0;
+/// Where the logo ends, the menu panel starts under it.
+pub(super) const LOGO_BOTTOM: f32 = LOGO_TOP + LOGO_HEIGHT;
 
 pub(super) struct Title {
     backdrop: super::Art,

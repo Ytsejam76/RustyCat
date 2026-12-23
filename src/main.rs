@@ -150,6 +150,11 @@ struct App {
     /// When to look for a new frame next: a steady beat, whatever the time
     /// spent drawing.
     next_frame: Instant,
+    /// The pointer over the start menu: where it is (canvas pixels), the row
+    /// it was last over, and the slider being dragged.
+    pointer: (f32, f32),
+    menu_hover: Option<rusty_cat::menu::Row>,
+    menu_drag: Option<rusty_cat::menu::Row>,
 }
 
 fn run_game(
@@ -204,6 +209,9 @@ impl App {
             canvas: (width, height),
             vsync: false,
             next_frame: Instant::now(),
+            pointer: (0.0, 0.0),
+            menu_hover: None,
+            menu_drag: None,
         }
     }
 
@@ -366,8 +374,51 @@ impl App {
         true
     }
 
+    /// What the pointer does to the start menu, if it is on it: a hover or
+    /// (`pressed`) a click, a slider dragged.
+    fn menu_pointer(&mut self, pressed: bool) -> Option<rusty_cat::menu::Input> {
+        use rusty_cat::menu::Input;
+        let (row, slider) = self
+            .modern
+            .as_ref()?
+            .menu_at(self.pointer.0, self.pointer.1)?;
+        if pressed {
+            return Some(match slider {
+                Some(at) => {
+                    self.menu_drag = Some(row);
+                    Input::Drag(row, at)
+                }
+                None => Input::Click(row),
+            });
+        }
+        if let (Some(dragged), Some(at)) = (self.menu_drag, slider)
+            && dragged == row
+        {
+            return Some(Input::Drag(row, at));
+        }
+        if self.menu_hover == Some(row) {
+            return None;
+        }
+        self.menu_hover = Some(row);
+        Some(Input::Hover(row))
+    }
+
+    /// What the game has asked of the window.
+    fn do_requests(&mut self, event_loop: &ActiveEventLoop) {
+        use rusty_cat::cga::cga_emu::UiRequest;
+        for request in self.game_fb.take_requests() {
+            match request {
+                UiRequest::Fullscreen(on) if on != self.fullscreen => self.toggle_fullscreen(),
+                UiRequest::Look(look) if look != self.look => self.toggle_look(),
+                UiRequest::Quit => event_loop.exit(),
+                _ => {}
+            }
+        }
+    }
+
     fn toggle_fullscreen(&mut self) {
         self.fullscreen = !self.fullscreen;
+        self.game_fb.set_fullscreen(self.fullscreen);
         if let Some(window) = &self.window {
             if self.fullscreen {
                 window.set_fullscreen(Some(Fullscreen::Borderless(window.current_monitor())));
@@ -442,6 +493,15 @@ impl ApplicationHandler for App {
                         }
                         _ => {}
                     }
+                }
+
+                // The start menu hears the arrows, Enter and Esc.
+                if state == ElementState::Pressed
+                    && !self.alt_down
+                    && !self.ctrl_down
+                    && let Some(input) = menu_key(key_code)
+                {
+                    self.keyboard_handler.push_menu(input);
                 }
 
                 // With no game there is only quitting and the window's size:
@@ -523,6 +583,31 @@ impl ApplicationHandler for App {
 
                 trace!("keyboard event: {:?}", event);
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.pointer = (position.x as f32, position.y as f32);
+                if let Some(input) = self.menu_pointer(false) {
+                    self.keyboard_handler.push_menu(input);
+                }
+            }
+
+            WindowEvent::MouseInput {
+                state,
+                button: event::MouseButton::Left,
+                ..
+            } => match state {
+                ElementState::Pressed => {
+                    if let Some(input) = self.menu_pointer(true) {
+                        self.keyboard_handler.push_menu(input);
+                    }
+                }
+                ElementState::Released => self.menu_drag = None,
+            },
+
+            WindowEvent::CursorLeft { .. } => {
+                self.menu_hover = None;
+                self.menu_drag = None;
+            }
+
             WindowEvent::ModifiersChanged(mods) => {
                 self.ctrl_down = mods.state().control_key();
                 self.alt_down = mods.state().alt_key();
@@ -610,6 +695,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.do_requests(event_loop);
         if let Some(waiting) = &mut self.waiting {
             let (found, changed) = waiting.look(Instant::now());
             let next = waiting.next_look;
@@ -654,6 +740,21 @@ impl ApplicationHandler for App {
             }
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
+    }
+}
+
+/// What a key does to the start menu.
+fn menu_key(key: winit::keyboard::KeyCode) -> Option<rusty_cat::menu::Input> {
+    use rusty_cat::menu::Input;
+    use winit::keyboard::KeyCode as K;
+    match key {
+        K::ArrowUp => Some(Input::Up),
+        K::ArrowDown => Some(Input::Down),
+        K::ArrowLeft => Some(Input::Left),
+        K::ArrowRight => Some(Input::Right),
+        K::Enter | K::NumpadEnter => Some(Input::Enter),
+        K::Escape => Some(Input::Back),
+        _ => None,
     }
 }
 
@@ -737,6 +838,7 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     app.waiting = waiting;
 
     game_fb.set_modern_look(config.graphics.look == Look::Modern);
+    game_fb.set_fullscreen(config.fullscreen);
     let game_config = config.clone();
     let pause_flag_thread = Arc::clone(&pause_flag);
     let _ = std::thread::spawn(move || {

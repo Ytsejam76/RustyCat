@@ -222,6 +222,7 @@ fn main() {
                 // The same frame without the cat, from a second renderer (so
                 // the first keeps its motion): the difference is the cat alone.
                 let bare = rusty_cat::cga::cga_emu::ModernFrame {
+                    menu: None,
                     vram: frame.vram.clone(),
                     palette: frame.palette,
                     background: frame.background,
