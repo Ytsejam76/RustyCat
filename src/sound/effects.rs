@@ -135,23 +135,35 @@ impl Effect {
     }
 }
 
-/// How a stereo source is placed between the speakers: `pan` from -1 (the
-/// left) to 1 (the right). The side it is on keeps its loudness and the other
-/// falls away (equal power), so the middle is as loud as it was.
+/// How much further to the side than its place on the screen a sound is heard.
+const PAN_WIDTH: f32 = 1.6;
+
+/// How a source is placed between the speakers: `pan` from -1 (the left) to
+/// 1 (the right). The side it is on keeps its loudness and the other falls
+/// away (equal power), so the middle is as loud as it was. A mono source is
+/// widened to two channels first.
 struct Panned<S> {
     source: S,
     gains: [f32; 2],
+    /// The channel of the next sample out (0 or 1).
     channel: usize,
+    /// The source's channels (1 or 2).
+    from: usize,
+    /// A mono sample, while it is sent to the second channel too.
+    again: Option<f32>,
 }
 
 impl<S: Source<Item = f32>> Panned<S> {
     fn new(source: S, pan: f32) -> Self {
         let angle = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
         let gain = |a: f32| (a * std::f32::consts::SQRT_2).min(1.0);
+        let from = usize::from(source.channels().clamp(1, 2));
         Self {
             source,
             gains: [gain(angle.cos()), gain(angle.sin())],
             channel: 0,
+            from,
+            again: None,
         }
     }
 }
@@ -160,19 +172,28 @@ impl<S: Source<Item = f32>> Iterator for Panned<S> {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        let sample = self.source.next()?;
-        let gain = self.gains[self.channel % 2];
-        self.channel = (self.channel + 1) % usize::from(self.source.channels().max(1));
+        let sample = match self.again.take() {
+            Some(sample) => sample,
+            None => {
+                let sample = self.source.next()?;
+                if self.from == 1 {
+                    self.again = Some(sample);
+                }
+                sample
+            }
+        };
+        let gain = self.gains[self.channel];
+        self.channel ^= 1;
         Some(sample * gain)
     }
 }
 
 impl<S: Source<Item = f32>> Source for Panned<S> {
     fn current_frame_len(&self) -> Option<usize> {
-        self.source.current_frame_len()
+        None
     }
     fn channels(&self) -> u16 {
-        self.source.channels()
+        2
     }
     fn sample_rate(&self) -> u32 {
         self.source.sample_rate()
@@ -224,6 +245,12 @@ impl Effects {
     /// Play `effect` over whatever else sounds. No sound device: nothing (a
     /// warning).
     pub(crate) fn play(&mut self, effect: Effect) {
+        self.play_at(effect, 0);
+    }
+
+    /// Play `effect` heard from `pan` (-100 all the way left, 100 right),
+    /// unless it carries a place of its own.
+    pub(crate) fn play_at(&mut self, effect: Effect, pan: i8) {
         if self.output.is_none() {
             match OutputStream::try_default() {
                 Ok(output) => self.output = Some(output),
@@ -243,24 +270,20 @@ impl Effects {
                 self.falling = Some(sink);
             }
             Ok(sink) => {
-                match effect {
-                    // a stereo recording, placed
+                let pan = match effect {
                     Effect::LidClang(_, pan)
                     | Effect::Whoosh(_, pan)
                     | Effect::Tumble(_, pan)
                     | Effect::HitCat(pan)
                     | Effect::HitGround(pan)
                     | Effect::Meow(_, pan)
-                    | Effect::Yowl(_, pan)
-                        if sound.channels() == 2 =>
-                    {
-                        sink.append(Panned::new(
-                            sound.convert_samples::<f32>(),
-                            f32::from(pan) / 100.0,
-                        ))
-                    }
-                    _ => sink.append(sound),
-                }
+                    | Effect::Yowl(_, pan) => pan,
+                    _ => pan,
+                };
+                // The screen is narrow, and a window or the cat is seldom at
+                // its very edge: lean on the side more than the position says.
+                let pan = (f32::from(pan) / 100.0 * PAN_WIDTH).clamp(-1.0, 1.0);
+                sink.append(Panned::new(sound.convert_samples::<f32>(), pan));
                 sink.detach();
             }
             Err(e) => warn!("effects: no sound output: {e}"),
@@ -271,6 +294,17 @@ impl Effects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mono_sound_is_widened_and_placed() {
+        let mono = rodio::buffer::SamplesBuffer::new(1, 8000, vec![0.5f32, 0.5]);
+        let left: Vec<f32> = Panned::new(mono, -1.0).collect();
+        assert_eq!(left.len(), 4);
+        assert!(left[0] > 0.4 && left[1] < 0.01, "{left:?}");
+        let mono = rodio::buffer::SamplesBuffer::new(1, 8000, vec![0.5f32]);
+        let right: Vec<f32> = Panned::new(mono, 1.0).collect();
+        assert!(right[0] < 0.01 && right[1] > 0.4, "{right:?}");
+    }
 
     #[test]
     fn the_calls_for_air_last_longer_each_time() {

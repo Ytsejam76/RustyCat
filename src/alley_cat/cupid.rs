@@ -635,7 +635,8 @@ impl AlleyCat {
     fn love_swoosh(&mut self, heard: bool) {
         if heard {
             let n = (u32::from(ClockTick::now()) % 2) as u8;
-            self.effects.play(crate::sound::effects::Effect::Swoosh(n));
+            self.effects
+                .play_at(crate::sound::effects::Effect::Swoosh(n), self.cat_pan());
         }
         // CS:576E: a 0x1000-turn LOOP before each note.
         let delay = Duration::from_secs_f32(0x1000 as f32 * 17.0 / CPU_4_77);

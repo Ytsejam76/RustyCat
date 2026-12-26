@@ -1204,7 +1204,8 @@ impl AlleyCat {
         if self.effects_heard(gc) {
             // not the same grab each time
             let n = (u32::from(ClockTick::now()) % 3) as u8;
-            self.effects.play(crate::sound::effects::Effect::PotGrab(n));
+            self.effects
+                .play_at(crate::sound::effects::Effect::PotGrab(n), self.cat_pan());
         } else {
             self.sound_service
                 .play_two_notes(Divisor(0x0C00), Divisor(0x08FD));
@@ -1787,14 +1788,16 @@ impl AlleyCat {
         let floor = GAMEPLAY.cat_jump_primary_peak_phase - Y_PHASE_BIAS;
         let effect = heard(before, now, self.cat.leapt_down, self.cat.y >= floor);
         if let Some(effect) = effect.filter(|&e| e != Effect::Catch && self.effects_heard(gc)) {
-            self.effects.play(effect);
+            let pan = self.cat_pan();
+            self.effects.play_at(effect, pan);
         }
     }
 
     /// The two notes of a catch, or the modern look's sound for it.
     fn catch_sound(&mut self, gc: &CGAEmulator, first: Divisor, second: Divisor) {
         if self.effects_heard(gc) {
-            self.effects.play(crate::sound::effects::Effect::Catch);
+            self.effects
+                .play_at(crate::sound::effects::Effect::Catch, self.cat_pan());
         } else {
             self.sound_service.play_two_notes(first, second);
         }
@@ -2896,7 +2899,8 @@ impl AlleyCat {
     /// window. The original busy-waits its 7 ticks.
     fn enter_room_transition(&mut self, gc: &CGAEmulator) {
         if self.effects_heard(gc) {
-            self.effects.play(crate::sound::effects::Effect::Ground);
+            self.effects
+                .play_at(crate::sound::effects::Effect::Ground, self.cat_pan());
         } else {
             self.sound_service.play_thud();
         }
@@ -2912,7 +2916,8 @@ impl AlleyCat {
     fn play_impact_chirp(&mut self, gc: &CGAEmulator) {
         if self.effects_heard(gc) {
             self.effects.landed();
-            self.effects.play(crate::sound::effects::Effect::Cling);
+            self.effects
+                .play_at(crate::sound::effects::Effect::Cling, self.cat_pan());
         } else {
             self.sound_service.play_scratch();
         }
@@ -3281,7 +3286,8 @@ impl AlleyCat {
                 self.sound_service.set_enabled(true);
                 // CS:590E — BX=0x400, CX=0x1800
                 if self.effects_heard(gc) {
-                    self.effects.play(crate::sound::effects::Effect::Ground);
+                    self.effects
+                        .play_at(crate::sound::effects::Effect::Ground, self.cat_pan());
                 } else {
                     self.sound_service.play_sound(Divisor(0x0400), 0x1800);
                 }

@@ -319,13 +319,7 @@ struct Throw {
     /// Where it was heard last, -100 (left) to 100 (right).
     pan: i8,
     bounces: u8,
-    /// When it starts to tumble audibly, if it has not yet.
-    tumble_at: Option<Instant>,
-    tumble: u8,
 }
-
-/// How long after it leaves the window the tumbling is heard: after the whoosh.
-const TUMBLE_AFTER: Duration = Duration::from_millis(250);
 
 pub(super) struct Alley {
     wall: super::Art,
@@ -677,20 +671,22 @@ impl Alley {
         };
         let across = (t.x as f32 + thrown::SIZE / 2.0) / WIDTH as f32;
         let pan = ((across * 2.0 - 1.0).clamp(-1.0, 1.0) * 100.0).round() as i8;
-        let now = Instant::now();
         match &mut self.throwing {
             None => {
-                // Not the same sounds each time, heard from the window's side.
+                // One sound as it leaves, not the same each time: any of the
+                // whooshes and tumbles, heard from the window's side.
                 self.luck ^= self.luck << 13;
                 self.luck ^= self.luck >> 7;
                 self.luck ^= self.luck << 17;
-                self.heard
-                    .push(Effect::Whoosh(((self.luck >> 20) % 3) as u8, pan));
+                let pick = ((self.luck >> 20) % 5) as u8;
+                self.heard.push(if pick < 3 {
+                    Effect::Whoosh(pick, pan)
+                } else {
+                    Effect::Tumble(pick - 3, pan)
+                });
                 self.throwing = Some(Throw {
                     pan,
                     bounces: t.bounces,
-                    tumble_at: Some(now + TUMBLE_AFTER),
-                    tumble: ((self.luck >> 30) % 2) as u8,
                 });
             }
             Some(throw) => {
@@ -698,10 +694,6 @@ impl Alley {
                 if t.bounces != throw.bounces {
                     throw.bounces = t.bounces;
                     self.heard.push(Effect::HitCat(pan));
-                }
-                if throw.tumble_at.is_some_and(|at| now >= at) {
-                    throw.tumble_at = None;
-                    self.heard.push(Effect::Tumble(throw.tumble, pan));
                 }
             }
         }

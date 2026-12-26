@@ -144,26 +144,11 @@ fn main() {
         }
     }
 
-    // Title, no joystick, Kid level, go.
-    for key in [
-        KeyCode::ArrowDown,
-        KeyCode::KeyN,
-        KeyCode::KeyK,
-        KeyCode::ArrowDown,
-    ] {
-        sleep(Duration::from_millis(2500));
-        tap(&kb, key, 150);
-        if std::env::var_os("SHOT_PROMPTS").is_some() {
-            sleep(Duration::from_millis(600));
-            shoot(
-                &fb,
-                &mut renderer,
-                &dir,
-                &format!("0_prompt_{key:?}"),
-                scale,
-            );
-        }
-    }
+    // Title: a key wakes the menu, Enter on "Start game" goes (Kitten).
+    sleep(Duration::from_millis(2500));
+    tap(&kb, KeyCode::ArrowDown, 150);
+    sleep(Duration::from_millis(1500));
+    kb.push_menu(rusty_cat::menu::Input::Enter);
     sleep(Duration::from_millis(3000));
 
     shoot(&fb, &mut renderer, &dir, "0_start", scale);
