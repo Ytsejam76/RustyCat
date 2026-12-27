@@ -305,6 +305,8 @@ pub struct AlleyCat {
     love_tune_pos: u16,   // u16, DS:59BE
     love_tune_tick: ClockTick, // u16, DS:59C0
     love_tune_last: u16,  // u16, DS:59BC
+    /// The modern look's piano plays the love scene, and the beeper's tune is silent.
+    love_tune_silent: bool,
 
     last_input_tick: ClockTick, // u16, DS:069F — last BIOS tick when input was processed
 
@@ -456,6 +458,7 @@ impl AlleyCat {
             love_tune_pos: 0,
             love_tune_tick: ClockTick::default(),
             love_tune_last: 0,
+            love_tune_silent: false,
 
             last_input_tick: ClockTick::now(), // u16, DS:069F — last BIOS tick when input was processed
 

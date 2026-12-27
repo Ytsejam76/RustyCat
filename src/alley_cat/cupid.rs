@@ -506,6 +506,12 @@ impl AlleyCat {
     /// to 9), the next level, and the gifts start over.
     pub(super) fn cupid_won(&mut self, gc: &mut CGAEmulator) {
         self.start_love_tune(); // CS:5B54
+        // The modern look plays a piano rag once for the scene, and the beeper's
+        // tune goes on silently, so the scene lasts as long as it did.
+        self.love_tune_silent = self.effects_heard(gc);
+        if self.love_tune_silent {
+            self.music.start(crate::sound::theme::Piece::Love);
+        }
         gc.set_palette(1);
         self.love_scene_descent(gc); // CS:5060
         self.love_scene_hearts(gc); // CS:514A
@@ -526,6 +532,10 @@ impl AlleyCat {
         self.room_build_gate_rows = 0; // DS:0414
         self.level_start_tick = ClockTick::now(); // DS:0412
         self.stop_pc_speaker();
+        if self.love_tune_silent {
+            self.love_tune_silent = false;
+            self.music.stop();
+        }
         gc.framebuffer_ref().set_couple(None);
     }
 
@@ -554,7 +564,7 @@ impl AlleyCat {
         self.love_tune_pos += 2;
         let note = LOVE_TUNE.get(usize::from(pos / 2));
         let last = std::mem::replace(&mut self.love_tune_last, note);
-        if note == last {
+        if note == last || self.love_tune_silent {
             self.stop_pc_speaker();
         } else {
             self.sound_service.play_divisor(Divisor(note.into()));

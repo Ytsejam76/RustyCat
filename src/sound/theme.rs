@@ -29,7 +29,10 @@
 //!  * the bonus climb's `assets/modern/music/bonus_climb.mid`, a melody for
 //!    celesta, xylophone, vibraphone, marimba and pizzicato that stops where
 //!    the climb does, and `bonus_climb_trill.mid`, the trill it ends on (a longer one,
-//!    `bonus_climb_trill_long.mid`, for a climb that went high).
+//!    `bonus_climb_trill_long.mid`, for a climb that went high);
+//!  * the love scene's `assets/modern/music/cupid_win_grandpiano_stinger.mid`, a
+//!    grand piano ragtime of about six seconds, played once, while the cat
+//!    and the one it loves are together.
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -50,6 +53,7 @@ const CLIMB: &[u8] = include_bytes!("../../assets/modern/music/bonus_climb.mid")
 const CLIMB_TRILL: &[u8] = include_bytes!("../../assets/modern/music/bonus_climb_trill.mid");
 const CLIMB_TRILL_LONG: &[u8] =
     include_bytes!("../../assets/modern/music/bonus_climb_trill_long.mid");
+const LOVE: &[u8] = include_bytes!("../../assets/modern/music/cupid_win_grandpiano_stinger.mid");
 const BRAWL: &[u8] = include_bytes!("../../assets/modern/music/alley_brawl_theme.mid");
 
 const SAMPLE_RATE: u32 = 44_100;
@@ -79,6 +83,8 @@ pub(crate) enum Piece {
     ClimbTrill,
     /// What a high climb ends on.
     ClimbTrillLong,
+    /// The cat has won Cupid's room: the love scene.
+    Love,
 }
 
 impl Piece {
@@ -95,6 +101,7 @@ impl Piece {
             Piece::Climb => CLIMB,
             Piece::ClimbTrill => CLIMB_TRILL,
             Piece::ClimbTrillLong => CLIMB_TRILL_LONG,
+            Piece::Love => LOVE,
         }
     }
 
@@ -112,6 +119,7 @@ impl Piece {
             Piece::Climb => 0.6,
             Piece::ClimbTrill => 0.6,
             Piece::ClimbTrillLong => 0.6,
+            Piece::Love => 0.8,
         }
     }
 }
@@ -119,7 +127,7 @@ impl Piece {
 /// The music, while it plays: its output and what it plays into.
 pub(crate) struct Music {
     font: Option<Arc<SoundFont>>,
-    files: [Option<Arc<MidiFile>>; 11],
+    files: [Option<Arc<MidiFile>>; 12],
     playing: Option<(Piece, OutputStream, Sink)>,
     /// The stinger's end, while it sounds.
     stinging: Option<std::time::Instant>,
@@ -131,9 +139,7 @@ impl Music {
     pub(crate) fn new() -> Self {
         Self {
             font: None,
-            files: [
-                None, None, None, None, None, None, None, None, None, None, None,
-            ],
+            files: std::array::from_fn(|_| None),
             playing: None,
             waiting: None,
             stinging: None,
@@ -213,7 +219,7 @@ impl Music {
         let mut sequencer = MidiFileSequencer::new(synth);
         let once = matches!(
             piece,
-            Piece::Stinger | Piece::Climb | Piece::ClimbTrill | Piece::ClimbTrillLong
+            Piece::Stinger | Piece::Climb | Piece::ClimbTrill | Piece::ClimbTrillLong | Piece::Love
         );
         sequencer.play(midi, !once);
         // The ones played once go out before the scene's music comes back.
@@ -374,6 +380,13 @@ mod tests {
             assert!((1.0..30.0).contains(&length), "{piece:?} {length}");
             assert!(loud);
         }
+    }
+
+    #[test]
+    fn the_love_scenes_piano_plays_from_its_sound_font() {
+        let (length, loud) = plays(Piece::Love);
+        assert!((4.0..9.0).contains(&length), "{length}");
+        assert!(loud);
     }
 
     #[test]
