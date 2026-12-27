@@ -506,10 +506,9 @@ impl AlleyCat {
     /// to 9), the next level, and the gifts start over.
     pub(super) fn cupid_won(&mut self, gc: &mut CGAEmulator) {
         self.start_love_tune(); // CS:5B54
-        // The modern look plays a piano rag once for the scene, and the beeper's
-        // tune goes on silently, so the scene lasts as long as it did.
-        self.love_tune_silent = self.effects_heard(gc);
-        if self.love_tune_silent {
+        // The modern look plays a piano rag once for the scene, in place of
+        // the beeper's tune.
+        if self.effects_heard(gc) {
             self.music.start(crate::sound::theme::Piece::Love);
         }
         gc.set_palette(1);
@@ -532,10 +531,7 @@ impl AlleyCat {
         self.room_build_gate_rows = 0; // DS:0414
         self.level_start_tick = ClockTick::now(); // DS:0412
         self.stop_pc_speaker();
-        if self.love_tune_silent {
-            self.love_tune_silent = false;
-            self.music.stop();
-        }
+        self.music.stop();
         gc.framebuffer_ref().set_couple(None);
     }
 
@@ -564,10 +560,10 @@ impl AlleyCat {
         self.love_tune_pos += 2;
         let note = LOVE_TUNE.get(usize::from(pos / 2));
         let last = std::mem::replace(&mut self.love_tune_last, note);
-        if note == last || self.love_tune_silent {
+        if note == last {
             self.stop_pc_speaker();
         } else {
-            self.sound_service.play_divisor(Divisor(note.into()));
+            self.sound_service.play_replaced(Divisor(note.into()));
         }
     }
 
@@ -782,10 +778,8 @@ impl AlleyCat {
                 }
                 thread::sleep(Duration::from_millis(2));
             }
-            if !self.return_tune_silent {
-                self.sound_service
-                    .play_divisor(Divisor(u32::from((offset >> 1) as u16)));
-            }
+            self.sound_service
+                .play_replaced(Divisor(u32::from((offset >> 1) as u16)));
             if offset >= 0x1A40 {
                 break;
             }
@@ -808,9 +802,7 @@ impl AlleyCat {
                 } else {
                     0x0C00
                 };
-                if !self.return_tune_silent {
-                    self.sound_service.play_divisor(Divisor(divisor));
-                }
+                self.sound_service.play_replaced(Divisor(divisor));
                 if u32::from(now.since(start)) >= 0x12 {
                     break;
                 }

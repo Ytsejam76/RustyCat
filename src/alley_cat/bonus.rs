@@ -184,8 +184,7 @@ impl AlleyCat {
         self.climb_trill = 0;
         // The modern look: a melody for the climb and a trill to end on, in
         // place of the beeper's notes.
-        self.return_tune_silent = music && self.effects_heard(gc);
-        if self.return_tune_silent {
+        if music && self.effects_heard(gc) {
             self.music.start(crate::sound::theme::Piece::Climb);
         }
 
@@ -204,10 +203,10 @@ impl AlleyCat {
             }
             if music {
                 // CS:5869
-                if self.sound_service.player_enabled() && !self.return_tune_silent {
+                if self.sound_service.player_enabled() {
                     let note = CLIMB_NOTES.get(self.climb_note);
                     self.climb_note += 1;
-                    self.sound_service.play_divisor(Divisor(note.into()));
+                    self.sound_service.play_replaced(Divisor(note.into()));
                 }
                 let start = ClockTick::now();
                 while u32::from(ClockTick::now().since(start)) < 2 {
@@ -219,7 +218,7 @@ impl AlleyCat {
                 _ => break,
             }
         }
-        if self.return_tune_silent {
+        if music && self.effects_heard(gc) {
             // the climb is over: a longer trill for a climb that went high
             // (the top rows, as the laughing heads)
             let rows = (0x1B80 - line) / 0x280;
@@ -235,7 +234,7 @@ impl AlleyCat {
     /// CS:5835 — once per tick, trill between the last note of the climb and
     /// the next one.
     fn step_climb_trill(&mut self) {
-        if self.return_tune_silent || !self.sound_service.player_enabled() {
+        if !self.sound_service.player_enabled() {
             return;
         }
         let now = ClockTick::now();
@@ -250,7 +249,7 @@ impl AlleyCat {
             self.climb_note + 1
         };
         self.sound_service
-            .play_divisor(Divisor(CLIMB_NOTES.get(i).into()));
+            .play_replaced(Divisor(CLIMB_NOTES.get(i).into()));
     }
 
     /// CS:3A3A — the bonus's last 4 digits at column 18 of text row `y / 8`.

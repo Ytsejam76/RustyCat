@@ -27,12 +27,10 @@ pub(crate) struct SoundService {
     enabled: bool, // u8, DS:127c sound_service_enabled
     sfx: SoundSFX,
     player: SoundPlayer,
-    /// The beeper's background beat and thrown-object whistle are silent (the
-    /// modern look has its own);
-    /// it still runs, so that the game does not change.
-    beat_muted: bool,
-    /// Likewise the alarm that sounds while the dog is on the screen.
-    dog_alarm_muted: bool,
+    /// The modern look has its own music and sounds for the beeper's beat,
+    /// whistle, tunes and the dog's noises: those are not played, but still
+    /// run (and take as long), so that the game does not change.
+    modern: bool,
 }
 
 impl SoundService {
@@ -42,8 +40,7 @@ impl SoundService {
             enabled: true,
             sfx: SoundSFX::default(),
             player: SoundPlayer::new(config),
-            beat_muted: false,
-            dog_alarm_muted: false,
+            modern: false,
         };
 
         svc.player.set_enabled(config.music.enabled);
@@ -71,15 +68,10 @@ impl SoundService {
         self.player.enabled()
     }
 
-    /// Silence (or sound again) the background beat, the alley's and the
-    /// rooms'.
-    pub(crate) fn mute_beat(&mut self, muted: bool) {
-        self.beat_muted = muted;
-    }
-
-    /// Silence (or sound again) the dog's alarm.
-    pub(crate) fn mute_dog_alarm(&mut self, muted: bool) {
-        self.dog_alarm_muted = muted;
+    /// Play as the modern look (its own sounds stand in for the beeper's
+    /// beat, tunes and dog noises) or as the classic one.
+    pub(crate) fn set_modern(&mut self, modern: bool) {
+        self.modern = modern;
     }
 
     pub(crate) fn stop_player(&mut self) {
@@ -158,6 +150,26 @@ impl SoundService {
     #[inline]
     pub(crate) fn play_divisor(&mut self, divisor: Divisor) {
         self.player.play_sound(divisor);
+    }
+
+    /// A note of what the modern look replaces (a tune, the dog's noise): the
+    /// classic look sounds it, the modern one does not.
+    #[inline]
+    pub(crate) fn play_replaced(&mut self, divisor: Divisor) {
+        if !self.modern {
+            self.play_divisor(divisor);
+        }
+    }
+
+    /// A beep, held for its duration; `replaced` ones (the beat, the whistle,
+    /// the dog's alarm) are only heard in the classic look.
+    fn beep(&mut self, divisor: Divisor, duration_ticks: u32, replaced: bool) {
+        if replaced && self.modern {
+            let secs = (duration_ticks as f32) / PIT_FREQUENCY;
+            std::thread::sleep(std::time::Duration::from_secs_f32(secs.max(0.0)));
+        } else {
+            self.play_beep_from_divisor(divisor, duration_ticks);
+        }
     }
 
     /// CS:5B3A — play_beep_from_divisor (duration uses PIT ticks, stop afterward)
@@ -301,7 +313,7 @@ impl SoundService {
                 dog_sound.last_tick_dx = now;
 
                 let div = Divisor(u32::from((dog_sound.pitch_mask & 0x01FF) + 0x00C8));
-                self.play_divisor(div);
+                self.play_replaced(div);
                 dog_sound.pitch_mask = dog_sound.pitch_mask.wrapping_sub(0x004B); // 16-bit, wraps
                 return;
             }
@@ -325,7 +337,7 @@ impl SoundService {
             }
 
             let r: u32 = random_masked(dog_sound.mask & 0x1FFF).into();
-            self.play_divisor((r + 400).into());
+            self.play_replaced((r + 400).into());
             return;
         }
 
@@ -383,13 +395,7 @@ impl SoundService {
         if let Some(freq) = seq_play {
             self.sfx.seq_index_3step = seq_idx_next;
             let duration = self.sfx.beeper().duration_ticks;
-            if self.dog_alarm_muted && startup_hold_flag {
-                // Not heard, but as long as it would be.
-                let secs = (duration as f32) / PIT_FREQUENCY;
-                std::thread::sleep(std::time::Duration::from_secs_f32(secs.max(0.0)));
-            } else {
-                self.play_beep_from_divisor(freq, duration);
-            }
+            self.beep(freq, duration, startup_hold_flag);
             return;
         }
 
@@ -488,16 +494,10 @@ impl SoundService {
         if let Some(freq) = play_freq {
             let duration = self.sfx.beeper().duration_ticks;
             // modes 0 and 1: the alley's and the rooms' beat; mode 2: the
-            // whistle of an object thrown from a window, which the modern
-            // look has its own sounds for (the others are of something
-            // happening to the cat)
-            if self.beat_muted && mode_idx <= 2 {
-                // Not heard, but as long as it would be.
-                let secs = (duration as f32) / PIT_FREQUENCY;
-                std::thread::sleep(std::time::Duration::from_secs_f32(secs.max(0.0)));
-            } else {
-                self.play_beep_from_divisor(freq, duration);
-            }
+            // whistle of an object thrown from a window (the others are of
+            // something happening to the cat): the modern look has its own
+            // for these
+            self.beep(freq, duration, mode_idx <= 2);
             if should_return {}
         }
     }

@@ -269,8 +269,6 @@ pub struct AlleyCat {
     dog_threw_cat_out: bool,    // DS:0552 == 0xDD — the dog carried the cat out of the room
     return_text_idx: u16,       // u16, DS:1C30 — next text shown after being thrown out
     return_tune_idx: usize,     // u16, DS:5A85
-    /// The modern look's stinger plays in place of the return tune.
-    pub(crate) return_tune_silent: bool,
     /// The modern look's start menu, while it is up on the title.
     menu: Option<crate::menu::Menu>,
     /// What the menu's Config screen sets, as last chosen.
@@ -305,8 +303,6 @@ pub struct AlleyCat {
     love_tune_pos: u16,   // u16, DS:59BE
     love_tune_tick: ClockTick, // u16, DS:59C0
     love_tune_last: u16,  // u16, DS:59BC
-    /// The modern look's piano plays the love scene, and the beeper's tune is silent.
-    love_tune_silent: bool,
 
     last_input_tick: ClockTick, // u16, DS:069F — last BIOS tick when input was processed
 
@@ -431,7 +427,6 @@ impl AlleyCat {
             dog_threw_cat_out: false,
             return_text_idx: 0,
             return_tune_idx: 0,
-            return_tune_silent: false,
             menu: None,
             config: config.clone(),
             meows_called: 0,
@@ -458,7 +453,6 @@ impl AlleyCat {
             love_tune_pos: 0,
             love_tune_tick: ClockTick::default(),
             love_tune_last: 0,
-            love_tune_silent: false,
 
             last_input_tick: ClockTick::now(), // u16, DS:069F — last BIOS tick when input was processed
 
@@ -557,7 +551,7 @@ impl AlleyCat {
                     // 0081..0099
                     self.update_high_score();
                     self.music.stop();
-                    self.sound_service.mute_beat(false);
+                    self.sound_service.set_modern(false);
                     self.cur_difficulty_level = 0;
                     self.set_room(RoomId::MainOutside);
                     self.set_palette_and_bg_color(gc);
@@ -576,7 +570,7 @@ impl AlleyCat {
                 Phase::Config => {
                     // 00a3..00a9
                     self.music.stop();
-                    self.sound_service.mute_beat(false);
+                    self.sound_service.set_modern(false);
                     self.sound_service.stop_player();
                     // The modern look goes from the title straight to the
                     // alley, at the difficulty last chosen (house cat if
@@ -1840,12 +1834,8 @@ impl AlleyCat {
                 }
             }
         }
-        // the beeper's beat gives way to the modern look's sounds, and the
-        // dog's alarm to its music
-        let playing = wanted.is_some_and(|p| self.music.is_playing(p));
-        self.sound_service.mute_beat(self.effects_heard(gc));
-        self.sound_service
-            .mute_dog_alarm(playing && wanted == Some(Piece::Dog));
+        // the modern look's own music and sounds stand in for the beeper's
+        self.sound_service.set_modern(self.effects_heard(gc));
     }
 
     /// The modern look's start menu, over the title: it comes up on a key
@@ -3541,8 +3531,7 @@ impl AlleyCat {
     fn cupid_room_wipe_intro(&mut self, gc: &mut CGAEmulator) {
         // The modern look: a stinger for the fall, in place of the beeper's
         // tunes.
-        self.return_tune_silent = self.effects_heard(gc);
-        if self.return_tune_silent {
+        if self.effects_heard(gc) {
             self.music.start(crate::sound::theme::Piece::Stinger);
         }
         if self.cached_room == RoomId::CupidLoveRoom {
@@ -3604,7 +3593,7 @@ impl AlleyCat {
 
     /// CS:57E4 — play the next note of the return tune every 2 ticks.
     fn step_return_tune(&mut self) {
-        if self.return_tune_silent || !self.sound_service.player_enabled() {
+        if !self.sound_service.player_enabled() {
             return;
         }
         let now = ClockTick::now();
@@ -3624,7 +3613,7 @@ impl AlleyCat {
         } else {
             RETURN_TUNE.get(i)
         };
-        self.sound_service.play_divisor(Divisor(divisor.into()));
+        self.sound_service.play_replaced(Divisor(divisor.into()));
     }
 
     /// Wait for the next clock tick, keeping the return tune going.
