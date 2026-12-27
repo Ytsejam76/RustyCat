@@ -5,9 +5,9 @@
 <radialGradient id="ceil" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#d98436" stop-opacity=".55"/><stop offset=".45" stop-color="#d98436" stop-opacity=".30"/><stop offset=".8" stop-color="#d98436" stop-opacity=".10"/><stop offset="1" stop-color="#d98436" stop-opacity="0"/></radialGradient>
 <radialGradient id="shadeglow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffc680" stop-opacity=".28"/><stop offset=".6" stop-color="#ffb060" stop-opacity=".12"/><stop offset="1" stop-color="#ff9a40" stop-opacity="0"/></radialGradient>
 <linearGradient id="wallwash" x1="740" y1="0" x2="1215" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#d98436" stop-opacity="0"/><stop offset=".25" stop-color="#d98436" stop-opacity=".16"/><stop offset=".6" stop-color="#d98436" stop-opacity=".34"/><stop offset="1" stop-color="#d98436" stop-opacity=".5"/></linearGradient>
-</defs><g style="mix-blend-mode:screen">
+<radialGradient id="wfade" cx=".5" cy="0" r=".5"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient><mask id="wmask" maskUnits="userSpaceOnUse" x="740" y="577" width="440" height="150"><rect x="740" y="577" width="440" height="150" fill="url(#wfade)"/></mask></defs><g style="mix-blend-mode:screen">
 <circle cx="1140" cy="445" r="285" fill="url(#halo)"/>
-<path d="M740 212L1215 212L1215 577L740 577Z" fill="url(#wallwash)"/>
+<path d="M740 212L1215 212L1215 577L740 577Z" fill="url(#wallwash)"/><path d="M740 577L1180 577L1180 727L740 727Z" fill="url(#wallwash)" mask="url(#wmask)"/>
 <ellipse cx="1090" cy="652" rx="330" ry="88" fill="url(#pool)"/>
 <ellipse cx="1140" cy="660" rx="150" ry="38" fill="url(#pool)"/>
 <ellipse cx="1000" cy="150" rx="520" ry="120" fill="url(#ceil)"/>

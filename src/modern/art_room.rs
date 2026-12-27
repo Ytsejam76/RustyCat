@@ -136,60 +136,11 @@ pub(super) const LIBRARY: RoomArt = RoomArt {
 pub(super) const FISHBOWL: RoomArt = RoomArt {
     kind: "rooms/fishbowl",
     pieces: &[
-        // the walls, ceiling and floor, with the moonlight from the window
+        // the room as drawn: walls, ceiling and floor with the moonlight, the window and
+        // its curtains, the pictures, the chairs and tables and the lamp
         (
-            include_str!("../../assets/modern/rooms/fishbowl/walls.svg"),
+            include_str!("../../assets/modern/rooms/fishbowl/room.svg"),
             [-18.000, 0.000, 356.000, 200.000],
-        ),
-        // the shadows: a layer of soft, see-through shapes of their own
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/shadows.svg"),
-            [-18.000, 0.000, 356.000, 200.000],
-        ),
-        // each of these is one element of the room, cut from the user's Elements.svg and placed by its rectangle: the window and its curtains
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/window.svg"),
-            [124.720, 83.018, 70.825, 28.976],
-        ),
-        // the cat portrait
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/picture_cat.svg"),
-            [73.353, 89.862, 20.988, 24.719],
-        ),
-        // the pinned note
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/picture_note.svg"),
-            [99.632, 107.650, 10.810, 13.800],
-        ),
-        // the house sketch
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/picture_house.svg"),
-            [209.243, 104.247, 10.380, 16.677],
-        ),
-        // the goldfish tank
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/picture_fish.svg"),
-            [226.187, 92.450, 23.641, 18.694],
-        ),
-        // the left chair
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/chair_left.svg"),
-            [21.021, 131.909, 34.267, 49.939],
-        ),
-        // the marble table
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/coffee_table.svg"),
-            [56.567, 139.402, 73.366, 42.473],
-        ),
-        // the right chair
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/chair_right.svg"),
-            [133.876, 131.641, 31.586, 50.474],
-        ),
-        // the round table the bowl stands on
-        (
-            include_str!("../../assets/modern/rooms/fishbowl/pedestal_table.svg"),
-            [216.176, 142.514, 39.690, 34.548],
         ),
         // the bowl's shadow and the light it gathers on the round table's top
         (
@@ -201,10 +152,10 @@ pub(super) const FISHBOWL: RoomArt = RoomArt {
             include_str!("../../assets/modern/rooms/fishbowl/lamp.svg"),
             [-18.000, 0.000, 356.000, 200.000],
         ),
-        // the lamp itself, lit
+        // the lamp itself, over its light
         (
             include_str!("../../assets/modern/rooms/fishbowl/lamp_stand.svg"),
-            [271.646, 111.278, 24.637, 64.216],
+            [261.646, 108.078, 44.640, 72.000],
         ),
         // the glow of the lit shade
         (
