@@ -1,19 +1,22 @@
 //! The fishbowl on the round table in the fishbowl room: its goldfish swims
 //! about, and now and again leaps out of the water and back.
 //!
-//! The drawings are the cells of one sheet, cut to the same page each so the
-//! bowl stays put from one to the next: four of the fish swimming, then
-//! four of it leaping.
+//! The bowl is drawn in layers on one page: the glass, water and weed behind,
+//! then one drawing of the fish for each step (eight swimming, then eight
+//! leaping), then the glass's lit lip and highlights in front of it. They
+//! are laid together once, so each step is a single picture.
 
 use std::time::Instant;
 
-use resvg::tiny_skia::Pixmap;
+use resvg::tiny_skia::{Pixmap, PixmapPaint, Transform};
 use resvg::usvg;
 
 use super::View;
 use crate::scene::Rect;
 
-const FRAMES: [&str; 8] = [
+const BACK: &str = include_str!("../../assets/modern/rooms/fishbowl/bowl_back.svg");
+const FRONT: &str = include_str!("../../assets/modern/rooms/fishbowl/bowl_front.svg");
+const FRAMES: [&str; 16] = [
     include_str!("../../assets/modern/rooms/fishbowl/bowl_1.svg"),
     include_str!("../../assets/modern/rooms/fishbowl/bowl_2.svg"),
     include_str!("../../assets/modern/rooms/fishbowl/bowl_3.svg"),
@@ -22,9 +25,17 @@ const FRAMES: [&str; 8] = [
     include_str!("../../assets/modern/rooms/fishbowl/bowl_6.svg"),
     include_str!("../../assets/modern/rooms/fishbowl/bowl_7.svg"),
     include_str!("../../assets/modern/rooms/fishbowl/bowl_8.svg"),
+    include_str!("../../assets/modern/rooms/fishbowl/bowl_9.svg"),
+    include_str!("../../assets/modern/rooms/fishbowl/bowl_10.svg"),
+    include_str!("../../assets/modern/rooms/fishbowl/bowl_11.svg"),
+    include_str!("../../assets/modern/rooms/fishbowl/bowl_12.svg"),
+    include_str!("../../assets/modern/rooms/fishbowl/bowl_13.svg"),
+    include_str!("../../assets/modern/rooms/fishbowl/bowl_14.svg"),
+    include_str!("../../assets/modern/rooms/fishbowl/bowl_15.svg"),
+    include_str!("../../assets/modern/rooms/fishbowl/bowl_16.svg"),
 ];
 /// How many of them have the fish swimming; the rest are its leap.
-const SWIMMING: usize = 4;
+const SWIMMING: usize = 8;
 
 /// The page's bowl (page units): how wide its body is, and the middle of its
 /// bottom, which stands on the table where the original's bowl does.
@@ -44,13 +55,16 @@ const HIDDEN: Rect = Rect {
     h: 30,
 };
 
-/// How long each drawing is shown: the original's, six ticks of the clock.
-const FRAME: f32 = 6.0 / 18.2;
+/// How long each drawing is shown: half the original's six ticks of the
+/// clock, there being twice as many drawings in between.
+const FRAME: f32 = 3.0 / 18.2;
 /// Between leaps the fish swims this many rounds at the least, and this many
 /// more at the most, the number chosen afresh each time.
 const REST: (usize, usize) = (8, 20);
 
 pub(super) struct Bowl {
+    back: super::Art,
+    front: super::Art,
     frames: Vec<super::Art>,
     rasters: Option<(u32, Vec<Pixmap>)>,
     since: Instant,
@@ -71,14 +85,14 @@ pub(super) fn hidden() -> impl Iterator<Item = Rect> {
 
 impl Bowl {
     pub(super) fn new() -> Self {
+        let parse = |s: &str| {
+            super::Art::parse(s, &usvg::Options::default())
+                .unwrap_or_else(|e| panic!("fishbowl art doesn't parse: {e}"))
+        };
         Self {
-            frames: FRAMES
-                .iter()
-                .map(|s| {
-                    super::Art::parse(s, &usvg::Options::default())
-                        .unwrap_or_else(|e| panic!("fishbowl art doesn't parse: {e}"))
-                })
-                .collect(),
+            back: parse(BACK),
+            front: parse(FRONT),
+            frames: FRAMES.iter().map(|s| parse(s)).collect(),
             rasters: None,
             since: Instant::now(),
             step: 0,
@@ -139,10 +153,24 @@ impl Bowl {
         let unit = WIDTH / BODY_WIDTH;
         let key = view.key();
         if !matches!(&self.rasters, Some((k, _)) if *k == key) {
+            let scale = unit * view.scale;
+            let (Some(back), Some(front)) = (
+                super::rasterise(&self.back, scale, false),
+                super::rasterise(&self.front, scale, false),
+            ) else {
+                return;
+            };
             let Some(all) = self
                 .frames
                 .iter()
-                .map(|a| super::rasterise(a, unit * view.scale, false))
+                .map(|a| {
+                    let fish = super::rasterise(a, scale, false)?;
+                    let mut whole = back.clone();
+                    let paint = PixmapPaint::default();
+                    whole.draw_pixmap(0, 0, fish.as_ref(), &paint, Transform::identity(), None);
+                    whole.draw_pixmap(0, 0, front.as_ref(), &paint, Transform::identity(), None);
+                    Some(whole)
+                })
                 .collect::<Option<Vec<_>>>()
             else {
                 return;
@@ -169,23 +197,24 @@ mod tests {
     #[test]
     fn the_fish_mostly_swims_and_now_and_then_leaps() {
         let mut bowl = Bowl::new();
-        let shown: Vec<usize> = (1..=2000).map(|step| bowl.frame(step)).collect();
+        let shown: Vec<usize> = (1..=4000).map(|step| bowl.frame(step)).collect();
         let leaps = shown
             .windows(2)
             .filter(|w| w[0] < SWIMMING && w[1] >= SWIMMING)
             .count();
         assert!((10..=40).contains(&leaps), "{leaps} leaps");
-        // each leap is its four drawings in order, then back to swimming
+        // each leap is its drawings in order, then back to swimming
+        let leap: Vec<usize> = (SWIMMING..FRAMES.len()).collect();
         let mut i = 0;
-        while i < shown.len() - 4 {
+        while i < shown.len() - leap.len() {
             if shown[i] >= SWIMMING {
-                assert_eq!(&shown[i..i + 4], &[4, 5, 6, 7]);
-                i += 4;
+                assert_eq!(&shown[i..i + leap.len()], &leap[..]);
+                i += leap.len();
             } else {
                 i += 1;
             }
         }
-        // swimming goes round the four in order
+        // swimming goes round its drawings in order
         assert!(
             shown
                 .windows(2)
