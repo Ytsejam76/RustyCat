@@ -93,21 +93,42 @@ type Strewn = (f32, f32, Pixmap);
 type LitterKey = (u32, u32, usize, usize);
 
 /// The bins' drawings: for the lower bins, and for the taller.
-const BINS_SHORT: [&str; 3] = [
+const BINS_SHORT: [&str; 5] = [
     include_str!("../../assets/modern/bins/short_1.svg"),
     include_str!("../../assets/modern/bins/short_2.svg"),
     include_str!("../../assets/modern/bins/short_3.svg"),
+    include_str!("../../assets/modern/bins/short_4.svg"),
+    include_str!("../../assets/modern/bins/short_5.svg"),
 ];
-const BINS_TALL: [&str; 4] = [
+const BINS_TALL: [&str; 6] = [
     include_str!("../../assets/modern/bins/tall_1.svg"),
     include_str!("../../assets/modern/bins/tall_2.svg"),
     include_str!("../../assets/modern/bins/tall_3.svg"),
     include_str!("../../assets/modern/bins/tall_4.svg"),
+    include_str!("../../assets/modern/bins/tall_6.svg"),
+    include_str!("../../assets/modern/bins/tall_7.svg"),
 ];
-/// The first of the taller bins' drawings have rubbish in them.
+/// The taller bins' drawings with rubbish in them: the first three, and
+/// those from the title screen's bins (the fifth on).
 const BINS_TALL_FULL: usize = 3;
-/// The lid, on every bin: the white cat comes out from under it.
-const BIN_LID: &str = include_str!("../../assets/modern/bins/lid.svg");
+const BINS_TALL_TITLE: usize = 4;
+/// How far down each of the taller drawings its mouth's rim is, as a share
+/// of its height (0: at the top, as the traced ones'): the rubbish in the
+/// title screen's bins rises above it, and the lid rests on the rim.
+/// ...and the lid's middle is this many rows above it, so that the lid's
+/// lower edge lies on the rim and never hangs in front of the bin.
+const BINS_TALL_LID_UP: f32 = 6.5;
+/// How wide the bin itself is, as a share of its drawing's width (the papers
+/// of the title screen's bins reach past it): its lid is made to fit.
+const BINS_TALL_BODY: [f32; 6] = [1.0, 1.0, 1.0, 1.0, 0.807, 0.756];
+const BINS_TALL_RIM: [f32; 6] = [0.0, 0.0, 0.0, 0.0, 0.393, 0.362];
+/// The lids: the white cat comes out from under them. The first goes with
+/// the traced bins, the others with the bins from the title screen.
+const BIN_LIDS: [&str; 3] = [
+    include_str!("../../assets/modern/bins/lid.svg"),
+    include_str!("../../assets/modern/bins/lid_2.svg"),
+    include_str!("../../assets/modern/bins/lid_3.svg"),
+];
 /// The stray cats that come out of the bins: each a cycle of frames, up from
 /// its ears and down again, 32 units wide (a bin's inside) and cut flat at the
 /// rim it looks over.
@@ -335,7 +356,7 @@ pub(super) struct Alley {
     badges: Vec<super::Art>,
     /// The bins' drawings, the lower and the taller.
     bins: (Vec<super::Art>, Vec<super::Art>),
-    lid: super::Art,
+    lids: Vec<super::Art>,
     /// The stray cats' frames, and the one now out of a bin.
     strays: Vec<Vec<super::Art>>,
     /// The thrown objects' drawings.
@@ -446,7 +467,7 @@ impl Alley {
                 parse_as(&BINS_SHORT, "alley/bins and lids"),
                 parse_as(&BINS_TALL, "alley/bins and lids"),
             ),
-            lid: parse_as(&[BIN_LID], "alley/bins and lids").remove(0),
+            lids: parse_as(&BIN_LIDS, "alley/bins and lids"),
             strays: STRAYS.iter().map(|c| parse_as(c, "cats/strays")).collect(),
             thrown: parse_as(&thrown::SVGS, "alley/thrown"),
             stray: None,
@@ -530,13 +551,21 @@ impl Alley {
 
     /// The drawing of bin `n` of fence `fence`, `height` rows high, and how
     /// its lid lies: a different one at each place, and from fence to fence.
-    fn bin_for(&self, fence: u32, n: usize, height: usize) -> (&super::Art, Resting) {
+    fn bin_for(&self, fence: u32, n: usize, height: usize) -> (&super::Art, Resting, usize, f32, f32) {
         let tall = height > BIN_SHORT_HEIGHT;
         let kind = if tall { &self.bins.1 } else { &self.bins.0 };
         let pick = super::fence::jitter(fence ^ 0xB1_45, n as u32);
         let at = (pick * kind.len() as f32) as usize % kind.len();
-        let full = tall && at < BINS_TALL_FULL;
-        (&kind[at], if full { PROPPED } else { CLOSED })
+        let full = tall && (at < BINS_TALL_FULL || at >= BINS_TALL_TITLE);
+        // The traced bins have the first lid; the title's, theirs.
+        let lid = match (tall, at) {
+            (false, 0..=2) | (true, 0..=3) => 0,
+            (false, n) => n - 2,
+            (true, n) => 1 + n % 2,
+        };
+        let rim = if tall { BINS_TALL_RIM[at] } else { 0.0 };
+        let body = if tall { BINS_TALL_BODY[at] } else { 1.0 };
+        (&kind[at], if full { PROPPED } else { CLOSED }, lid, rim, body)
     }
 
     /// The stray cat now out of a bin, from the rows the game shows of the
@@ -741,14 +770,20 @@ impl Alley {
         // Bins' tiles overlap: only one of them holds the stray.
         let holder = self.stray.as_ref().and_then(|s| holding(&bins.at, s.x));
         for (n, &(x0, y0, height)) in bins.at.iter().enumerate() {
-            let (_, resting) = self.bin_for(fence, n, height);
+            let (_, resting, lid, rim, body) = self.bin_for(fence, n, height);
             let middle = x0 as f32 + (BIN_LEFT + BIN_RIGHT) / 2.0;
             let stray = self.stray.as_ref().filter(|_| holder == Some(n));
             // Some lean the one way, some the other.
             let flip = (n + fence as usize) % 3 == 1;
-            let rest = y0 as f32 + resting.lid;
+            // (Below the top by the rim's share of the drawing, if it has rubbish above it.)
+            let rest = y0 as f32
+                + resting.lid
+                + rim * (drawn_height(height) as f32 - resting.body)
+                - if rim > 0.0 { BINS_TALL_LID_UP } else { 0.0 };
             // The cat's rim is at the bin mouth's near edge.
-            let rim = y0 as f32 + resting.body + STRAY_DEPTH;
+            // (And lower, in the drawings with rubbish above their mouth.)
+            let mouth = rim * (drawn_height(height) as f32 - resting.body);
+            let rim = y0 as f32 + resting.body + STRAY_DEPTH + mouth;
             let mut cat = None;
             if let Some(stray) = stray.filter(|s| s.there) {
                 let scaled = view.scale * STRAY_SCALE;
@@ -775,7 +810,7 @@ impl Alley {
             let settle = stray.map_or(0.0, |s| s.settle);
             let tilt = resting.tilt + (STRAY_LID_TILT - resting.tilt) * settle;
             let degrees = if flip { -tilt } else { tilt };
-            if let Some(p) = super::rasterise_turned(&self.lid, scale, flip, degrees) {
+            if let Some(p) = super::rasterise_turned(&self.lids[lid], scale * body, flip, degrees) {
                 let half = p.width() as f32 / 2.0;
                 let at = (
                     (view.x(middle) - half).round() as i32,
@@ -1204,7 +1239,7 @@ impl Alley {
             }
             if let Some(bins) = bins {
                 for (n, &(x0, y0, height)) in bins.at.iter().enumerate() {
-                    let (art, resting) = self.bin_for(fence.0, n, height);
+                    let (art, resting, ..) = self.bin_for(fence.0, n, height);
                     // The drawing stretched to the box of the original's bin:
                     // the cat stands where it did.
                     let (left, up) = (x0 as f32 + BIN_LEFT, y0 as f32 + resting.body);
