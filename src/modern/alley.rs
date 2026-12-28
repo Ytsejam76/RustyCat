@@ -135,6 +135,9 @@ const STRAYS: [&[&str]; 9] = [
 /// stand further back on the pavement, their feet `BIN_SHORT_FEET` rows
 /// from the original's, and the taller ones further forward.
 const BIN_TILE_WIDTH: usize = 40;
+/// The bins' drawings, and the lid's, are made at this many units across a
+/// bin: every one of them is drawn at the same scale.
+const BIN_ART_WIDTH: f32 = 100.0;
 const BIN_LEFT: f32 = 2.0;
 const BIN_RIGHT: f32 = 34.0;
 const BIN_SHORT_FEET: isize = -2;
@@ -732,7 +735,9 @@ impl Alley {
     /// held by the bin: nothing of it shows below the rim or beside the bin's
     /// sides. The lid stays on its head.
     fn draw_lids(&self, out: &mut [u8], view: &View, fence: u32, bins: &Bins) {
-        let scale = (BIN_RIGHT - BIN_LEFT) * view.scale / self.lid.size().width();
+        // The same scale as the bins (their drawings are `BIN_ART_WIDTH` units
+        // across): the lid's own size in its file is what it is drawn at.
+        let scale = (BIN_RIGHT - BIN_LEFT) * view.scale / BIN_ART_WIDTH;
         // Bins' tiles overlap: only one of them holds the stray.
         let holder = self.stray.as_ref().and_then(|s| holding(&bins.at, s.x));
         for (n, &(x0, y0, height)) in bins.at.iter().enumerate() {
