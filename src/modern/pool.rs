@@ -1,5 +1,5 @@
 //! The pool (inside the fishbowl) in the modern look, drawn from what the
-//! game says is in it: water and light shafts (the drawn sheets of four frames, melting into
+//! game says is in it: water and light shafts (the drawn sheets of frames, melting into
 //! one another), the fish and eels, and
 //! the cat swimming, drowning or shocked. The original's water darkens in
 //! other colours as the air runs out; the modern water is tinted likewise.
@@ -69,7 +69,7 @@ const EEL: &[&str] = set!(
     "eel_swim_24"
 );
 const EEL_ZAP: &[&str] = set!("eel_zap_1", "eel_zap_2");
-/// The water and the light shafts through it, each a sheet of four frames.
+/// The water and the light shafts through it, each a sheet of frames.
 const GODRAYS: &str = include_str!("../../assets/modern/pool/godrays.svg");
 
 /// World units per unit of each drawing's page.
@@ -88,11 +88,10 @@ const TURN: f32 = 0.12;
 /// into one another.
 /// The light is drawn at this many pixels to a world unit, whatever the view.
 const RAYS_SCALE: f32 = 1.0;
-/// Light below this row (world units) is drawn over what swims; above it, under
-/// it, so the bright surface does not veil the cat as it comes in.
-const LIGHT_OVER: f32 = 26.0;
 const WATER_FRAME: f32 = 0.55;
 const RAYS_FRAME: f32 = 0.5;
+/// How many frames the light's sheet holds (two across).
+const RAYS_FRAMES: usize = 8;
 /// The light sways this far (world units) either way, once in `RAYS_SWAY` s.
 const RAYS_REACH: f32 = 3.0;
 /// How much of the water's colour is over what swims in it, near the surface
@@ -273,31 +272,27 @@ impl Pool {
         self.seen = Some(now);
         let t = now.duration_since(self.since).as_secs_f32();
         self.draw_water(out, view, (background, pool.shock), t);
-        self.draw_light(out, view, t, false);
+        self.draw_light(out, view, t);
         self.draw_swimmers(out, view, pool, (t, dt));
         self.draw_cat(out, view, pool, (t, dt), now);
-        self.draw_light(out, view, t, true);
         self.draw_bubbles(out, view, now);
         draw_vents(out, view, t);
     }
 
-    /// The light shafts: the part above `LIGHT_OVER` under what swims, the
-    /// rest (`over`) on top of it.
-    fn draw_light(&self, out: &mut [u8], view: &View, t: f32, over: bool) {
+    /// The light shafts, behind what swims.
+    fn draw_light(&self, out: &mut [u8], view: &View, t: f32) {
         let Some((_, _, rays)) = &self.frames else {
             return;
         };
         let at = (view.x(0.0).round() as i32, view.y(0.0).round() as i32);
         let sway = (t * std::f32::consts::TAU / RAYS_SWAY).sin() * RAYS_REACH * view.scale;
-        let split = view.y(LIGHT_OVER).round() as i32;
-        let rows = if over { (split, i32::MAX) } else { (0, split) };
         lay(
             out,
             view.width,
             rays,
             t / RAYS_FRAME + 0.5,
             (at.0 + sway.round() as i32, at.1),
-            rows,
+            (0, i32::MAX),
         );
     }
 
@@ -333,16 +328,17 @@ impl Pool {
     fn draw_water(&mut self, out: &mut [u8], view: &View, (background, shock): (u8, bool), t: f32) {
         let key = (view.key(), view.width, view.height);
         if !matches!(&self.frames, Some((k, ..)) if *k == key) {
-            // A frame is a quarter of the sheet, a whole world.
+            // A frame is a part of the sheet, a whole world.
             let scale = view.scale / 2.0;
             // The light is soft and costly to draw (its filters): drawn small,
             // its thin gaps closed, and then spread over the canvas.
-            let rays: Vec<Pixmap> = (0..4)
+            let rays: Vec<Pixmap> = (0..RAYS_FRAMES)
                 .filter_map(|n| {
                     super::rasterise_frame(
                         &self.godrays,
                         RAYS_SCALE / 2.0,
                         n,
+                        RAYS_FRAMES / 2,
                         ("closed", close_gaps),
                     )
                 })

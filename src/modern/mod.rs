@@ -1460,7 +1460,7 @@ fn draw_upright(tree: &usvg::Tree, scale: f32, flip: bool) -> Option<Pixmap> {
     Some(pixmap)
 }
 
-/// One of the four frames of `art`, a sheet of them in two columns and two
+/// One of the frames of `art`, a sheet of them in two columns and `rows`
 /// rows (`n` counted along the rows), drawn `scale` times the size of a frame
 /// and kept in the picture cache.
 ///
@@ -1470,6 +1470,7 @@ fn rasterise_frame(
     art: &Art,
     scale: f32,
     n: usize,
+    rows: usize,
     finish: (&str, fn(&mut Pixmap, f32)),
 ) -> Option<Pixmap> {
     let key = art
@@ -1477,15 +1478,16 @@ fn rasterise_frame(
         .text("frame")
         .text(finish.0)
         .number(scale)
-        .whole(n as u64);
+        .whole(n as u64)
+        .whole(rows as u64);
     cache::picture(key, || {
         let size = art.size();
-        let (w, h) = (size.width() / 2.0, size.height() / 2.0);
+        let (w, h) = (size.width() / 2.0, size.height() / rows as f32);
         let mut pixmap = Pixmap::new(
             ((w * scale).ceil() as u32).max(1),
             ((h * scale).ceil() as u32).max(1),
         )?;
-        let (col, row) = ((n % 2) as f32, (n / 2 % 2) as f32);
+        let (col, row) = ((n % 2) as f32, (n / 2 % rows) as f32);
         let transform =
             Transform::from_row(scale, 0.0, 0.0, scale, -col * w * scale, -row * h * scale);
         resvg::render(art, transform, &mut pixmap.as_mut());
